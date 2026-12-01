@@ -154,12 +154,17 @@ back to its domain's primary owner for reminders.
   **Never reviewed**, however new it is.
 - If a stale or never-reviewed document is still accurate, open it and select
   **Mark reviewed**. That restarts its clock without changing the content.
-- **Needs review**, under the counts at the top of the page, filters the
+- **Needs review**, above the domain tree, filters the
   whole catalog to the published documents that are stale or never reviewed.
   Its badge shows how many there are. While it's on, the domain tree shows only
   the domains that hold one (and the domains above them), each with its count,
   and each domain's list shows only those documents. Select it again to show
   everything. Drafts are never included, and AI review grades don't affect it.
+- **Assigned to me**, next to **Needs review**, filters the whole catalog to
+  the documents you're responsible for: the ones you own, plus documents with
+  no owner in domains where you're the primary owner. Its badge shows how many
+  there are, drafts included. Turn on both filters to see only your documents
+  that need review.
 - Change the threshold under **Admin → Settings → Context Catalog**.
 
 ### AI review
@@ -202,8 +207,9 @@ A finished review shows:
 - **Proposed changes**: a cleaned-up rewrite of the document, plus a better
   title and tags where useful. The rewrite keeps every fact from the original
   and marks missing information with `[TODO: ...]` instead of inventing it.
-  Compare it with the original under **Changes** or **Full diff**, or read it
-  under **Preview**.
+  It starts rolled up to one line that says what would change; select it to
+  show the rewrite. Compare it with the original under **Changes** or
+  **Full diff**, or read it under **Preview**.
 
 Nothing changes until you choose. Tick the parts you want and select
 **Apply selected** to save them, or **Edit before saving** to copy them into

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../../components/ui/card';
 import { Button } from '../../components/ui/button';
 import {
@@ -28,6 +28,7 @@ import {
   Megaphone,
   Sparkles,
   Filter,
+  UserCheck,
 } from 'lucide-react';
 import { api } from '../../services/api';
 import type {
@@ -37,6 +38,7 @@ import type {
   ContextDocumentSummary,
   ContextReviewProgress,
   ContextReviewQueue,
+  ContextAssignedDocuments,
   ContextReviewSummary,
   ContextSearchResult,
   ContextSearchStatus,
@@ -148,6 +150,29 @@ function scoreColor(ratio: number): string {
   return 'text-red-600';
 }
 
+/**
+ * A textarea that grows to fit its content instead of scrolling, so the editor pane is the only
+ * thing that scrolls. ``rows`` is the minimum height.
+ */
+function AutoGrowTextarea(props: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const { value, className, ...rest } = props;
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const fit = () => {
+      el.style.height = 'auto';
+      el.style.height = `${el.scrollHeight + 2}px`; // + the 1px top and bottom border
+    };
+    fit();
+    // Wrapping, and so the height, changes with the pane's width.
+    const observer = new ResizeObserver(fit);
+    observer.observe(el.parentElement ?? el);
+    return () => observer.disconnect();
+  }, [value]);
+  return <textarea ref={ref} value={value} className={`${className ?? ''} resize-none overflow-hidden`} {...rest} />;
+}
+
 function barColor(ratio: number): string {
   if (ratio >= 0.999) return 'bg-green-500';
   if (ratio >= 0.6) return 'bg-amber-500';
@@ -197,6 +222,10 @@ export function ContextCatalog() {
   // without loading every domain; it's refreshed whenever the domain list is.
   const [needsReviewOnly, setNeedsReviewOnly] = useState(false);
   const [reviewQueue, setReviewQueue] = useState<ContextReviewQueue | null>(null);
+  // Catalog-wide "Assigned to me" filter: documents whose effective owner (the document's owner, else
+  // its domain's primary owner) is the signed-in user. Combines with "Needs review" for a personal queue.
+  const [assignedOnly, setAssignedOnly] = useState(false);
+  const [assigned, setAssigned] = useState<ContextAssignedDocuments | null>(null);
   const [reviewByDoc, setReviewByDoc] = useState<Record<string, ContextReviewSummary>>({});
   const [reviewProgress, setReviewProgress] = useState<ContextReviewProgress | null>(null);
   const [isStartingReviewAll, setIsStartingReviewAll] = useState(false);
@@ -223,9 +252,16 @@ export function ContextCatalog() {
       .then(setReviewQueue)
       .catch(() => setReviewQueue(null)); // the filter just isn't offered without it
 
+  const loadAssigned = () =>
+    api
+      .getContextAssignedToMe()
+      .then(setAssigned)
+      .catch(() => setAssigned(null)); // likewise
+
   const loadDomains = async (selectAfter?: string | null) => {
     setIsLoadingDomains(true);
     loadReviewQueue();
+    loadAssigned();
     try {
       const list = await api.listContextDomains();
       setDomains(list);
@@ -314,22 +350,39 @@ export function ContextCatalog() {
     return rows;
   }, [domains]);
 
-  // Documents needing review per domain (direct documents only, as with document_count).
-  const reviewCountByDomain = useMemo(() => {
-    const counts: Record<string, number> = {};
-    for (const d of reviewQueue?.documents ?? []) counts[d.domain_id] = (counts[d.domain_id] ?? 0) + 1;
-    return counts;
-  }, [reviewQueue]);
   const needsReviewTotal = reviewQueue?.documents.length ?? 0;
   const reviewFilterOn = needsReviewOnly && !!reviewQueue;
+  const assignedTotal = assigned?.documents.length ?? 0;
+  const assignedFilterOn = assignedOnly && !!assigned;
+  const anyFilterOn = reviewFilterOn || assignedFilterOn;
+  const assignedIds = useMemo(() => new Set((assigned?.documents ?? []).map((d) => d.id)), [assigned]);
 
-  // With "Needs review" on, keep domains that hold a matching document, plus the parents needed to
-  // reach them, so the tree keeps its shape.
+  // Documents matching the active catalog-wide filters, per domain (direct documents only, as with
+  // document_count).
+  const matchCountByDomain = useMemo(() => {
+    const counts: Record<string, number> = {};
+    const source = reviewFilterOn
+      ? (reviewQueue?.documents ?? []).filter((d) => !assignedFilterOn || assignedIds.has(d.id))
+      : assignedFilterOn
+        ? (assigned?.documents ?? [])
+        : [];
+    for (const d of source) counts[d.domain_id] = (counts[d.domain_id] ?? 0) + 1;
+    return counts;
+  }, [reviewFilterOn, assignedFilterOn, reviewQueue, assigned, assignedIds]);
+  const matchNoun =
+    reviewFilterOn && assignedFilterOn
+      ? 'are assigned to you and need review'
+      : reviewFilterOn
+        ? 'need review'
+        : 'are assigned to you';
+
+  // With a filter on, keep domains that hold a matching document, plus the parents needed to reach
+  // them, so the tree keeps its shape.
   const visibleTree = useMemo(() => {
-    if (!reviewFilterOn) return tree;
+    if (!anyFilterOn) return tree;
     const byId = new Map(domains.map((d) => [d.id, d]));
     const keep = new Set<string>();
-    for (const id of Object.keys(reviewCountByDomain)) {
+    for (const id of Object.keys(matchCountByDomain)) {
       let cur = byId.get(id);
       while (cur && !keep.has(cur.id)) {
         keep.add(cur.id);
@@ -337,7 +390,7 @@ export function ContextCatalog() {
       }
     }
     return tree.filter(({ domain }) => keep.has(domain.id));
-  }, [reviewFilterOn, tree, domains, reviewCountByDomain]);
+  }, [anyFilterOn, tree, domains, matchCountByDomain]);
 
   // Catalog-wide rollups for the overview strip. Computed from the cheap list
   // payload, so no extra requests.
@@ -366,6 +419,7 @@ export function ContextCatalog() {
     const filtered = docs.filter(
       (d) =>
         (!reviewFilterOn || !!d.review_reason) &&
+        (!assignedFilterOn || assignedIds.has(d.id)) &&
         (!docOwnerFilter || (docOwnerFilter === UNOWNED ? !d.owner : d.owner === docOwnerFilter))
     );
     const sorters: Record<DocSort, (a: ContextDocumentSummary, b: ContextDocumentSummary) => number> = {
@@ -377,7 +431,7 @@ export function ContextCatalog() {
         (a.owner ? 0 : 1) - (b.owner ? 0 : 1) || (a.owner || '').localeCompare(b.owner || '') || time(b) - time(a),
     };
     return [...filtered].sort(sorters[docSort]);
-  }, [docs, docSort, docOwnerFilter, reviewFilterOn]);
+  }, [docs, docSort, docOwnerFilter, reviewFilterOn, assignedFilterOn, assignedIds]);
 
   // ---------------------------------------------------------------- domain ops
 
@@ -673,9 +727,11 @@ export function ContextCatalog() {
     }
     setIsSavingDoc(true);
     setMessage(null);
+    const submitted = docSnapshot(docForm);
     try {
+      let saved: ContextDocument;
       if (docForm.id) {
-        await api.updateContextDocument(docForm.id, {
+        saved = await api.updateContextDocument(docForm.id, {
           title: docForm.title.trim(),
           status: docForm.status,
           body_markdown: docForm.body_markdown,
@@ -683,7 +739,7 @@ export function ContextCatalog() {
         });
         setMessage({ type: 'success', text: 'Document saved' });
       } else {
-        await api.createContextDocument(detail.id, {
+        saved = await api.createContextDocument(detail.id, {
           title: docForm.title.trim(),
           status: docForm.status,
           body_markdown: docForm.body_markdown,
@@ -692,7 +748,18 @@ export function ContextCatalog() {
         });
         setMessage({ type: 'success', text: 'Document created' });
       }
-      setDocForm(null);
+      // Stay on the document so its review tools are still at hand. The saved version becomes the
+      // clean baseline; anything typed while the save was in flight is kept (and stays unsaved).
+      const savedForm: DocFormState = {
+        id: saved.id,
+        title: saved.title,
+        status: saved.status,
+        body_markdown: saved.body_markdown || '',
+        owner: saved.owner || '',
+      };
+      docBaselineRef.current = docSnapshot(savedForm);
+      setDocForm((f) => (!f || docSnapshot(f) === submitted ? savedForm : { ...f, id: saved.id }));
+      setDocMeta(saved);
       await refreshDetail();
       loadReviews();
     } catch (e) {
@@ -797,20 +864,16 @@ export function ContextCatalog() {
   // -------------------------------------------------------------------- render
 
   return (
-    <div className="space-y-6">
+    // On desktop the page fills the window and doesn't scroll itself: the top stays compact and
+    // the tree and the editor pane below each scroll on their own, only when their content is
+    // longer than the window. Narrow screens stack and scroll as one page.
+    <div className="space-y-6 lg:space-y-0 lg:h-full lg:flex lg:flex-col lg:gap-4">
       <Card>
-        <CardHeader>
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <CardTitle className="flex items-center gap-2 text-heading">
-                <Library className="w-6 h-6 text-accent" /> Context Catalog
-              </CardTitle>
-              <CardDescription>
-                Curate the knowledge the agent retrieves from. Organize context into domains and author
-                markdown or upload documents (docx, pptx, pdf). Published documents become searchable by
-                the agent.
-              </CardDescription>
-            </div>
+        <CardHeader className="pb-3">
+          <div className="flex items-center justify-between gap-3">
+            <CardTitle className="flex items-center gap-2 text-heading">
+              <Library className="w-6 h-6 text-accent" /> Context Catalog
+            </CardTitle>
             <div className="flex items-center gap-2 shrink-0">
               <Button
                 variant="outline"
@@ -861,6 +924,10 @@ export function ContextCatalog() {
               )}
             </div>
           </div>
+          <CardDescription>
+            Curate the knowledge the agent retrieves from. Organize context into domains and author markdown or
+            upload documents (docx, pptx, pdf). Published documents become searchable by the agent.
+          </CardDescription>
         </CardHeader>
         <CardContent>
           <div className="flex flex-col sm:flex-row gap-2">
@@ -892,7 +959,7 @@ export function ContextCatalog() {
           )}
 
           {searchResults !== null && (
-            <div className="mt-4 space-y-2">
+            <div className="mt-4 space-y-2 lg:max-h-64 lg:overflow-y-auto">
               {searchResults.length === 0 ? (
                 <p className="text-sm text-gray-500">No matching passages found.</p>
               ) : (
@@ -920,48 +987,70 @@ export function ContextCatalog() {
         }}
       />
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard icon={<FolderTree className="w-4 h-4" />} label="Domains" value={stats.domainCount} />
-        <StatCard icon={<FileText className="w-4 h-4" />} label="Documents" value={stats.totalDocs} />
-        <StatCard
-          icon={<User className="w-4 h-4" />}
-          label="Owner coverage"
-          value={`${stats.ownerCoverage}%`}
-          tone={stats.ownerCoverage >= 80 ? 'good' : stats.ownerCoverage >= 50 ? 'warn' : 'bad'}
-        />
-        <StatCard icon={<Tag className="w-4 h-4" />} label="Categories" value={stats.categoryCount} />
-      </div>
-
-      {reviewQueue && stats.totalDocs > 0 && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-          <button
-            type="button"
-            onClick={() => setNeedsReviewOnly((v) => !v)}
-            aria-pressed={needsReviewOnly}
-            className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm font-medium transition-colors ${
-              needsReviewOnly
-                ? 'border-orange-300 bg-orange-50 text-orange-700'
-                : 'border-gray-300 bg-white text-gray-700 hover:border-gray-400'
-            }`}
-          >
-            <Filter className="w-4 h-4" />
-            Needs review
-            <span
-              className={`rounded-full px-1.5 text-xs font-semibold ${
-                needsReviewTotal > 0 ? 'bg-orange-100 text-orange-700' : 'bg-gray-100 text-gray-500'
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          {reviewQueue && stats.totalDocs > 0 && (
+            <button
+              type="button"
+              onClick={() => setNeedsReviewOnly((v) => !v)}
+              aria-pressed={needsReviewOnly}
+              title={`Published documents that are stale (not edited or marked reviewed in ${reviewQueue.stale_after_days} days) or have never been marked reviewed, across every domain`}
+              className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm font-medium transition-colors ${
+                needsReviewOnly
+                  ? 'border-orange-300 bg-orange-50 text-orange-700'
+                  : 'border-gray-300 bg-white text-gray-700 hover:border-gray-400'
               }`}
             >
-              {needsReviewTotal}
-            </span>
-            {needsReviewOnly && <X className="w-3.5 h-3.5" aria-hidden="true" />}
-          </button>
-          <span className="text-xs text-gray-500">
-            {needsReviewOnly
-              ? 'Showing only domains and documents that need review.'
-              : `Published documents that are stale (not edited or marked reviewed in ${reviewQueue.stale_after_days} days) or have never been marked reviewed, across every domain.`}
-          </span>
+              <Filter className="w-4 h-4" />
+              Needs review
+              <span
+                className={`rounded-full px-1.5 text-xs font-semibold ${
+                  needsReviewTotal > 0 ? 'bg-orange-100 text-orange-700' : 'bg-gray-100 text-gray-500'
+                }`}
+              >
+                {needsReviewTotal}
+              </span>
+              {needsReviewOnly && <X className="w-3.5 h-3.5" aria-hidden="true" />}
+            </button>
+          )}
+          {assigned?.email && stats.totalDocs > 0 && (
+            <button
+              type="button"
+              onClick={() => setAssignedOnly((v) => !v)}
+              aria-pressed={assignedOnly}
+              title={`Documents owned by ${assigned.email}, plus unowned documents in domains where you are the primary owner`}
+              className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm font-medium transition-colors ${
+                assignedOnly
+                  ? 'border-accent bg-accent-soft text-accent'
+                  : 'border-gray-300 bg-white text-gray-700 hover:border-gray-400'
+              }`}
+            >
+              <UserCheck className="w-4 h-4" />
+              Assigned to me
+              <span
+                className={`rounded-full px-1.5 text-xs font-semibold ${
+                  assignedTotal > 0 ? 'bg-white text-accent' : 'bg-gray-100 text-gray-500'
+                }`}
+              >
+                {assignedTotal}
+              </span>
+              {assignedOnly && <X className="w-3.5 h-3.5" aria-hidden="true" />}
+            </button>
+          )}
+          {anyFilterOn && (
+            <span className="text-xs text-gray-500">Showing only domains and documents that {matchNoun}.</span>
+          )}
+          <div className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-500">
+            <StatChip icon={<FolderTree className="w-3.5 h-3.5" />} label="domains" value={stats.domainCount} />
+            <StatChip icon={<FileText className="w-3.5 h-3.5" />} label="documents" value={stats.totalDocs} />
+            <StatChip
+              icon={<User className="w-3.5 h-3.5" />}
+              label="owner coverage"
+              value={`${stats.ownerCoverage}%`}
+              tone={stats.ownerCoverage >= 80 ? 'good' : stats.ownerCoverage >= 50 ? 'warn' : 'bad'}
+            />
+            <StatChip icon={<Tag className="w-3.5 h-3.5" />} label="categories" value={stats.categoryCount} />
+          </div>
         </div>
-      )}
 
       {message && (
         <div
@@ -978,12 +1067,12 @@ export function ContextCatalog() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start lg:items-stretch lg:flex-1 lg:min-h-[24rem] lg:grid-rows-[minmax(0,1fr)]">
         {/* Left rail is the catalog tree: a domain owns its documents, so the
             selected domain expands in place instead of throwing its contents into
             a separate card the reader has to mentally re-associate. */}
-        <Card>
-          <CardHeader className="pb-3">
+        <Card className="lg:overflow-y-auto">
+          <CardHeader className="pb-3 lg:sticky lg:top-0 lg:z-10 lg:bg-white lg:rounded-t-lg">
             <div className="flex items-center justify-between">
               <CardTitle className="text-base flex items-center gap-2">
                 <FolderTree className="w-4 h-4 text-gray-600" /> Domains
@@ -1007,7 +1096,11 @@ export function ContextCatalog() {
               <p className="text-sm text-gray-500 py-4">No domains yet. Create one to get started.</p>
             ) : visibleTree.length === 0 ? (
               <p className="text-sm text-gray-500 py-4">
-                Nothing needs review: every published document has been marked reviewed recently.
+                {reviewFilterOn && assignedFilterOn
+                  ? 'Nothing assigned to you needs review.'
+                  : reviewFilterOn
+                    ? 'Nothing needs review: every published document has been marked reviewed recently.'
+                    : 'No documents are assigned to you: you don’t own any document or the primary-owner domain of an unowned one.'}
               </p>
             ) : (
               <div className="space-y-0.5">
@@ -1049,13 +1142,13 @@ export function ContextCatalog() {
                               className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0"
                             />
                           )}
-                          {reviewFilterOn ? (
-                            reviewCountByDomain[domain.id] ? (
+                          {anyFilterOn ? (
+                            matchCountByDomain[domain.id] ? (
                               <span
-                                className="text-xs font-medium text-orange-600"
-                                title={`${reviewCountByDomain[domain.id]} of ${domain.document_count ?? 0} documents need review`}
+                                className={`text-xs font-medium ${reviewFilterOn ? 'text-orange-600' : 'text-accent'}`}
+                                title={`${matchCountByDomain[domain.id]} of ${domain.document_count ?? 0} documents ${matchNoun}`}
                               >
-                                {reviewCountByDomain[domain.id]}
+                                {matchCountByDomain[domain.id]}
                               </span>
                             ) : null
                           ) : (
@@ -1327,12 +1420,9 @@ export function ContextCatalog() {
         </Card>
 
         {/* One contextual pane, always showing whatever the left rail points at:
-            the selected domain, or the form for the thing being edited. Sticky so
-            it stays put no matter how far the tree scrolls. */}
-        <div
-          ref={editorRef}
-          className="lg:col-span-2 lg:sticky lg:top-0 lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto"
-        >
+            the selected domain, or the form for the thing being edited. It scrolls on
+            its own, so it stays put however far the tree scrolls. */}
+        <div ref={editorRef} className="lg:col-span-2 lg:overflow-y-auto lg:rounded-lg">
           {showDomainForm ? (
             <Card>
               <CardHeader className="pb-3">
@@ -1522,16 +1612,18 @@ export function ContextCatalog() {
                 )}
                 <div>
                   <label className="text-xs font-medium text-gray-600">Markdown body</label>
-                  <textarea
+                  <AutoGrowTextarea
                     className={textareaClass}
-                    rows={14}
+                    rows={24}
                     value={docForm.body_markdown}
                     readOnly={!canEdit}
                     onChange={(e) => setDocForm({ ...docForm, body_markdown: e.target.value })}
                     placeholder="# Heading&#10;&#10;Write the context the agent should know..."
                   />
                 </div>
-                <div className="flex gap-2">
+                {/* Pinned to the bottom of the pane: the editor grows with the document, so on a long
+                    one Save would otherwise be far below the fold. */}
+                <div className="flex gap-2 sticky bottom-0 z-10 -mx-6 px-6 py-3 bg-white border-t border-gray-100">
                   {canEdit && (
                     <Button onClick={saveDoc} disabled={isSavingDoc}>
                       {isSavingDoc ? (
@@ -1709,7 +1801,7 @@ function Meta({ label, value }: { label: string; value: string }) {
   );
 }
 
-function StatCard({
+function StatChip({
   icon,
   label,
   value,
@@ -1729,17 +1821,11 @@ function StatCard({
       ? 'text-red-600'
       : 'text-heading';
   return (
-    <Card>
-      <CardContent className="py-4 flex items-center gap-3">
-        <div className="w-9 h-9 rounded-lg bg-accent-soft text-accent flex items-center justify-center shrink-0">
-          {icon}
-        </div>
-        <div className="min-w-0">
-          <p className={`text-xl font-semibold leading-none ${valueColor}`}>{value}</p>
-          <p className="text-xs text-gray-500 mt-1 truncate">{label}</p>
-        </div>
-      </CardContent>
-    </Card>
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+      <span className="text-accent">{icon}</span>
+      <span className={`text-sm font-semibold ${valueColor}`}>{value}</span>
+      {label}
+    </span>
   );
 }
 

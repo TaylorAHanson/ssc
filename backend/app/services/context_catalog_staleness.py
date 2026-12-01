@@ -164,6 +164,34 @@ def documents_needing_review(db: Session, *, now: Optional[datetime] = None) -> 
     return {"stale_after_days": stale_after_days(), "documents": rows}
 
 
+def documents_assigned_to(db: Session, email: Optional[str]) -> Dict[str, Any]:
+    """Every document (any status) whose effective owner is ``email``, catalog-wide.
+
+    The effective owner is the document's owner, else its domain's primary owner, the same person a
+    reminder mentions. Lightweight like :func:`documents_needing_review`, for the "Assigned to me" filter.
+    """
+    me = normalize_owner(email)
+    if not me:
+        return {"email": None, "documents": []}
+    domains = {
+        d.id: d
+        for d in db.query(ContextDomainModel)
+        .options(load_only(ContextDomainModel.id, ContextDomainModel.primary_owner))
+        .all()
+    }
+    docs = (
+        db.query(ContextDocumentModel)
+        .options(load_only(ContextDocumentModel.id, ContextDocumentModel.domain_id, ContextDocumentModel.owner))
+        .all()
+    )
+    rows = []
+    for doc in docs:
+        owner, source = effective_owner(doc, domains.get(doc.domain_id))
+        if owner == me:
+            rows.append({"id": doc.id, "domain_id": doc.domain_id, "owner_source": source})
+    return {"email": me, "documents": rows}
+
+
 def freshness_fields(doc: ContextDocumentModel, *, now: Optional[datetime] = None) -> Dict[str, Any]:
     """Owner + freshness fields merged into the document API payload."""
     def iso(value: Optional[datetime]) -> Optional[str]:

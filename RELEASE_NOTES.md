@@ -13,6 +13,15 @@ Format rules (the app parses this file, so keep to them):
   before), and what the reader will notice or should do now.
 - Anything above the first `##` heading (this preamble) is not shown in the app.
 
+## 3.7.0 — 2026-12-01
+
+### Context Catalog
+
+- **New "Assigned to me" filter.** The owner filter only worked inside one domain, so finding everything you were responsible for meant opening domains one by one. **Assigned to me**, next to **Needs review** at the top of the page, filters the whole catalog to the documents you own, plus documents with no owner in domains where you're the primary owner, the same person a reminder would mention. The domain tree shows only the domains that hold one, and turning on both filters gives you just your documents that need review.
+- **Saving a document now keeps it open.** Selecting **Save** used to close the document, so to mark it reviewed, request an update or use its AI review you had to find it in the list and open it again. The document now stays open after you save, with a confirmation at the top of the page. A new document stays open too, and its review tools appear as soon as it's created. Select **Cancel** or **Close** when you're done.
+- **The catalog now fits your window, with far fewer scroll bars.** The page, the document pane and the markdown box each had a scroll bar, so it was easy to lose your place and **Save** was often off screen. On a wide screen the page no longer scrolls: the domain tree and the document pane fill the window and each scrolls only when its content is longer, and the markdown box grows with the document. **Save** and **Cancel** stay pinned to the bottom of the pane, so they're always in reach. To make room, the four count cards at the top are now one line of counts beside the filters, and the header is shorter. On a narrow screen the page still stacks and scrolls as before.
+- **The AI review's proposed changes start rolled up.** The rewrite and its diff took up most of the review box, pushing the scores and recommendations out of view. **Proposed changes** now shows one line that says what would change, such as the title or how many body lines are added and removed. Select it to show the rewrite, the diff and the **Apply selected** button as before.
+
 ## 3.6.0 — 2026-11-24
 
 ### Context Catalog

@@ -60,6 +60,16 @@ def get_review_queue(
     return staleness.documents_needing_review(db)
 
 
+@router.get("/assigned-to-me")
+def get_assigned_to_me(
+    db: Session = Depends(deps.get_db),
+    current_user: User = Depends(deps.get_current_user),
+    _: None = Depends(_require_feature),
+) -> Any:
+    """Documents the caller owns: their own, plus unowned ones in domains where they're the primary owner."""
+    return staleness.documents_assigned_to(db, current_user.email)
+
+
 @router.get("/staleness")
 def get_staleness_status(
     db: Session = Depends(deps.get_db),

@@ -2434,6 +2434,12 @@ export interface ContextReviewQueue {
   documents: { id: string; domain_id: string; reason: ContextReviewReason }[];
 }
 
+/** Documents whose effective owner (document owner, else domain primary owner) is the caller. */
+export interface ContextAssignedDocuments {
+  email: string | null;
+  documents: { id: string; domain_id: string; owner_source: 'document' | 'domain' }[];
+}
+
 export interface ContextStaleDocument {
   id: string;
   title: string;
@@ -2775,6 +2781,11 @@ export function markContextDocumentReviewed(documentId: string): Promise<Context
 /** Every published document that is stale or has never been marked reviewed, with its domain. */
 export function getContextReviewQueue(): Promise<ContextReviewQueue> {
   return contextStalenessRequest('/review-queue', 'GET', 'load documents needing review');
+}
+
+/** Every document assigned to the signed-in user, catalog-wide. */
+export function getContextAssignedToMe(): Promise<ContextAssignedDocuments> {
+  return contextStalenessRequest('/assigned-to-me', 'GET', 'load documents assigned to you');
 }
 
 /** Teams reminder configuration plus every stale published document. */
@@ -4593,6 +4604,7 @@ export const api = {
   importContextCatalogBundle,
   markContextDocumentReviewed,
   getContextReviewQueue,
+  getContextAssignedToMe,
   getContextStaleness,
   runContextStaleReminders,
   requestContextDocumentReviews,

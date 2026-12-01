@@ -294,6 +294,55 @@ def test_review_queue_endpoint_needs_the_manage_capability(db_session, monkeypat
     assert client.get("/context/review-queue").status_code == 403
 
 
+def test_assigned_to_me_uses_the_document_owner_else_the_domain_primary_owner(db_session):
+    mine = Svc.create_domain(db_session, name="Mine", primary_owner="Me@Corp.com")
+    theirs = Svc.create_domain(db_session, name="Theirs", primary_owner="them@corp.com")
+    own_doc = _doc(db_session, theirs, "Owned by me", age_days=1, owner="me@corp.com")
+    inherited = _doc(db_session, mine, "Inherits domain owner", age_days=1)
+    draft = _doc(db_session, mine, "Draft counts too", age_days=1, status="draft")
+    _doc(db_session, mine, "Someone else's doc in my domain", age_days=1, owner="them@corp.com")
+    _doc(db_session, theirs, "Their domain, no owner", age_days=1)
+
+    assigned = staleness.documents_assigned_to(db_session, " ME@corp.com ")
+
+    assert assigned["email"] == "me@corp.com"
+    assert {(d["id"], d["domain_id"], d["owner_source"]) for d in assigned["documents"]} == {
+        (own_doc.id, theirs.id, "document"),
+        (inherited.id, mine.id, "domain"),
+        (draft.id, mine.id, "domain"),
+    }
+    assert staleness.documents_assigned_to(db_session, None) == {"email": None, "documents": []}
+
+
+def test_assigned_to_me_endpoint_is_open_to_any_signed_in_user(db_session, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from app.api import deps
+    from app.api.v1 import context_catalog as catalog_api
+    from app.api.v1 import context_catalog_staleness as staleness_api
+    from app.db.session import get_db
+    from app.models.user import User
+
+    monkeypatch.setattr(catalog_api, "is_feature_enabled", lambda _name: True)
+    plain = User(id="u@corp.com", email="u@corp.com", full_name="Us Er", roles=["User"],
+                 entitlements=[], is_active=True)
+    domain = Svc.create_domain(db_session, name="Ops")
+    doc = _doc(db_session, domain, "Mine", age_days=1, owner="u@corp.com")
+
+    app = FastAPI()
+    app.include_router(staleness_api.router, prefix="/context")
+    app.dependency_overrides[get_db] = lambda: db_session
+    app.dependency_overrides[deps.get_current_user] = lambda: plain
+    response = TestClient(app).get("/context/assigned-to-me")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "email": "u@corp.com",
+        "documents": [{"id": doc.id, "domain_id": domain.id, "owner_source": "document"}],
+    }
+
+
 def _card_text(message):
     return " ".join(
         block.get("text", "") for block in message["attachments"][0]["content"]["body"]

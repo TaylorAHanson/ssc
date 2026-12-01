@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
+  ChevronRight,
   ExternalLink,
   FileText,
   Loader2,
@@ -238,10 +239,16 @@ function ReviewBody({
   const hasTags = !!review.proposed_tags?.length;
   const [parts, setParts] = useState({ title: hasTitle, body: hasBody, tags: hasTags });
   const [diffMode, setDiffMode] = useState<'changes' | 'full' | 'preview'>('changes');
+  // The rewrite and its diff take a lot of room, so they start rolled up behind a one-line summary.
+  const [showChanges, setShowChanges] = useState(false);
 
   useEffect(() => {
     setParts({ title: hasTitle, body: hasBody, tags: hasTags });
   }, [review.id, hasTitle, hasBody, hasTags]);
+
+  useEffect(() => {
+    setShowChanges(false);
+  }, [review.id]);
 
   const lines = useMemo(() => {
     if (!hasBody) return [];
@@ -448,146 +455,180 @@ function ReviewBody({
       )}
 
       {(hasBody || hasTitle || hasTags) && (
-        <Section title="Proposed changes">
-          {review.rewrite_summary && (
-            <p className="text-xs text-gray-600 whitespace-pre-wrap mb-2">{review.rewrite_summary}</p>
-          )}
-          <div className="space-y-1.5 text-xs">
-            {hasTitle && (
-              <label className="flex items-start gap-2">
-                <input
-                  type="checkbox"
-                  className="mt-0.5"
-                  checked={parts.title}
-                  onChange={(e) => setParts({ ...parts, title: e.target.checked })}
-                />
-                <span>
-                  <span className="font-medium">Title: </span>
-                  <span className="line-through text-red-600">{review.original_title}</span>
-                  <ArrowRight className="inline w-3 h-3 mx-1 text-gray-400" />
-                  <span className="text-green-700">{review.proposed_title}</span>
-                </span>
-              </label>
+        <div>
+          <button
+            type="button"
+            onClick={() => setShowChanges((v) => !v)}
+            aria-expanded={showChanges}
+            className="w-full flex items-center gap-1.5 text-left group"
+          >
+            <ChevronRight
+              className={`w-3.5 h-3.5 text-gray-400 transition-transform ${showChanges ? 'rotate-90' : ''}`}
+            />
+            <span className="text-[10px] font-semibold uppercase tracking-wide text-gray-400 group-hover:text-gray-600">
+              Proposed changes
+            </span>
+            <span className="text-[11px] text-gray-500 truncate">
+              {[
+                hasTitle ? 'title' : '',
+                hasTags ? 'tags' : '',
+                hasBody ? `body +${counts.add} −${counts.del} lines` : '',
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </span>
+            {review.applied_at && (
+              <span className="ml-auto text-[11px] text-green-700 inline-flex items-center gap-1 shrink-0">
+                <CheckCircle2 className="w-3.5 h-3.5" /> Applied
+              </span>
             )}
-            {hasTags && (
-              <label className="flex items-start gap-2">
-                <input
-                  type="checkbox"
-                  className="mt-0.5"
-                  checked={parts.tags}
-                  onChange={(e) => setParts({ ...parts, tags: e.target.checked })}
-                />
-                <span>
-                  <span className="font-medium">Tags: </span>
-                  <span className="text-gray-500">{(review.original_tags || []).join(', ') || 'none'}</span>
-                  <ArrowRight className="inline w-3 h-3 mx-1 text-gray-400" />
-                  <span className="text-green-700">{(review.proposed_tags || []).join(', ')}</span>
-                </span>
-              </label>
+            {!review.applied_at && !showChanges && (
+              <span className="ml-auto text-[11px] text-accent shrink-0">Show</span>
             )}
-            {hasBody && (
-              <label className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={parts.body}
-                  onChange={(e) => setParts({ ...parts, body: e.target.checked })}
-                />
-                <span>
-                  <span className="font-medium">Body: </span>
-                  <span className="text-green-700">+{counts.add}</span>{' '}
-                  <span className="text-red-600">−{counts.del}</span> lines
-                </span>
-              </label>
-            )}
-          </div>
-
-          {hasBody && (
-            <div className="mt-2">
-              <div className="flex gap-1 mb-1">
-                {(['changes', 'full', 'preview'] as const).map((m) => (
-                  <button
-                    key={m}
-                    onClick={() => setDiffMode(m)}
-                    className={`text-[11px] px-2 py-0.5 rounded ${
-                      diffMode === m ? 'bg-accent text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                    }`}
-                  >
-                    {m === 'changes' ? 'Changes' : m === 'full' ? 'Full diff' : 'Preview'}
-                  </button>
-                ))}
+          </button>
+          {showChanges && (
+            <div className="mt-1.5">
+              {review.rewrite_summary && (
+                <p className="text-xs text-gray-600 whitespace-pre-wrap mb-2">{review.rewrite_summary}</p>
+              )}
+              <div className="space-y-1.5 text-xs">
+                {hasTitle && (
+                  <label className="flex items-start gap-2">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5"
+                      checked={parts.title}
+                      onChange={(e) => setParts({ ...parts, title: e.target.checked })}
+                    />
+                    <span>
+                      <span className="font-medium">Title: </span>
+                      <span className="line-through text-red-600">{review.original_title}</span>
+                      <ArrowRight className="inline w-3 h-3 mx-1 text-gray-400" />
+                      <span className="text-green-700">{review.proposed_title}</span>
+                    </span>
+                  </label>
+                )}
+                {hasTags && (
+                  <label className="flex items-start gap-2">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5"
+                      checked={parts.tags}
+                      onChange={(e) => setParts({ ...parts, tags: e.target.checked })}
+                    />
+                    <span>
+                      <span className="font-medium">Tags: </span>
+                      <span className="text-gray-500">{(review.original_tags || []).join(', ') || 'none'}</span>
+                      <ArrowRight className="inline w-3 h-3 mx-1 text-gray-400" />
+                      <span className="text-green-700">{(review.proposed_tags || []).join(', ')}</span>
+                    </span>
+                  </label>
+                )}
+                {hasBody && (
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={parts.body}
+                      onChange={(e) => setParts({ ...parts, body: e.target.checked })}
+                    />
+                    <span>
+                      <span className="font-medium">Body: </span>
+                      <span className="text-green-700">+{counts.add}</span>{' '}
+                      <span className="text-red-600">−{counts.del}</span> lines
+                    </span>
+                  </label>
+                )}
               </div>
-              {diffMode === 'preview' ? (
-                <div
-                  className="border border-gray-200 rounded-md p-3 max-h-96 overflow-auto prose prose-sm agent-prose max-w-none"
-                  dangerouslySetInnerHTML={{ __html: renderMarkdownSafe(review.proposed_body_markdown || '') }}
-                />
-              ) : (
-                <div className="border border-gray-200 rounded-md max-h-96 overflow-auto font-mono text-[11px] leading-5">
-                  {lines.map((line, i) =>
-                    line.kind === 'skip' ? (
-                      <div key={i} className="px-2 bg-gray-50 text-gray-400 select-none">
-                        ⋯ {line.count} unchanged line{line.count === 1 ? '' : 's'}
-                      </div>
-                    ) : (
-                      <div
-                        key={i}
-                        className={`px-2 whitespace-pre-wrap break-words ${
-                          line.kind === 'add'
-                            ? 'bg-green-50 text-green-800'
-                            : line.kind === 'del'
-                            ? 'bg-red-50 text-red-700 line-through decoration-red-300'
-                            : 'text-gray-600'
+
+              {hasBody && (
+                <div className="mt-2">
+                  <div className="flex gap-1 mb-1">
+                    {(['changes', 'full', 'preview'] as const).map((m) => (
+                      <button
+                        key={m}
+                        onClick={() => setDiffMode(m)}
+                        className={`text-[11px] px-2 py-0.5 rounded ${
+                          diffMode === m ? 'bg-accent text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
                         }`}
                       >
-                        <span className="select-none text-gray-400 mr-2">
-                          {line.kind === 'add' ? '+' : line.kind === 'del' ? '−' : ' '}
-                        </span>
-                        {line.text || ' '}
-                      </div>
-                    ),
+                        {m === 'changes' ? 'Changes' : m === 'full' ? 'Full diff' : 'Preview'}
+                      </button>
+                    ))}
+                  </div>
+                  {diffMode === 'preview' ? (
+                    <div
+                      className="border border-gray-200 rounded-md p-3 max-h-96 overflow-auto prose prose-sm agent-prose max-w-none"
+                      dangerouslySetInnerHTML={{ __html: renderMarkdownSafe(review.proposed_body_markdown || '') }}
+                    />
+                  ) : (
+                    <div className="border border-gray-200 rounded-md max-h-96 overflow-auto font-mono text-[11px] leading-5">
+                      {lines.map((line, i) =>
+                        line.kind === 'skip' ? (
+                          <div key={i} className="px-2 bg-gray-50 text-gray-400 select-none">
+                            ⋯ {line.count} unchanged line{line.count === 1 ? '' : 's'}
+                          </div>
+                        ) : (
+                          <div
+                            key={i}
+                            className={`px-2 whitespace-pre-wrap break-words ${
+                              line.kind === 'add'
+                                ? 'bg-green-50 text-green-800'
+                                : line.kind === 'del'
+                                ? 'bg-red-50 text-red-700 line-through decoration-red-300'
+                                : 'text-gray-600'
+                            }`}
+                          >
+                            <span className="select-none text-gray-400 mr-2">
+                              {line.kind === 'add' ? '+' : line.kind === 'del' ? '−' : ' '}
+                            </span>
+                            {line.text || ' '}
+                          </div>
+                        ),
+                      )}
+                    </div>
                   )}
                 </div>
               )}
+
+              <div className="flex items-center gap-2 flex-wrap mt-2">
+                <Button
+                  size="sm"
+                  onClick={apply}
+                  disabled={!!blockedReason || !anyPart || busy !== null}
+                  title={blockedReason || 'Save the selected changes to the document'}
+                >
+                  {busy === 'apply' ? <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" /> : <Wand2 className="w-3.5 h-3.5 mr-1" />}
+                  Apply selected
+                </Button>
+                {canEdit && (hasBody || hasTitle) && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy !== null}
+                    onClick={() =>
+                      onUseInEditor({
+                        title: parts.title && hasTitle ? (review.proposed_title as string) : undefined,
+                        body: parts.body && hasBody ? (review.proposed_body_markdown as string) : undefined,
+                      })
+                    }
+                    title="Copy the selected changes into the editor above without saving, so you can adjust them first"
+                  >
+                    <PencilLine className="w-3.5 h-3.5 mr-1" /> Edit before saving
+                  </Button>
+                )}
+                {review.applied_at && (
+                  <span className="text-[11px] text-green-700 inline-flex items-center gap-1">
+                    <CheckCircle2 className="w-3.5 h-3.5" /> Applied {ago(review.applied_at)}
+                    {review.applied_by ? ` by ${review.applied_by}` : ''}
+                  </span>
+                )}
+                {blockedReason && !review.applied_at && (
+                  <span className="text-[11px] text-gray-500">{blockedReason}</span>
+                )}
+              </div>
             </div>
           )}
-
-          <div className="flex items-center gap-2 flex-wrap mt-2">
-            <Button
-              size="sm"
-              onClick={apply}
-              disabled={!!blockedReason || !anyPart || busy !== null}
-              title={blockedReason || 'Save the selected changes to the document'}
-            >
-              {busy === 'apply' ? <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" /> : <Wand2 className="w-3.5 h-3.5 mr-1" />}
-              Apply selected
-            </Button>
-            {canEdit && (hasBody || hasTitle) && (
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={busy !== null}
-                onClick={() =>
-                  onUseInEditor({
-                    title: parts.title && hasTitle ? (review.proposed_title as string) : undefined,
-                    body: parts.body && hasBody ? (review.proposed_body_markdown as string) : undefined,
-                  })
-                }
-                title="Copy the selected changes into the editor above without saving, so you can adjust them first"
-              >
-                <PencilLine className="w-3.5 h-3.5 mr-1" /> Edit before saving
-              </Button>
-            )}
-            {review.applied_at && (
-              <span className="text-[11px] text-green-700 inline-flex items-center gap-1">
-                <CheckCircle2 className="w-3.5 h-3.5" /> Applied {ago(review.applied_at)}
-                {review.applied_by ? ` by ${review.applied_by}` : ''}
-              </span>
-            )}
-            {blockedReason && !review.applied_at && (
-              <span className="text-[11px] text-gray-500">{blockedReason}</span>
-            )}
-          </div>
-        </Section>
+        </div>
       )}
     </>
   );
