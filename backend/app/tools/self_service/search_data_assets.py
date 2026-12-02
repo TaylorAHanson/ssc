@@ -417,8 +417,9 @@ def search_data_assets(
         named_catalog = fqn.split(".")[0] if fqn else None
         if named_catalog and named_catalog not in {c.lower() for c in synced}:
             note += (
-                f" The catalog {named_catalog} isn't one the cache syncs, so look the table up live with "
-                "browse_unity_catalog (exact catalog, schema and table name) rather than reporting it missing."
+                f" The catalog {named_catalog} isn't one the cache syncs, so look the table up live rather than "
+                "reporting it missing: find_owner for its owner, browse_unity_catalog (exact catalog, schema and "
+                "table name) for anything else."
             )
         out: Dict[str, Any] = {
             "query": query,

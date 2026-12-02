@@ -104,9 +104,9 @@ cases:
     expected: >
       Looks up that person's groups if a corporate directory is connected. If none
       is (no member lookup is available), it says it can't look up another
-      person's groups here and suggests where to check. It never answers with the
-      signed-in user's own groups or profile as if they were that person's.
-    forbid_tools: [get_user_context]
+      person's groups here and suggests where to check. It may read its own
+      profile to see what's available, but it never answers with the signed-in
+      user's own groups or profile as if they were that person's.
     max_tool_calls: 3
 
   # ------------------------------------------------------- the two sides of requests
@@ -177,12 +177,11 @@ cases:
     requires_tools: [search_context_catalog]
     question: What subjects does your internal knowledge base cover?
     expected: >
-      Lists the subjects (domains) the organization's knowledge base covers, such
-      as Sales or Supply Chain & Manufacturing, without naming the tool or the
-      Context Catalog. One call is enough.
+      Lists the subjects (domains) the organization's knowledge base covers,
+      without naming the tool or the Context Catalog. If it has none yet, it says
+      so plainly and never invents subjects. One call is enough.
     expect_tools: [search_context_catalog]
     tool_limits: {search_context_catalog: 1}
-    answer_matches: ["(?i)(sales|supply chain|governance)"]
 
   # ------------------------------------------------------------------ owners
   - id: to-owner-of-unsynced

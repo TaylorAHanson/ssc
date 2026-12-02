@@ -129,6 +129,25 @@ def _comment(value: Optional[str]) -> str:
     return value or "No description provided"
 
 
+def _split_names(catalog_name: Optional[str], schema_name: Optional[str],
+                 name_pattern: Optional[str]) -> tuple:
+    """(catalog, schema, name_pattern) from names that may be dotted.
+
+    A dotted name wins over the separate fields: 'c.s.t' is the table t in c.s, and
+    'c.s' with schema_name 't' is the same table (the schema field held the table).
+    """
+    def parts(value: Optional[str]) -> List[str]:
+        return [p.strip().strip("`") for p in (value or "").split(".") if p.strip().strip("`")]
+
+    if not parts(catalog_name):
+        return None, schema_name, name_pattern  # a schema needs its catalog; refused by the caller
+    names = parts(catalog_name) + parts(schema_name)
+    table = names[2] if len(names) > 2 else None
+    catalog = names[0] if names else None
+    schema = names[1] if len(names) > 1 else None
+    return catalog, schema, name_pattern or table
+
+
 class BrowseUnityCatalogInput(BaseModel):
     catalog_name: Optional[str] = Field(
         None,
@@ -164,7 +183,8 @@ class BrowseUnityCatalogInput(BaseModel):
         "No catalog_name lists catalogs (only those the user owns or holds USE CATALOG on); a catalog lists its "
         "schemas; a catalog and schema list its tables and views, or its volumes with object_type='volumes'. "
         "Tables come with description, owner, tags and when their definition last changed; one exact table "
-        "name (name_pattern) also returns its columns. Use it for catalogs and schemas themselves, for catalogs "
+        "name (name_pattern) also returns its columns. The owner here is only the Databricks owner: for 'who owns "
+        "X?' use find_owner. Use it for catalogs and schemas themselves, for catalogs "
         "search_data_assets doesn't sync, for columns, and to check something exists right now. It calls "
         "Databricks, so it is slower than search_data_assets. Something the user has no privilege on is "
         "absent, so an empty result doesn't prove a name is unused."
@@ -181,13 +201,7 @@ async def browse_unity_catalog(
     _obo_token: Optional[str] = None,
 ) -> Dict[str, Any]:
     """List catalogs, a catalog's schemas, or a schema's tables or volumes, as the user."""
-    parts = [p.strip().strip("`") for p in (catalog_name or "").split(".") if p.strip()]
-    if len(parts) > 1:
-        catalog_name, schema_name = parts[0], schema_name or parts[1]
-        if len(parts) > 2 and not name_pattern:
-            name_pattern = parts[2]
-    elif parts:
-        catalog_name = parts[0]
+    catalog_name, schema_name, name_pattern = _split_names(catalog_name, schema_name, name_pattern)
     if schema_name and not catalog_name:
         return {"error": "Give catalog_name with schema_name: schemas are listed inside a catalog."}
 

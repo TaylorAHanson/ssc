@@ -104,6 +104,20 @@ async def test_a_dotted_name_is_split(provider):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("kwargs", [
+    {"catalog_name": "main.default", "schema_name": "orders"},           # the schema field held the table
+    {"catalog_name": "main.default", "schema_name": "orders", "name_pattern": "orders"},
+    {"catalog_name": "main", "schema_name": "default.orders"},
+    {"catalog_name": "`main`.`default`.`orders`"},
+])
+async def test_names_split_across_fields_still_find_the_table(provider, kwargs):
+    provider.client.tables.list.return_value = [_table("orders"), _table("returns")]
+    result = await browse_unity_catalog.execute(**kwargs)
+    assert [t["name"] for t in result["tables"]] == ["orders"]
+    provider.client.tables.list.assert_called_with(catalog_name="main", schema_name="default")
+
+
+@pytest.mark.asyncio
 async def test_a_schema_without_its_catalog_is_refused(provider):
     result = await browse_unity_catalog.execute(schema_name="default")
     assert "catalog_name" in result["error"]

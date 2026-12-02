@@ -69,8 +69,9 @@ def search_context_catalog(query: Optional[str] = None, domain_slug: Optional[st
     try:
         if not (query or "").strip():
             domains = _domains(db)
-            return {"count": len(domains), "domains": domains,
-                    "note": "Pass a query (and optionally one of these slugs as domain_slug) to search."}
+            note = ("Pass a query (and optionally one of these slugs as domain_slug) to search." if domains
+                    else "The knowledge base has no domains yet, so there are no subjects to list. Say so plainly.")
+            return {"count": len(domains), "domains": domains, "note": note}
         domains: Optional[List[Dict[str, Any]]] = None
         if domain_slug:
             domains = _domains(db)
