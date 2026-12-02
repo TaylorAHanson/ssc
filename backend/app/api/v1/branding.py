@@ -47,6 +47,9 @@ def _normalize_embedded_app(raw: Dict[str, Any]) -> Dict[str, Any] | None:
         "group": str(raw.get("group") or _DEFAULT_EMBEDDED_APP_GROUP).strip()
         or _DEFAULT_EMBEDDED_APP_GROUP,
         "description": str(raw.get("description") or "").strip(),
+        # "link" opens the URL in a new tab instead of framing it at /embedded/<id>.
+        # Anything else (or nothing) embeds, as every app did before the option existed.
+        "open_as": "link" if str(raw.get("open_as") or "").strip().lower() == "link" else "embed",
         # Omit the key entirely (rather than null) when ungated so the
         # frontend's "no personas = everyone" default applies cleanly.
         **({"allowed_personas": [str(p) for p in personas]} if personas else {}),

@@ -428,7 +428,7 @@ EDITABLE_FIELDS: List[Dict[str, Any]] = [
              "neither, the button is hidden."},
     {"group": "Links & Embedded Apps", "key": "yaml:embedded_apps", "label": "Embedded Apps",
      "type": "catalog", "kind": "embedded_apps", "add_label": "Add app",
-     "help": "External web apps surfaced inside this app via an iframe. Each adds a sidebar link opening at /embedded/<id>. Note: targets that send X-Frame-Options/CSP frame-ancestors may render blank."},
+     "help": "Other web apps reachable from the sidebar. Each opens either embedded in this app (in a frame, at /embedded/<id>) or as a link in a new tab. Embed only sites that allow it: one that sends X-Frame-Options or a CSP frame-ancestors rule shows blank in a frame, so open it as a link."},
 
     # --- Calendar -------------------------------------------------------
     # All schedules are standard 5-field cron in UTC and applied by the in-process
@@ -1379,7 +1379,7 @@ GROUP_DESCRIPTIONS: Dict[str, str] = {
         "exist, where and when each sheet's CSV is written for the Terraform pipeline, which Databricks group "
         "approves and edits each type of rule, and the policy every request and direct edit is checked against."
     ),
-    "Links & Embedded Apps": "The Community Links resource page, the external apps embedded (iframed) in the sidebar, and who users contact for day-to-day support. Edits apply immediately.",
+    "Links & Embedded Apps": "The Community Links resource page, the other apps in the sidebar (embedded here or opened as links), and who users contact for day-to-day support. Edits apply immediately.",
     "Calendar": "Where the event calendar's events come from, and how often they are synced.",
     TRAINING_GROUP: (
         "Where course details come from and how people's completions get in. Courses linked to the Databricks "
@@ -1832,6 +1832,12 @@ def _coerce_catalog(field: Dict[str, Any], value: Any) -> Any:
                 v = _s(raw.get(opt))
                 if v:
                     app[opt] = v
+            # How it opens: framed in this app (the default, so it's left out) or as a plain link.
+            open_as = (_s(raw.get("open_as")) or "embed").lower()
+            if open_as not in ("embed", "link"):
+                raise ValueError(f"{label}: '{app_id}' open_as must be 'embed' or 'link'")
+            if open_as == "link":
+                app["open_as"] = "link"
             personas = _coerce_personas(raw.get("allowed_personas"))
             if personas:
                 app["allowed_personas"] = personas

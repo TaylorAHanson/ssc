@@ -103,8 +103,8 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         ],
     },
 
-    # External web apps surfaced inside the app via an iframe. Each entry adds a
-    # sidebar link opening at /embedded/<id>. Empty = no embedded apps.
+    # Other web apps in the sidebar. Each entry opens embedded in an iframe at
+    # /embedded/<id>, or with open_as: link in a new tab. Empty = none.
     "embedded_apps": [],
 
     # External deep links surfaced in-app.

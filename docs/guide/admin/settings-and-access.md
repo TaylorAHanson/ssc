@@ -154,7 +154,11 @@ visit most often:
   list from a spreadsheet. The page is marked **Off** while the data catalog
   is switched off, because nobody would see the mappings.
 - **Links & Embedded Apps**: the links on the **Community Links** page, and
-  other apps shown inside {{brand_name}} from the sidebar. An embedded app
+  other apps reached from the sidebar. **Open as** sets how each app opens:
+  **Embedded in this app** shows it inside {{brand_name}}, and **Link** opens
+  its address in a new tab, from the sidebar and the Welcome page alike. Use
+  **Link** for a site that shows blank when embedded, because it doesn't allow
+  other sites to frame it. An app
   with no **Sidebar group** goes under **Data & AI**; apps saved under the old
   **Build & Customize** or **Discover & Analyze** groups move to **Data & AI**
   and **Discover & Request**. **Genie One link** is the address of Genie One

@@ -6,7 +6,9 @@ import { renderNavIcon } from '../lib/navIcons';
 // Renders a configured companion app inside an iframe so users can move
 // between it and this app without leaving the tab. Driven entirely by the
 // `embedded_apps:` list in configuration.yaml (resolved into the branding
-// store), keyed by the `:appId` route param.
+// store), keyed by the `:appId` route param. An app set to open as a link
+// isn't framed: the sidebar opens it in a new tab, and this page (reached
+// only from an old bookmark) offers the same link.
 //
 // Many Databricks-hosted targets (and other apps) send
 // `X-Frame-Options: SAMEORIGIN` or a strict `Content-Security-Policy:
@@ -41,6 +43,25 @@ export function EmbeddedApp() {
         >
           Back to the {brandShortName} Agent
         </Link>
+      </div>
+    );
+  }
+
+  if (app.openAs === 'link') {
+    return (
+      <div className="flex flex-col items-center justify-center h-full text-center px-6 py-12 text-gray-600">
+        {renderNavIcon(app.icon, 'w-10 h-10 mb-3 text-gray-400')}
+        <h2 className="text-lg font-semibold text-heading mb-1">{app.title} opens in a new tab</h2>
+        <p className="text-sm max-w-md">It isn't shown inside {brandShortName}.</p>
+        <a
+          href={app.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mt-6 inline-flex items-center gap-2 px-4 py-2 rounded-md bg-accent text-white text-sm hover:opacity-90 transition-opacity"
+        >
+          Open {app.title}
+          <ExternalLink className="w-4 h-4" />
+        </a>
       </div>
     );
   }

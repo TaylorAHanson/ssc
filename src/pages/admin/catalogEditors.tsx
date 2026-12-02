@@ -284,11 +284,24 @@ export function EmbeddedAppsEditor({
                 onChange={(v) => update(i, { ...app, id: v })}
               />
               <TextField
-                label="URL (iframe src, https)"
+                label="URL (https)"
                 value={app.url}
                 placeholder="https://…"
                 onChange={(v) => update(i, { ...app, url: v })}
               />
+              <label className="flex flex-col gap-1">
+                <span className="text-xs font-medium text-gray-500">Open as</span>
+                <select
+                  className={inputCls}
+                  value={app.open_as === 'link' ? 'link' : 'embed'}
+                  onChange={(e) =>
+                    update(i, { ...app, open_as: e.target.value === 'link' ? 'link' : undefined })
+                  }
+                >
+                  <option value="embed">Embedded in this app</option>
+                  <option value="link">Link (opens in a new tab)</option>
+                </select>
+              </label>
               <TextField
                 label="Icon (optional)"
                 value={app.icon || ''}

@@ -176,12 +176,13 @@ function buildGroups(opts: {
       continue;
     }
     const groupTitle = RENAMED_GROUPS[app.group] ?? (app.group || DATA_AND_AI);
+    const asLink = app.openAs === 'link';
     const item: WelcomeItem = {
       id: app.id,
       title: app.title,
-      description: app.description || `Open the embedded ${app.title} app.`,
+      description: app.description || (asLink ? `Open ${app.title} in a new tab.` : `Open the embedded ${app.title} app.`),
       icon: renderNavIcon(app.icon, ICON_CLASS),
-      to: `/embedded/${app.id}`,
+      ...(asLink ? { href: app.url } : { to: `/embedded/${app.id}` }),
       allowedPersonas: app.allowedPersonas,
     };
     const target = groups.find((g) => g.title === groupTitle);

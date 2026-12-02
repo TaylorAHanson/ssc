@@ -466,18 +466,20 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
 
   // Data & AI: config-driven embedded apps in list order, then the account's
   // Talk to Your Data, i.e. account-level Genie One (only once an admin sets its address) and the Workspaces page.
-  // Each embedded app renders in-app at /embedded/<id> so it participates in
-  // normal active-state styling and back/forward history.
+  // An embedded app renders in-app at /embedded/<id> so it participates in
+  // normal active-state styling and back/forward history; one set to open as
+  // a link goes straight to its address in a new tab, like Talk to Your Data.
   const externalNavItems = React.useMemo<NavItem[]>(() => {
     const items: NavItem[] = embeddedApps.map((app) => {
       const group = app.group || 'Data & AI';
+      const asLink = app.openAs === 'link';
       return {
         id: app.id,
         title: app.title,
         icon: renderNavIcon(app.icon),
-        path: `/embedded/${app.id}`,
+        ...(asLink ? { href: app.url } : { path: `/embedded/${app.id}` }),
         group: RENAMED_GROUPS[group] ?? group,
-        tooltip: app.description || `Open ${app.title} here.`,
+        tooltip: app.description || (asLink ? `Open ${app.title} in a new tab.` : `Open ${app.title} here.`),
         ...(app.allowedPersonas ? { allowedPersonas: app.allowedPersonas } : {}),
       };
     });

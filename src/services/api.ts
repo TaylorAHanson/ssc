@@ -392,8 +392,11 @@ export async function deleteDelegation(delegationId: string): Promise<void> {
   }
 }
 
+/** How an app in the sidebar opens: framed at /embedded/<id>, or as a link in a new tab. */
+export type EmbeddedAppOpenAs = 'embed' | 'link';
+
 /**
- * One iframe-embedded app, as served by GET /branding. Driven from the
+ * One app in the sidebar, as served by GET /branding. Driven from the
  * `embedded_apps:` list in configuration.yaml, in list order.
  */
 export interface EmbeddedAppConfig {
@@ -403,6 +406,7 @@ export interface EmbeddedAppConfig {
   icon?: string;
   group?: string;
   description?: string;
+  open_as?: EmbeddedAppOpenAs;
   allowed_personas?: string[];
 }
 
@@ -512,6 +516,8 @@ export interface EmbeddedApp {
   icon?: string;
   group?: string;
   description?: string;
+  /** Left out (or 'embed') frames the app; 'link' opens it in a new tab. */
+  open_as?: EmbeddedAppOpenAs;
   allowed_personas?: string[];
 }
 

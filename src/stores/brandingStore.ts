@@ -3,7 +3,7 @@ import { getBranding } from '../services/api';
 import type { CommunityLinksConfig } from '../services/api';
 import { errorMessage } from '../lib/errors';
 
-/** A config-driven, iframe-embedded app surfaced in the sidebar. */
+/** A config-driven app in the sidebar: embedded in a frame, or opened as a link. */
 export interface EmbeddedApp {
     id: string;
     title: string;
@@ -11,6 +11,8 @@ export interface EmbeddedApp {
     icon: string;
     group: string;
     description: string;
+    /** 'link' opens `url` in a new tab instead of framing it at /embedded/<id>. */
+    openAs: 'embed' | 'link';
     /** Role names allowed to see the app (the old name Platform Admin still matches). */
     allowedPersonas?: string[];
 }
@@ -111,6 +113,7 @@ export const useBrandingStore = create<BrandingState>((set) => ({
                         icon: a.icon || 'LayoutDashboard',
                         group: a.group || 'Data & AI',
                         description: a.description || '',
+                        openAs: a.open_as === 'link' ? 'link' : 'embed',
                         allowedPersonas: Array.isArray(a.allowed_personas) && a.allowed_personas.length
                             ? (a.allowed_personas as string[])
                             : undefined,
