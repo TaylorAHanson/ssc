@@ -239,10 +239,10 @@ in the sidebar.
 **See what's possible** walks you through what you can get done in
 {{brand_name}}, one short story at a time: getting access, finding data you can
 trust, setting something up, tracking and approving requests, scheduled reports,
-learning the platform and reporting a data problem, plus **Talk to Your Data**
-where your administrator has set it up. Each story shows what you say or do,
-what happens next step by step, and the result. Only stories for pages that are
-switched on for you appear.
+learning the platform and reporting a data problem. Each story shows what you say
+or do, what happens next step by step, and the result. It covers only what you do
+in {{brand_name}} itself, so **Talk to Your Data**, which opens Genie One, stays in
+the sidebar instead. Only stories for pages that are switched on for you appear.
 
 - The stories play one after another. They pause while your pointer or keyboard
   focus is on them, and stop once you pick one. **Pause** and **Play** control

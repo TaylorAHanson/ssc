@@ -7,7 +7,8 @@
  * to try it. Stories play on their own until the user picks one (or pauses them), and stand still for
  * anyone who has asked their system for reduced motion.
  *
- * Only features a regular user has are covered, and each story is shown only while its feature is on.
+ * Only features a regular user has, built into this app, are covered: nothing that sends you elsewhere
+ * (Talk to Your Data opens Genie One, so it isn't a story). Each story is shown only while its feature is on.
  * Hiding it is kept per browser and per signed-in user (localStorage is shared by everyone on the browser).
  * While it shows, the Home page leaves out its prompt suggestions; hiding it brings them back.
  */
@@ -17,14 +18,12 @@ import {
     ArrowRight,
     Award,
     BadgeCheck,
-    BarChart,
     BookOpen,
     Calendar,
     CalendarClock,
     Check,
     CheckCheck,
     Clock,
-    ExternalLink,
     FileText,
     Flag,
     GitFork,
@@ -46,26 +45,22 @@ import {
     Table2,
     Trophy,
     Users,
-    WandSparkles,
     X,
 } from 'lucide-react';
 
 import { useBrandingStore } from '../../stores/brandingStore';
-import { GenieIcon } from '../icons/DatabricksIcons';
+import { Button } from '../ui/button';
 import {
     GUIDE_COMMUNITY,
     GUIDE_DISCOVER,
     GUIDE_MAKE_REQUEST,
     GUIDE_REPORT_PROBLEM,
     GUIDE_REQUESTS,
-    GUIDE_TALK_TO_DATA,
     useGuideEnabled,
 } from '../../lib/guide';
 
-type Action =
-    | { kind: 'ask'; prompt: string }
-    | { kind: 'open'; label: string; to: string }
-    | { kind: 'link'; label: string; href: string };
+// Only things done in this app: a story never sends you somewhere else.
+type Action = { kind: 'ask'; prompt: string } | { kind: 'open'; label: string; to: string };
 
 interface Story {
     id: string;
@@ -86,12 +81,8 @@ interface Story {
 const TAB_ICON = 'w-4 h-4';
 const STEP_ICON = 'w-4 h-4';
 
-function buildStories(opts: {
-    tabOn: (id: string) => boolean;
-    requestsOn: boolean;
-    genieOneUrl: string;
-}): Story[] {
-    const { tabOn, requestsOn, genieOneUrl } = opts;
+function buildStories(opts: { tabOn: (id: string) => boolean; requestsOn: boolean }): Story[] {
+    const { tabOn, requestsOn } = opts;
     const stories: Story[] = [
         {
             id: 'access',
@@ -135,27 +126,6 @@ function buildStories(opts: {
             outcome: 'The right table, who looks after it, and whether you can use it.',
             action: { kind: 'open', label: 'Open Discover', to: '/discovery' },
             guide: GUIDE_DISCOVER,
-        });
-    }
-
-    if (genieOneUrl) {
-        stories.push({
-            id: 'talk_to_data',
-            icon: <GenieIcon className={TAB_ICON} />,
-            tab: 'Talk to Your Data',
-            tease: 'Answers, charts and dashboards',
-            headline: 'Ask your data a question, get an answer',
-            pitch: 'Analysis happens in Talk to Your Data. Ask the assistant first and it gets you there with the right table and a question ready to go.',
-            trigger: { kind: 'say', text: 'How many orders did we ship last month, by region?' },
-            steps: [
-                { icon: <Search className={STEP_ICON} />, text: 'Finds the full name of the table that holds the answer' },
-                { icon: <WandSparkles className={STEP_ICON} />, text: 'Writes a question you can paste straight in' },
-                { icon: <ExternalLink className={STEP_ICON} />, text: 'Links you to Talk to Your Data, across every workspace you can use' },
-                { icon: <BarChart className={STEP_ICON} />, text: 'Ask in plain language and get answers, charts and dashboards' },
-            ],
-            outcome: 'Numbers and charts in minutes, without writing a line of SQL.',
-            action: { kind: 'link', label: 'Open Talk to Your Data', href: genieOneUrl },
-            guide: GUIDE_TALK_TO_DATA,
         });
     }
 
@@ -341,7 +311,6 @@ interface ShowcaseProps {
 }
 
 export function Showcase({ user, hidden, onHiddenChange, onAsk, onOpen }: ShowcaseProps) {
-    const genieOneUrl = useBrandingStore((s) => s.genieOneUrl);
     const uiTabs = useBrandingStore((s) => s.uiTabs);
     const guideOn = useGuideEnabled();
     const reducedMotion = usePrefersReducedMotion();
@@ -352,9 +321,8 @@ export function Showcase({ user, hidden, onHiddenChange, onAsk, onOpen }: Showca
             buildStories({
                 tabOn: (id) => uiTabs?.[id] !== false,
                 requestsOn: uiTabs?.my_requests !== false || uiTabs?.pending_approvals !== false,
-                genieOneUrl,
             }),
-        [uiTabs, genieOneUrl],
+        [uiTabs],
     );
 
     const [activeId, setActiveId] = useState<string | null>(null);
@@ -403,8 +371,7 @@ export function Showcase({ user, hidden, onHiddenChange, onAsk, onOpen }: Showca
     const runAction = () => {
         const a = story.action;
         if (a.kind === 'ask') onAsk(a.prompt);
-        else if (a.kind === 'open') onOpen(a.to);
-        else window.open(a.href, '_blank', 'noopener,noreferrer');
+        else onOpen(a.to);
     };
 
     // Until we know who is signed in we can't know whether they hid it; showing it then hiding it would flash.
@@ -426,11 +393,42 @@ export function Showcase({ user, hidden, onHiddenChange, onAsk, onOpen }: Showca
     }
 
     const actionLabel = story.action.kind === 'ask' ? 'Try it now' : story.action.label;
+    const quietButton =
+        'inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium text-gray-500 hover:bg-gray-100 hover:text-gray-900 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40';
 
+    // Styled like the rest of the Home page (the catalog rails under it): a section heading,
+    // then one white bordered card. Stories down the left, the playing story on the right.
     return (
-        <section aria-labelledby="showcase-heading" className="max-w-5xl mx-auto w-full px-1 pb-8">
+        <section aria-labelledby="showcase-heading" className="max-w-5xl mx-auto w-full px-1 pb-8 space-y-3">
+            <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-1">
+                <div className="min-w-0">
+                    <h2 id="showcase-heading" className="text-lg font-bold text-gray-900">
+                        See what's possible
+                    </h2>
+                    <p className="text-sm text-gray-500">
+                        What you can get done here, one short story at a time. Pick one to watch it, then try it yourself.
+                    </p>
+                </div>
+                <div className="flex items-center gap-0.5 -mr-2.5">
+                    {animate && stories.length > 1 && (
+                        <button type="button" onClick={() => setAutoplay((v) => !v)} className={quietButton}>
+                            {autoplay ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                            {autoplay ? 'Pause' : 'Play'}
+                        </button>
+                    )}
+                    <button
+                        type="button"
+                        onClick={() => onHiddenChange(true)}
+                        aria-label="Hide what's possible"
+                        className={quietButton}
+                    >
+                        Hide <X className="w-3.5 h-3.5" />
+                    </button>
+                </div>
+            </div>
+
             <div
-                className="relative overflow-hidden rounded-3xl bg-nav text-white shadow-xl"
+                className="overflow-hidden rounded-xl border border-gray-200 bg-white lg:grid lg:grid-cols-[minmax(0,16.5rem)_minmax(0,1fr)]"
                 onMouseEnter={() => setHovering(true)}
                 onMouseLeave={() => setHovering(false)}
                 onFocus={() => setFocused(true)}
@@ -438,224 +436,165 @@ export function Showcase({ user, hidden, onHiddenChange, onAsk, onOpen }: Showca
                     if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocused(false);
                 }}
             >
-                {/* Backdrop: two soft brand-colored glows over a faint dot grid. */}
-                <div aria-hidden="true" className="pointer-events-none absolute -top-28 -right-20 h-80 w-80 rounded-full bg-primary/30 blur-3xl" />
+                {/* Story tabs: a row that scrolls sideways on narrow screens, a column on wide ones. */}
                 <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute -bottom-36 -left-24 h-96 w-96 rounded-full blur-3xl"
-                    style={{ background: 'color-mix(in srgb, var(--theme-accent) 28%, transparent)' }}
-                />
-                <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 opacity-[0.07]"
-                    style={{ backgroundImage: 'radial-gradient(white 1px, transparent 1px)', backgroundSize: '18px 18px' }}
-                />
-
-                <div className="relative p-5 sm:p-7">
-                    <header className="flex flex-wrap items-start justify-between gap-3">
-                        <div className="min-w-0">
-                            <p className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-white/80 ring-1 ring-white/15">
-                                <Sparkles className="w-3.5 h-3.5 text-primary" />
-                                See what's possible
-                            </p>
-                            <h3 id="showcase-heading" className="mt-3 text-2xl sm:text-[28px] font-bold leading-tight tracking-tight">
-                                Less chasing. More doing.
-                            </h3>
-                            <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-white/65">
-                                A tour of what you can get done here, from getting access to putting reports on
-                                autopilot. Pick a story to watch it play out, then try it yourself.
-                            </p>
-                        </div>
-                        <div className="flex items-center gap-1">
-                            {animate && stories.length > 1 && (
-                                <button
-                                    type="button"
-                                    onClick={() => setAutoplay((v) => !v)}
-                                    className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-white/60 hover:bg-white/10 hover:text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
-                                >
-                                    {autoplay ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                                    {autoplay ? 'Pause' : 'Play'}
-                                </button>
-                            )}
+                    ref={tabListRef}
+                    role="tablist"
+                    aria-label="Stories"
+                    className="hide-scrollbar flex gap-1 overflow-x-auto border-b border-gray-200 bg-gray-50 p-2 lg:flex-col lg:overflow-visible lg:border-b-0 lg:border-r"
+                >
+                    {stories.map((s, i) => {
+                        const active = i === activeIndex;
+                        return (
                             <button
+                                key={s.id}
+                                ref={(el) => {
+                                    tabRefs.current[s.id] = el;
+                                }}
                                 type="button"
-                                onClick={() => onHiddenChange(true)}
-                                aria-label="Hide what's possible"
-                                className="inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-medium text-white/60 hover:bg-white/10 hover:text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+                                role="tab"
+                                id={`showcase-tab-${s.id}`}
+                                aria-selected={active}
+                                aria-controls="showcase-panel"
+                                tabIndex={active ? 0 : -1}
+                                onClick={() => goTo(i, { manual: true })}
+                                onKeyDown={onTabKeyDown}
+                                className={`group relative flex w-60 shrink-0 items-center gap-3 overflow-hidden rounded-lg px-3 py-2.5 text-left transition-colors lg:w-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+                                    active ? 'bg-white shadow-sm ring-1 ring-gray-200' : 'hover:bg-gray-100'
+                                }`}
                             >
-                                Hide <X className="w-3.5 h-3.5" />
-                            </button>
-                        </div>
-                    </header>
-
-                    <div className="mt-6 grid gap-4 lg:grid-cols-[minmax(0,17.5rem)_minmax(0,1fr)] lg:gap-5">
-                        {/* Story tabs: a row that scrolls sideways on narrow screens, a column on wide ones. */}
-                        <div
-                            ref={tabListRef}
-                            role="tablist"
-                            aria-label="Stories"
-                            className="hide-scrollbar relative -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 lg:mx-0 lg:flex-col lg:overflow-visible lg:px-0 lg:pb-0"
-                        >
-                            {stories.map((s, i) => {
-                                const active = i === activeIndex;
-                                return (
-                                    <button
-                                        key={s.id}
-                                        ref={(el) => {
-                                            tabRefs.current[s.id] = el;
-                                        }}
-                                        type="button"
-                                        role="tab"
-                                        id={`showcase-tab-${s.id}`}
-                                        aria-selected={active}
-                                        aria-controls="showcase-panel"
-                                        tabIndex={active ? 0 : -1}
-                                        onClick={() => goTo(i, { manual: true })}
-                                        onKeyDown={onTabKeyDown}
-                                        className={`group relative flex w-64 shrink-0 items-center gap-3 overflow-hidden rounded-xl px-3 py-2.5 text-left transition-colors lg:w-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
-                                            active ? 'bg-white/15 ring-1 ring-white/20' : 'hover:bg-white/5'
-                                        }`}
-                                    >
+                                <span
+                                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors ${
+                                        active
+                                            ? 'bg-primary/10 text-primary'
+                                            : 'bg-white text-gray-500 ring-1 ring-gray-200 group-hover:text-gray-700'
+                                    }`}
+                                >
+                                    {s.icon}
+                                </span>
+                                <span className="min-w-0">
+                                    <span className={`block text-sm font-semibold ${active ? 'text-gray-900' : 'text-gray-700'}`}>
+                                        {s.tab}
+                                    </span>
+                                    <span className="mt-0.5 block text-xs leading-snug text-gray-500">{s.tease}</span>
+                                </span>
+                                {active && playing && (
+                                    <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-0.5 bg-gray-100">
                                         <span
-                                            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors ${
-                                                active
-                                                    ? 'bg-primary text-white shadow-lg shadow-primary/30'
-                                                    : 'bg-white/10 text-white/70 group-hover:text-white'
-                                            }`}
-                                        >
-                                            {s.icon}
-                                        </span>
-                                        <span className="min-w-0">
-                                            <span className={`block text-sm font-semibold ${active ? 'text-white' : 'text-white/80'}`}>
-                                                {s.tab}
-                                            </span>
-                                            <span className="mt-0.5 block text-xs leading-snug text-white/50">{s.tease}</span>
-                                        </span>
-                                        {active && playing && (
-                                            <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-0.5 bg-white/10">
-                                                <span
-                                                    className="showcase-progress block h-full bg-primary"
-                                                    style={{
-                                                        animationDuration: `${duration}ms`,
-                                                        animationPlayState: paused ? 'paused' : 'running',
-                                                    }}
-                                                    onAnimationEnd={() => goTo(activeIndex + 1, { manual: false })}
-                                                />
-                                            </span>
-                                        )}
-                                    </button>
-                                );
-                            })}
-                        </div>
+                                            className="showcase-progress block h-full bg-primary"
+                                            style={{
+                                                animationDuration: `${duration}ms`,
+                                                animationPlayState: paused ? 'paused' : 'running',
+                                            }}
+                                            onAnimationEnd={() => goTo(activeIndex + 1, { manual: false })}
+                                        />
+                                    </span>
+                                )}
+                            </button>
+                        );
+                    })}
+                </div>
 
-                        {/* The story. Keyed so switching stories replays it from the start. */}
-                        <div
-                            id="showcase-panel"
-                            role="tabpanel"
-                            aria-labelledby={`showcase-tab-${story.id}`}
-                            aria-live={playing ? 'off' : 'polite'}
-                            className="rounded-2xl bg-white text-gray-900 shadow-2xl ring-1 ring-black/5"
-                        >
-                            <div key={story.id} className="flex h-full flex-col p-5 sm:p-6">
-                                <h4 className="showcase-rise text-xl font-bold leading-snug text-heading">{story.headline}</h4>
-                                <p className="showcase-rise mt-1 text-sm leading-relaxed text-gray-600" style={{ animationDelay: '60ms' }}>
-                                    {story.pitch}
-                                </p>
+                {/* The story. Keyed so switching stories replays it from the start. */}
+                <div
+                    id="showcase-panel"
+                    role="tabpanel"
+                    aria-labelledby={`showcase-tab-${story.id}`}
+                    aria-live={playing ? 'off' : 'polite'}
+                    className="min-w-0"
+                >
+                    <div key={story.id} className="flex h-full flex-col p-5 sm:p-6">
+                        <h3 className="showcase-rise text-base font-semibold leading-snug text-gray-900">{story.headline}</h3>
+                        <p className="showcase-rise mt-1 text-sm leading-relaxed text-gray-600" style={{ animationDelay: '60ms' }}>
+                            {story.pitch}
+                        </p>
 
-                                <div className="mt-5 flex-1 rounded-xl border border-gray-100 bg-surface p-4 sm:p-5">
-                                    {story.trigger.kind === 'say' ? (
-                                        <div className="flex justify-end">
-                                            <div className="max-w-[85%]">
-                                                <p className="mb-1 text-right text-[11px] font-semibold uppercase tracking-wider text-gray-400">You say</p>
-                                                <p className="rounded-2xl rounded-br-md bg-primary px-3.5 py-2 text-sm font-medium text-white shadow-sm">
-                                                    <Typewriter text={story.trigger.text} animate={animate} />
-                                                </p>
-                                            </div>
-                                        </div>
-                                    ) : (
-                                        <p className="showcase-rise inline-flex items-center gap-2 rounded-xl bg-white px-3 py-1.5 text-sm font-medium text-gray-700 shadow-sm ring-1 ring-gray-200">
-                                            <MousePointerClick className="w-4 h-4 shrink-0 text-primary" />
-                                            {story.trigger.text}
+                        <div className="mt-4 flex-1 rounded-lg border border-gray-100 bg-gray-50 p-4 sm:p-5">
+                            {story.trigger.kind === 'say' ? (
+                                <div className="flex justify-end">
+                                    <div className="max-w-[85%]">
+                                        <p className="mb-1 text-right text-[11px] font-semibold uppercase tracking-wider text-gray-400">You say</p>
+                                        <p className="rounded-2xl rounded-br-md bg-primary px-3.5 py-2 text-sm text-white shadow-sm">
+                                            <Typewriter text={story.trigger.text} animate={animate} />
                                         </p>
-                                    )}
-
-                                    <p
-                                        className="showcase-rise mt-4 text-[11px] font-semibold uppercase tracking-wider text-gray-400"
-                                        style={{ animationDelay: `${Math.max(0, stepDelay(0) - 150)}ms` }}
-                                    >
-                                        What happens next
-                                    </p>
-                                    <ol className="mt-2.5 space-y-2.5">
-                                        {story.steps.map((st, i) => (
-                                            <li
-                                                key={st.text}
-                                                className="showcase-rise relative flex items-start gap-3"
-                                                style={{ animationDelay: `${stepDelay(i)}ms` }}
-                                            >
-                                                {i < story.steps.length - 1 && (
-                                                    <span aria-hidden="true" className="absolute left-4 top-8 -bottom-2.5 w-px bg-gray-200" />
-                                                )}
-                                                <span className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white text-primary shadow-sm ring-1 ring-gray-200">
-                                                    {st.icon}
-                                                    <span
-                                                        aria-hidden="true"
-                                                        className="showcase-pop absolute -bottom-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-success text-white ring-2 ring-white"
-                                                        style={{ animationDelay: `${stepDelay(i) + (animate ? 380 : 0)}ms` }}
-                                                    >
-                                                        <Check className="h-2.5 w-2.5" strokeWidth={3.5} />
-                                                    </span>
-                                                </span>
-                                                <span className="pt-1.5 text-sm leading-snug text-gray-700">{st.text}</span>
-                                            </li>
-                                        ))}
-                                    </ol>
-
-                                    <div
-                                        className="showcase-rise mt-4 flex items-start gap-3 rounded-xl bg-success/10 px-3.5 py-3 ring-1 ring-success/20"
-                                        style={{ animationDelay: `${outcomeDelay}ms` }}
-                                    >
-                                        <Trophy className="mt-0.5 w-4 h-4 shrink-0 text-success" />
-                                        <div>
-                                            <p className="text-[11px] font-bold uppercase tracking-wider text-success">The result</p>
-                                            <p className="mt-0.5 text-sm font-medium text-gray-900">{story.outcome}</p>
-                                        </div>
                                     </div>
                                 </div>
+                            ) : (
+                                <p className="showcase-rise inline-flex items-center gap-2 rounded-lg bg-white px-3 py-1.5 text-sm font-medium text-gray-700 ring-1 ring-gray-200">
+                                    <MousePointerClick className="w-4 h-4 shrink-0 text-primary" />
+                                    {story.trigger.text}
+                                </p>
+                            )}
 
-                                <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2">
-                                    <button
-                                        type="button"
-                                        onClick={runAction}
-                                        className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-primary/20 transition-all hover:shadow-lg hover:shadow-primary/30 hover:-translate-y-px focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2"
+                            <p
+                                className="showcase-rise mt-4 text-[11px] font-semibold uppercase tracking-wider text-gray-400"
+                                style={{ animationDelay: `${Math.max(0, stepDelay(0) - 150)}ms` }}
+                            >
+                                What happens next
+                            </p>
+                            <ol className="mt-2.5 space-y-2.5">
+                                {story.steps.map((st, i) => (
+                                    <li
+                                        key={st.text}
+                                        className="showcase-rise relative flex items-start gap-3"
+                                        style={{ animationDelay: `${stepDelay(i)}ms` }}
                                     >
-                                        {actionLabel}
-                                        {story.action.kind === 'link' ? <ExternalLink className="w-4 h-4" /> : <ArrowRight className="w-4 h-4" />}
-                                    </button>
-                                    {story.action.kind === 'ask' && (
-                                        <span className="text-xs text-gray-500">
-                                            Starts a chat with “{story.action.prompt}”
+                                        {i < story.steps.length - 1 && (
+                                            <span aria-hidden="true" className="absolute left-4 top-8 -bottom-2.5 w-px bg-gray-200" />
+                                        )}
+                                        <span className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white text-primary ring-1 ring-gray-200">
+                                            {st.icon}
+                                            <span
+                                                aria-hidden="true"
+                                                className="showcase-pop absolute -bottom-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-success text-white ring-2 ring-gray-50"
+                                                style={{ animationDelay: `${stepDelay(i) + (animate ? 380 : 0)}ms` }}
+                                            >
+                                                <Check className="h-2.5 w-2.5" strokeWidth={3.5} />
+                                            </span>
                                         </span>
-                                    )}
-                                    {guideOn && story.guide && (
-                                        <Link
-                                            to={story.guide}
-                                            className="inline-flex items-center gap-1.5 text-sm font-medium text-gray-600 hover:text-primary transition-colors"
-                                        >
-                                            <BookOpen className="w-4 h-4" />
-                                            How it works
-                                        </Link>
-                                    )}
-                                    {stories.length > 1 && (
-                                        <button
-                                            type="button"
-                                            onClick={() => goTo(activeIndex + 1, { manual: true })}
-                                            className="ml-auto inline-flex items-center gap-1 text-sm font-medium text-gray-500 hover:text-heading transition-colors"
-                                        >
-                                            Next story <ArrowRight className="w-4 h-4" />
-                                        </button>
-                                    )}
+                                        <span className="pt-1.5 text-sm leading-snug text-gray-700">{st.text}</span>
+                                    </li>
+                                ))}
+                            </ol>
+
+                            <div
+                                className="showcase-rise mt-4 flex items-start gap-3 rounded-lg border border-success/20 bg-success/5 px-3.5 py-3"
+                                style={{ animationDelay: `${outcomeDelay}ms` }}
+                            >
+                                <Trophy className="mt-0.5 w-4 h-4 shrink-0 text-success" />
+                                <div>
+                                    <p className="text-[11px] font-semibold uppercase tracking-wider text-success">The result</p>
+                                    <p className="mt-0.5 text-sm text-gray-900">{story.outcome}</p>
                                 </div>
                             </div>
+                        </div>
+
+                        <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+                            <Button type="button" size="sm" onClick={runAction} className="gap-1.5">
+                                {actionLabel}
+                                <ArrowRight className="w-4 h-4" />
+                            </Button>
+                            {story.action.kind === 'ask' && (
+                                <span className="text-xs text-gray-500">Starts a chat with “{story.action.prompt}”</span>
+                            )}
+                            {guideOn && story.guide && (
+                                <Link
+                                    to={story.guide}
+                                    className="inline-flex items-center gap-1.5 text-sm font-medium text-gray-600 hover:text-primary transition-colors"
+                                >
+                                    <BookOpen className="w-4 h-4" />
+                                    How it works
+                                </Link>
+                            )}
+                            {stories.length > 1 && (
+                                <button
+                                    type="button"
+                                    onClick={() => goTo(activeIndex + 1, { manual: true })}
+                                    className="ml-auto inline-flex items-center gap-1 text-sm font-medium text-primary hover:text-primary/80 transition-colors"
+                                >
+                                    Next story <ArrowRight className="w-4 h-4" />
+                                </button>
+                            )}
                         </div>
                     </div>
                 </div>
