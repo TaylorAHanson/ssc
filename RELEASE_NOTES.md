@@ -18,11 +18,6 @@ Format rules (the app parses this file, so keep to them):
 ### Discover
 
 - **Command Center requests name the domain the way you see it.** A widget request started from **Create widget in Command Center** used to give the domain as its web address form, such as "plant-reliability", which reads oddly in a request you're meant to check before sending. The request now uses the domain's name, such as "Plant Reliability". Nothing else changes: only names and a link back are passed, and nothing runs until you send the request.
-
-## 3.8.1 — 2026-12-02
-
-### Discover
-
 - **Choosing a subdomain to claim data into no longer means scrolling one long list.** The **Claim this data** dialog listed every subdomain you could choose, and data in **Other** can go into any subdomain of any domain, so the list could run to hundreds. The dialog now lists domains first: select one to see its subdomains, or search **Domain / Subdomain** across everything. Subdomains you own are shown at the top and marked **Yours**, and subdomains nobody owns yet are marked **No owner**. When the data is already in a domain, the dialog opens straight on that domain's subdomains.
 
 ## 3.8.0 — 2026-12-01
