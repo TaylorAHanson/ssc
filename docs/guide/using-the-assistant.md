@@ -92,6 +92,17 @@ its data was last refreshed, so for freshness the assistant checks the table's
 history or quotes the SLA, and says which it used. If a table has no quality
 result or SLA, the assistant says none is recorded rather than guessing.
 
+The owner it names is the same one Discover shows: the business owner of the
+table's subdomain, else of its domain, else the owner recorded on the table.
+Ask "Who owns this?" and it also says where that owner came from, and gives
+the Databricks owner separately when that's a different, often technical,
+account.
+
+The assistant searches a copy of the data catalog that {{brand_name}} keeps for
+the catalogs it's set up to sync. For a catalog outside that set, or a table
+created since the last refresh, it looks in Unity Catalog directly, as you, so
+not finding something in the copy doesn't stop it from finding it.
+
 If several tables share the name you typed, the assistant says how many matched,
 lists a few and asks which one you mean. It doesn't answer for one of them
 until you choose, so give the catalog or schema name to skip the question.

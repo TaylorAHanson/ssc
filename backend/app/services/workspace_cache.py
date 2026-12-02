@@ -188,7 +188,9 @@ async def refresh_workspace_cache(provider) -> Optional[int]:
             )
             _unreadable_warned = True
         else:
-            logger.debug("Workspace cache still can't read %s: %s", WORKSPACES_TABLE, e)
+            # Every run, not just the first: a refresh that fails hourly must stay visible
+            # in the app logs, which only show recent lines.
+            logger.warning("Workspace cache not refreshed: still can't read %s (%s).", WORKSPACES_TABLE, e)
         return None
     except RetryableError as e:
         logger.warning("Workspace cache not refreshed this run (transient failure): %s", e)
@@ -233,5 +235,5 @@ async def refresh_workspace_cache(provider) -> Optional[int]:
     if _unreadable_warned:
         logger.info("Workspace cache: %s is readable again.", WORKSPACES_TABLE)
         _unreadable_warned = False
-    logger.info("Cached %d workspace(s) from %s.", len(records), WORKSPACES_TABLE)
+    logger.info("Workspace cache refreshed: cached %d workspace(s) from %s.", len(records), WORKSPACES_TABLE)
     return len(records)

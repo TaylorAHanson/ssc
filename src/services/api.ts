@@ -1298,6 +1298,8 @@ export interface RegistryTool {
   id: string;
   tool_name: string;
   origin: 'local' | 'workflow' | 'mcp';
+  /** Tool Registry section, e.g. "Data & catalog"; "MCP" for a discovered tool. */
+  category: string;
   source_id: string | null;
   description: string | null;
   is_mutating: boolean;
@@ -1334,6 +1336,8 @@ export interface ToolRegistryData {
   tools: RegistryTool[];
   sources: McpSource[];
   source_kinds: string[];
+  /** Section order for the Tool Registry page. */
+  categories?: string[];
 }
 
 export interface RegistryToolUpdate {
@@ -1381,6 +1385,50 @@ export async function getToolRegistry(): Promise<ToolRegistryData> {
   if (!response.ok) {
     const errorText = await response.text().catch(() => response.statusText);
     throw new Error(`Failed to load tool registry: ${response.status} ${errorText}`);
+  }
+  return response.json();
+}
+
+/** A portable copy of the Tool Registry's configuration, matched by tool and source name. */
+export interface ToolRegistryBundle {
+  format: string;
+  exported_at?: string;
+  sources: Record<string, unknown>[];
+  tools: Record<string, unknown>[];
+}
+
+export interface ToolRegistryImportReport {
+  dry_run: boolean;
+  updated: { tool: string; changes: { field: string; from: unknown; to: unknown }[] }[];
+  unchanged: number;
+  skipped: { tool: string; reason: string }[];
+  sources_created: string[];
+  sources_updated: { name: string; fields: string[] }[];
+  errors: { key: string | null; error: string }[];
+}
+
+export async function exportToolRegistryBundle(): Promise<ToolRegistryBundle> {
+  const response = await fetch(`${API_BASE_URL}/tool-registry/export/bundle`, { headers: getHeaders() });
+  if (!response.ok) {
+    const errorText = await response.text().catch(() => response.statusText);
+    throw new Error(`Failed to export: ${response.status} ${errorText}`);
+  }
+  return response.json();
+}
+
+/** Apply a bundle's tool configuration here, all or nothing. `dryRun` only reports the changes. */
+export async function importToolRegistryBundle(
+  bundle: ToolRegistryBundle,
+  opts: { dryRun?: boolean } = {},
+): Promise<ToolRegistryImportReport> {
+  const response = await fetch(`${API_BASE_URL}/tool-registry/import/bundle`, {
+    method: 'POST',
+    headers: getHeaders(),
+    body: JSON.stringify({ bundle, dry_run: opts.dryRun ?? false }),
+  });
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ detail: response.statusText }));
+    throw new Error(error.detail || `Failed to import: ${response.statusText}`);
   }
   return response.json();
 }

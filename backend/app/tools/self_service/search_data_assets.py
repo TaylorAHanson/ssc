@@ -24,6 +24,7 @@ from app.services.discover_domains import (
     is_other,
     load_domain_index,
     membership_fields,
+    resolve_discover_owner,
 )
 from app.services.discover_visibility import (
     DiscoverVisibility,
@@ -50,6 +51,17 @@ def _fully_qualified_name(query: str) -> Optional[str]:
     return ".".join(m.groups()).lower() if m else None
 
 
+# More synced catalogs than this are summarised by count, to keep the result small.
+_SYNCED_CATALOGS_SHOWN = 40
+
+
+def _synced_catalogs(db: Any, vis: DiscoverVisibility) -> List[str]:
+    """The catalogs the cache holds tables for (hidden ones left out), sorted."""
+    rows = db.query(DataAssetModel.catalog).distinct().all()
+    names = {c for (c,) in rows if c and c.strip().lower() not in vis.hidden_catalogs}
+    return sorted(names, key=str.lower)
+
+
 def _quality(asset: DataAssetModel) -> Optional[Dict[str, Any]]:
     """The cached data-quality summary, with a long failed-rule list cut to a few."""
     dq = asset.data_quality
@@ -66,7 +78,8 @@ def _quality(asset: DataAssetModel) -> Optional[Dict[str, Any]]:
 def _serialize(asset: DataAssetModel, legacy: Optional[List[Dict[str, Any]]] = None,
                vis: Optional[DiscoverVisibility] = None,
                hidden_dashboards: Optional[set] = None,
-               membership: Membership = EMPTY) -> Dict[str, Any]:
+               membership: Membership = EMPTY,
+               index: Optional[DomainIndex] = None) -> Dict[str, Any]:
     vis = vis or DiscoverVisibility()
     return {
         "id": asset.id,
@@ -75,7 +88,8 @@ def _serialize(asset: DataAssetModel, legacy: Optional[List[Dict[str, Any]]] = N
         "table_name": asset.table_name,
         "type": asset.type,
         "description": asset.description,
-        "owner": asset.effective_owner,
+        # The owner Discover shows: the subdomain's or domain's business owner, else the asset's own.
+        "owner": resolve_discover_owner(asset.owner, asset.tags, membership, index or DomainIndex()),
         # Databricks Discover domains (tag keys); a subdomain's members are in its parent too.
         **membership_fields(membership),
         "kpis": asset.kpis or [],
@@ -217,8 +231,8 @@ class SearchDataAssetsInput(BaseModel):
         "table Y'; it is instant and makes no Databricks call. The cache is one shared view for every user, not "
         "filtered to the user's grants, so it can't say whether this user has access. It returns tables, not a "
         "list of catalogs or schemas, and has no columns. A catalog outside the synced set, a catalog or schema "
-        "with no tables, or anything created since the last sync is missing; use the live get_catalog_list, "
-        "get_schema_list or get_table_list for those, and get_table_list with the exact name for columns."
+        "with no tables, or anything created since the last sync is missing; use the live browse_unity_catalog for "
+        "those, and browse_unity_catalog with the exact table name for columns."
     ),
     args_schema=SearchDataAssetsInput,
     feature_flag="data_discovery",
@@ -379,7 +393,7 @@ def search_data_assets(
         hidden_dashboards = hidden_linked_dashboards(top)
         modeled_in = _recent_modeled_in(db, vis, _user_email) if top else {}
         assets = [_with_modeled_in(_serialize(a, legacy_by_mv.get(a.id), vis, hidden_dashboards,
-                                              memberships.get(a.id, EMPTY)), a, modeled_in)
+                                              memberships.get(a.id, EMPTY), index), a, modeled_in)
                   for a in top]
 
         if assets:
@@ -393,20 +407,31 @@ def search_data_assets(
             )
         else:
             note = (
-                "No assets matched in the local catalog cache (it may be "
-                "incomplete or the term isn't a table). Do NOT give up: try the "
-                "live metadata tools (get_table_list / get_schema_list, after "
-                "get_target_workspaces), or ask the user to narrow to a "
-                "catalog/schema/business area."
+                "No assets matched in the local catalog cache. That does NOT mean the data doesn't exist: the "
+                "cache only holds the catalogs in synced_catalogs, as of the last sync. Try the live metadata "
+                "tool (browse_unity_catalog), "
+                "or ask the user to narrow to a catalog, schema or business area."
             )
 
-        return {
+        synced = _synced_catalogs(db, vis)
+        named_catalog = fqn.split(".")[0] if fqn else None
+        if named_catalog and named_catalog not in {c.lower() for c in synced}:
+            note += (
+                f" The catalog {named_catalog} isn't one the cache syncs, so look the table up live with "
+                "browse_unity_catalog (exact catalog, schema and table name) rather than reporting it missing."
+            )
+        out: Dict[str, Any] = {
             "query": query,
             "count": len(assets),
             "total_matched": max(total_matched, len(candidates)),
             "assets": assets,
+            # Which catalogs this search can see at all; anything else needs the live tools.
+            "synced_catalogs": synced[:_SYNCED_CATALOGS_SHOWN],
             "note": note,
         }
+        if len(synced) > _SYNCED_CATALOGS_SHOWN:
+            out["synced_catalogs_total"] = len(synced)
+        return out
     finally:
         db.close()
 

@@ -32,7 +32,17 @@ from app.db.tool_registry import (
     ToolRegistryModel,
 )
 
+from app.services.tool_categories import category_for
+
 logger = logging.getLogger(__name__)
+
+# Per-surface switches under the master ``enabled`` switch; turning it off clears them all.
+SURFACE_FIELDS = (
+    "enabled_for_main_agent",
+    "enabled_for_workflow_agent",
+    "enabled_for_workflow_execution",
+    "exposed_via_mcp",
+)
 
 # Seed default: tools the workflow-authoring chat surface starts out able to use.
 # Mirrors the legacy ``_AUTHORING_TOOL_NAMES`` whitelist. After first seed an admin
@@ -50,7 +60,6 @@ DEFAULT_AUTHORING_TOOL_NAMES = frozenset({
     "list_workflow_tests",
     "run_workflow_tests",
     "publish_workflow",
-    "list_context_domains",
     "search_context_catalog",
     "get_context_document",
 })
@@ -279,6 +288,10 @@ class ToolRegistryService:
             "side_effect_class",
             "success_predicate",
         }
+        if fields.get("enabled") is False:
+            # The master switch off clears every surface too, so the checkboxes don't keep
+            # claiming the tool is available to an agent it can no longer reach.
+            fields = {**fields, **{k: False for k in SURFACE_FIELDS}}
         for key, value in fields.items():
             if key not in allowed:
                 continue
@@ -622,6 +635,8 @@ class ToolRegistryService:
             "id": row.id,
             "tool_name": row.tool_name,
             "origin": row.origin,
+            # The Tool Registry page's section for this tool.
+            "category": category_for(row.tool_name, row.origin),
             "source_id": row.source_id,
             "description": row.description,
             "is_mutating": row.is_mutating,

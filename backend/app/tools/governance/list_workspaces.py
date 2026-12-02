@@ -70,7 +70,9 @@ def _cache_result(
 @tool(
     name="list_workspaces",
     description=(
-        "List all Databricks workspaces in the account with IDs, names, URLs, and status. Fast: "
+        "List every Databricks workspace in the account with IDs, names, URLs, and status, e.g. to check "
+        "whether a workspace already exists before requesting a new one. Not the workspaces this app acts on "
+        "(their target_host comes from get_target_workspaces). Fast: "
         "answers from a cache the app refreshes in the background (`source: cache`, with "
         "`cached_at`), so use it freely, e.g. to check whether a workspace name already exists; "
         "pass name_contains to narrow the list. Pass refresh=true only when the answer depends "

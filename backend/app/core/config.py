@@ -1099,7 +1099,7 @@ class Settings(BaseSettings):
         return ""
     
     # ------------------------------------------------------------------
-    # Web lookup (search_databricks_docs / fetch_doc_page)
+    # Web lookup (search_databricks_docs)
     # ------------------------------------------------------------------
     # docs.databricks.com is always permitted so the docs tools work even
     # if an operator leaves `allowed_domains` empty.

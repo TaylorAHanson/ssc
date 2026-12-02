@@ -131,7 +131,7 @@ def _tools_declaring(capability_id, *modules):
 
 def test_widened_tool_lists_match_declared_capabilities():
     from app.tools.authoring import workflow_authoring
-    from app.tools.self_service import lmws_n2k_probe
 
     assert set(migrate._AUTHORING_TOOLS) == _tools_declaring("workflows.author", workflow_authoring)
-    assert set(migrate._PROBE_TOOLS) == _tools_declaring("platform.probe", lmws_n2k_probe)
+    # The probe tools were removed since; their rows are deleted as retired tools.
+    assert set(migrate._PROBE_TOOLS) <= set(migrate.RETIRED_TOOL_NAMES)

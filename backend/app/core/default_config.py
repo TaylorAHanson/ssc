@@ -237,10 +237,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "get_workflow_instructions": True,
         "evaluate_policy": True,
         "execute_workflow": True,
-        "get_catalog_list": True,
-        "get_schema_list": True,
-        "get_table_list": True,
-        "get_volume_list": True,
+        "browse_unity_catalog": True,
         "search_data_assets": True,
         "get_credential_list": True,
         "check_workspace_path": True,
@@ -273,11 +270,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         # The LMWS secret scope and the gateway network path only exist in the
         # app runtime, so these tools are the only way to exercise the endpoints
         # — hence enabled. The add probe is admin-only and defaults to dry_run.
-        "lmws_probe_config": True,
-        "lmws_probe_read": True,
-        "lmws_probe_membership_add": True,
         "check_resource_access": True,
-        "search_approvals": True,
         "search_user_entitlements": True,
         # Reads the caller's own cached profile. A summary is already injected
         # into the prompt; this is the agent's escape hatch for a truncated list
@@ -290,11 +283,9 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "get_learning_resources": True,
         "list_skills": True,
         "get_skill": True,
-        "list_context_domains": True,
         "search_context_catalog": True,
         "get_context_document": True,
         "search_databricks_docs": True,
-        "fetch_doc_page": True,
         "submit_feedback": True,
         "render_chart": True,
         "run_sql": True,
@@ -865,7 +856,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "ai_description_guidance": "",
     },
 
-    # Web lookup config for the search_databricks_docs / fetch_doc_page tools.
+    # Web lookup config for the search_databricks_docs tool.
     "web_search": {
         # Suffix-matched allowed fetch domains. docs.databricks.com is always
         # permitted even when this list is empty.

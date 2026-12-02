@@ -270,11 +270,64 @@ def resolve_discover_owner(owner: Optional[str], tags: Any, membership: Membersh
     A domain's owners are Discover's, set on the domain rather than on each table. An asset in several
     domains takes the first (in tag-key order) that has a named business owner.
     """
+    return discover_owner_detail(owner, tags, membership, index).owner
+
+
+@dataclass(frozen=True)
+class OwnerResolution:
+    """``resolve_discover_owner``'s answer and the tier it came from."""
+
+    owner: Optional[str]
+    # "subdomain" | "domain" (Discover business owners), "owner_tag" (the data-owner tag),
+    # "object_owner" (the Unity Catalog / workspace owner), or None when nothing is known.
+    source: Optional[str]
+    domain: Optional[Domain] = None
+
+    @property
+    def owner_refs(self) -> Tuple[Owner, ...]:
+        return self.domain.business_owner_refs if self.domain is not None else ()
+
+
+def discover_owner_detail(owner: Optional[str], tags: Any, membership: Membership, index: DomainIndex) -> OwnerResolution:
+    """``resolve_discover_owner`` with the tier that answered: subdomain, domain, owner tag, object owner."""
     for key in (*membership.subdomains, *membership.domains):
         domain = index.get(key)
         if domain is not None and domain.business_owners:
-            return ", ".join(domain.business_owners)
-    return resolve_data_asset_owner(owner, tags)
+            return OwnerResolution(", ".join(domain.business_owners),
+                                   "subdomain" if domain.is_subdomain else "domain", domain)
+    tagged = resolve_data_asset_owner(None, tags)
+    if tagged:
+        return OwnerResolution(tagged, "owner_tag")
+    return OwnerResolution(owner, "object_owner" if owner else None)
+
+
+def uc_object_membership(db, index: DomainIndex, kind: str, full_name: str) -> Tuple[Membership, Any]:
+    """Domains (and the cached tags) of a catalog, schema, table or view, as the asset cache knows them.
+
+    A cached table or view uses its own tags plus its catalog's and schema's. A catalog or schema, or a
+    table the sync hasn't cached, takes the catalog/schema tag keys cached on any asset inside it.
+    """
+    from sqlalchemy import func
+
+    from app.db.data_asset import DataAssetModel
+
+    parts = [p.strip().strip("`") for p in (full_name or "").split(".") if p.strip()]
+    if not parts:
+        return EMPTY, None
+    if kind in ("table", "view", "metric_view") and len(parts) >= 3:
+        asset = (db.query(DataAssetModel)
+                 .filter(func.lower(DataAssetModel.id) == ".".join(parts[:3]).lower()).first())
+        if asset is not None:
+            return index.for_asset(asset), asset.tags
+    if not index:
+        return EMPTY, None
+    levels = ("catalog",) if kind == "catalog" or len(parts) < 2 else ("catalog", "schema")
+    q = db.query(DataAssetModel).filter(func.lower(DataAssetModel.catalog) == parts[0].lower())
+    if "schema" in levels:
+        q = q.filter(func.lower(DataAssetModel.schema) == parts[1].lower())
+    sibling = q.filter(DataAssetModel.scope_tag_keys.isnot(None)).first()
+    scope = scope_keys(getattr(sibling, "scope_tag_keys", None))
+    return index.resolve(set().union(*(scope.get(lvl, set()) for lvl in levels))), None
 
 
 # ---------------------------------------------------------------------------

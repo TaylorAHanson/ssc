@@ -1,7 +1,6 @@
 """Probe the N2K-aware LMWS membership endpoints from a shell.
 
-Companion to the ``lmws_probe_read`` / ``lmws_probe_membership_add`` agent tools,
-for when you want a fast loop without going through chat. Answers one question:
+Answers one question:
 for a given (possibly N2K) list, which LMWS membership-add endpoint will the
 service account actually accept — ``listAnyMembershipAdd``,
 ``n2kListMembershipAdd``, ``n2kAdminListMembershipAdd``, or the production
@@ -10,9 +9,7 @@ service account actually accept — ``listAnyMembershipAdd``,
 **Where this can run:** the LMWS service-account password comes from a Databricks
 secret scope and the gateway is reachable only from inside the corporate network
 path, so a laptop checkout generally cannot use this — it reports
-``no_credentials`` or ``unreachable``. Use the ``lmws_probe_read`` /
-``lmws_probe_membership_add`` agent tools from the running app instead, which is
-the supported path. This script is for an environment that already has both (the
+``no_credentials`` or ``unreachable``. Run it where both are available (the
 app host, or a Databricks web terminal with the scope readable and
 ``LMWS_SERVICE_PASSWORD`` exported).
 

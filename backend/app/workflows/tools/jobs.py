@@ -2,9 +2,7 @@
 Job execution, allowlist exception updates, and reporting workflow tools.
 """
 import logging
-from typing import Any, Dict, List, Optional
-
-from pydantic import BaseModel, Field
+from typing import Any, Dict, List
 
 from app.tools.mcp import tool
 from app.workflows.tools import _common
@@ -21,26 +19,6 @@ async def run_notebook_job(**kwargs) -> Dict[str, Any]:
     provider = _common._get_databricks_provider()
     result = await provider.submit_job(kwargs.get("notebook_path"), kwargs.get("parameters", {}))
     return {"job_result": result}
-
-
-class SpawnChildInput(BaseModel):
-    child_type: str = Field(..., description="RequestType value of the child workflow")
-    parameters: Dict[str, Any] = Field(default_factory=dict)
-
-
-@tool(
-    name="spawn_child_request",
-    args_schema=SpawnChildInput,
-    side_effect_class="app_write",
-    description="[DEPRECATED] Create a child request workflow (orchestrator pattern). Use a compound workflow (a 'subworkflow' stage) instead.",
-)
-async def spawn_child_request(
-    child_type: str,
-    parameters: Optional[Dict[str, Any]] = None,
-    **kwargs,
-) -> Dict[str, Any]:
-    logger.warning("spawn_child_request is deprecated; use a compound workflow (subworkflow stage). type=%s", child_type)
-    return {"spawned": child_type, "parameters": parameters or {}}
 
 
 @tool(

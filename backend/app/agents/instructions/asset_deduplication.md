@@ -13,8 +13,8 @@ Before executing the workflow, ensure you have the following information from th
 | # | Parameter | Required | Default | Notes |
 |---|-----------|----------|---------|-------|
 | 1 | **Target Workspace** | ✅ Yes | — | The workspace where the scan should run. (take the exact `host` URL from the target workspace list you were given; call `get_target_workspaces` only if it isn't there) |
-| 2 | **Target Catalog** | ✅ Yes | — | The catalog to scan for potential duplicates. (MUST verify existence using `get_catalog_list` passing the `target_host`) |
-| 3 | **Reference Catalog** | ✅ Yes | `enterprise_certified` | The "Golden" catalog to compare against. (MUST verify existence using `get_catalog_list` passing the `target_host`) |
+| 2 | **Target Catalog** | ✅ Yes | — | The catalog to scan for potential duplicates. (MUST verify existence using `browse_unity_catalog` with the catalog name as `name_pattern`) |
+| 3 | **Reference Catalog** | ✅ Yes | `enterprise_certified` | The "Golden" catalog to compare against. (MUST verify existence using `browse_unity_catalog` with the catalog name as `name_pattern`) |
 | 3 | **Results Table** | ❌ Optional | `main.governance.uc_similarity_matches` | The fully qualified table (catalog.schema.table) to write results to. |
 | 4 | **Email Notification** | ❌ Optional | — | Email address to send the final deduplication report to. |
 | 5 | **Title** | ❌ Optional | "Deduplication Scan: {target}" | A descriptive title for the request. |

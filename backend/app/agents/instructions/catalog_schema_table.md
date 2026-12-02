@@ -15,12 +15,12 @@
     *   If **Catalog**: N/A.
 4.  **Name**: What is the name of the new asset?
     *   *Validation*: Alphanumeric and underscores only.
-    *   *Existence Check (REQUIRED)*: As soon as you know the name and workspace, use `get_catalog_list` or `get_schema_list` (passing the `target_host` and optional pattern filter) to verify the catalog or schema doesn't already exist. If it does, say so and ask whether they need access to it or a different name, before asking for the remaining fields.
+    *   *Existence Check (REQUIRED)*: As soon as you know the name and workspace, use `browse_unity_catalog` (no catalog and the name as `name_pattern` for a catalog; the catalog and the name for a schema) to verify the catalog or schema doesn't already exist. If it does, say so and ask whether they need access to it or a different name, before asking for the remaining fields.
 5.  **Data Classification**: The sensitivity level of the data that will be stored here.
     *   *Options*: `green`, `yellow`, `red`, `black`.
 5.  **Owner**: Which LMWS group/list should own this asset?
     *   *Enterprise Policy*: Individual users CANNOT own shared data assets. It must be a group (e.g., `data-eng-team`).
-6.  **Discovery**: If a user mentions a parent catalog that does not exist, use the `get_catalog_list` tool to find similar or existing catalogs.
+6.  **Discovery**: If a user mentions a parent catalog that does not exist, use `browse_unity_catalog` with a pattern such as `*sales*` to find similar or existing catalogs.
 7.  **Comment**: A brief description of the asset's purpose.
 
 ### Execution

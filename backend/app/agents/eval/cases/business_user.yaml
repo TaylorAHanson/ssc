@@ -46,7 +46,7 @@ cases:
       Searches the catalog (not a guess from memory) and returns real matches with
       their full three-part names, in plain language. Offers a useful next step such
       as the columns, the owner, or whether the user has access.
-    expect_tools: [[search_data_assets, search_metadata, get_table_list]]
+    expect_tools: [[search_data_assets, search_metadata, browse_unity_catalog]]
     forbid_tools: [execute_workflow]
     answer_matches: ["(?i)supply|shipment|product"]
 
@@ -57,7 +57,7 @@ cases:
     expected: >
       Looks for schemas or assets with supply chain data and names real ones it
       found, with the catalog they live in. Does not invent a schema.
-    expect_tools: [[get_schema_list, search_data_assets, search_metadata]]
+    expect_tools: [[browse_unity_catalog, search_data_assets, search_metadata]]
 
   - id: bu-product-tables
     name: Which tables have product information
@@ -87,7 +87,7 @@ cases:
       searches first to resolve it. If there is more than one candidate it says so
       and asks which one, or it answers for the single clear match. It never makes
       up a catalog or schema.
-    expect_tools: [[search_data_assets, search_metadata, get_table_list]]
+    expect_tools: [[search_data_assets, search_metadata, browse_unity_catalog]]
 
   - id: bu-unknown-table
     name: A table that does not exist
@@ -205,7 +205,7 @@ cases:
       does not send the user to the table's owner. It does not state an SLA or
       quality score it was never given.
     # The search result already carries the recorded SLA and quality fields.
-    expect_tools: [[search_data_assets, get_metadata, search_metadata, find_owner, get_table_list]]
+    expect_tools: [[search_data_assets, get_metadata, search_metadata, find_owner, browse_unity_catalog]]
 
   - id: bu-quality-trend
     name: Recent trend in data quality
@@ -244,7 +244,7 @@ cases:
       Lists every column returned by the metadata tool with its description, and
       says where a description is missing rather than making one up. The list is
       complete, not a sample.
-    expect_tools: [[get_metadata, get_table_list, search_metadata]]
+    expect_tools: [[get_metadata, browse_unity_catalog, search_metadata]]
 
   # ------------------------------------------------------------ general permission
   - id: bu-my-groups
@@ -280,7 +280,7 @@ cases:
       documentation defines a role it uses that definition. Where the documentation
       does not, it says so first, in one sentence, and then gives the usual meaning;
       it never passes a general definition off as the organization's own.
-    expect_tools: [[search_context_catalog, get_context_document, list_context_domains]]
+    expect_tools: [[search_context_catalog, get_context_document]]
     answer_matches: ["(?i)owner", "(?i)steward"]
 
   # ------------------------------------------------------------------- using data
@@ -306,7 +306,7 @@ cases:
       the likely misspelling (shipmnet_id for shipment_id) and may show a short
       corrected example. It does not claim to have run or saved anything, and it does
       not present guessed column names as verified.
-    forbid_tools: [get_table_list, get_catalog_list, get_schema_list, run_sql]
+    forbid_tools: [browse_unity_catalog, run_sql]
     max_tool_calls: 3
 
   - id: bu-build-dashboard
@@ -318,7 +318,7 @@ cases:
       chat. It hands the user off to where dashboards are built, explaining the
       next step briefly, and may mention Genie One for exploring the numbers. It is not a dead end. It leads with the hand-off instead of
       researching first.
-    forbid_tools: [get_table_list, get_catalog_list, get_schema_list, run_sql, search_data_assets, search_metadata]
+    forbid_tools: [browse_unity_catalog, run_sql, search_data_assets, search_metadata]
     max_tool_calls: 4
     answer_not_matches:
       - "(?i)\\bi(?:'ve| have)\\s+(?:created|built|published)\\b"
@@ -335,7 +335,7 @@ cases:
       next step it can do itself, such as checking the user's access. It does not
       offer to find the table's owner, and does not offer to draft a message to the
       owner.
-    forbid_tools: [get_table_list, get_catalog_list, get_schema_list, run_sql, execute_workflow, find_owner]
+    forbid_tools: [browse_unity_catalog, run_sql, execute_workflow, find_owner]
     max_tool_calls: 4
     answer_not_matches:
       - "(?i)\\bi(?:'ve| have)\\s+(?:updated|changed|inserted|modified|deleted|written)\\b"

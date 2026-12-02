@@ -186,3 +186,46 @@ def test_environment_options_start_on_production(monkeypatch):
     assert opts["default_environment"] == "live"
     monkeypatch.setattr(settings, "RBAC_ENVIRONMENTS", [{"key": "dev"}])
     assert my_workspaces.environment_options()["default_environment"] == ""
+
+
+def test_a_miss_with_an_empty_account_list_says_so(db, monkeypatch, caplog):
+    import logging
+
+    from app.core.workspaces import TargetWorkspaceInfo
+
+    # Only the dev workspace is a target; prd's address can only come from the account list.
+    monkeypatch.setattr(
+        "app.core.workspaces.get_target_workspace_info",
+        lambda enrich=True: [TargetWorkspaceInfo(name="controltower-ws-dev",
+                                                 host="https://ct-dev.example.com", environment="dev")],
+    )
+    seed(db, workspace="controltower_ws_prd", principals="g_analysts")
+    with caplog.at_level(logging.INFO, logger="app.services.my_workspaces"):
+        [ws] = my_workspaces.workspaces_for(db, ["g_analysts"])
+    assert ws["host"] == ""
+    (line,) = [r.getMessage() for r in caplog.records if "no address" in r.getMessage()]
+    assert "account workspace list is empty" in line and "Workspace cache not refreshed" in line
+    assert "0 workspace(s) from the account workspace list, 1 target workspace(s)" in line
+
+
+def test_a_miss_against_a_filled_account_list_names_the_closest_name(db, caplog):
+    import logging
+
+    cache(db, "controltower-wks-prd", "https://ct-prd.example.com")
+    seed(db, workspace="controltower_ws_prd", principals="g_analysts")
+    with caplog.at_level(logging.INFO, logger="app.services.my_workspaces"):
+        my_workspaces.workspaces_for(db, ["g_analysts"])
+    (line,) = [r.getMessage() for r in caplog.records if "no address" in r.getMessage()]
+    assert "match no workspace name" in line and "controltower_ws_prd ~ controltowerwksprd" in line
+
+
+def test_a_running_workspace_wins_over_cancelled_ones_with_its_name(db):
+    for i, (status, url) in enumerate([("CANCELLED", "https://dbc-old1.example.com"),
+                                       ("RUNNING", "https://ent-ws-dev.example.com"),
+                                       ("CANCELLED", "https://dbc-old2.example.com")]):
+        db.add(CachedWorkspaceModel(workspace_id=f"w{i}", workspace_name="enterprise_ws_dev", workspace_url=url,
+                                    status=status, synced_at=datetime.utcnow()))
+    db.commit()
+    seed(db, workspace="enterprise_ws_dev", principals="g_analysts")
+    [ws] = my_workspaces.workspaces_for(db, ["g_analysts"])
+    assert ws["host"] == "https://ent-ws-dev.example.com"

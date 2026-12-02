@@ -526,7 +526,7 @@ def test_for_each_and_item_args_closures():
     spec = spec_from_dict({
         "name": "fan_out",
         "stages": [
-            {"kind": "step", "name": "spawn", "tool": "spawn_child_request",
+            {"kind": "step", "name": "notify", "tool": "send_notification",
              "for_each": {"$coalesce": [{"$var": "recipients"}, {"$list": [None]}]},
              "item_args": {"child_type": "simple_email",
                            "parameters": {"$obj": {"to_email": {"$item": True}}}}},

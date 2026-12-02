@@ -12,8 +12,10 @@ class GetTargetWorkspacesInput(BaseModel):
 @tool(
     name="get_target_workspaces",
     description=(
-        "List configured target Databricks workspace host URLs for cross-workspace operations. "
-        "Instant (reads app settings, with workspace_id/status when known)."
+        "List the few workspaces this app is configured to act on, with the exact host (target_host) and "
+        "environment that requests and links need. Instant: reads app settings, not Databricks. The list is "
+        "usually in your instructions already, so call it only when a workspace you need isn't there. It is "
+        "not every workspace in the account; use list_workspaces for that."
     ),
     args_schema=GetTargetWorkspacesInput,
     reuse_in_conversation=True,

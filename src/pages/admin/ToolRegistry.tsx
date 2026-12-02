@@ -1,13 +1,15 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { Fragment, useState, useEffect, useMemo, useCallback } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
-import { Loader2, Plus, Wrench, Trash2, RefreshCw, Server, Cpu, Search, X, Database } from 'lucide-react';
+import { Loader2, Plus, Wrench, Trash2, RefreshCw, Server, Cpu, Search, X, Database, ChevronDown, ChevronRight, Download, Upload } from 'lucide-react';
+import { ImportToolRegistryModal } from '../../components/admin/ImportToolRegistryModal';
 import { InfoTip } from '../../components/ui/InfoTip';
 import { useCan } from '../../stores/userStore';
 import { ROLE_PRIORITY } from '../../types';
 import {
   getToolRegistry,
+  exportToolRegistryBundle,
   updateRegistryTool,
   syncLocalTools,
   quickAddMcpSource,
@@ -26,6 +28,20 @@ import { errorMessage } from '../../lib/errors';
 // passes every role check, so it isn't offered.
 const KNOWN_ROLES = ROLE_PRIORITY.filter((role) => role !== 'Super Admin');
 
+// Columns in the tools table, so a section header row can span them all.
+const TOOL_COLUMNS = 11;
+const OTHER_SECTION = 'Other';
+const COLLAPSED_KEY = 'tool_registry_collapsed_sections';
+
+function readCollapsed(): Set<string> | null {
+  try {
+    const raw = localStorage.getItem(COLLAPSED_KEY);
+    return raw ? new Set(JSON.parse(raw) as string[]) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function ToolRegistry() {
   // Governance Admins can read the registry; changing it needs tools.registry.manage.
   const canManage = useCan('tools.registry.manage');
@@ -34,6 +50,7 @@ export function ToolRegistry() {
   const [sourceKinds, setSourceKinds] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [showImport, setShowImport] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // New-source form
@@ -61,6 +78,11 @@ export function ToolRegistry() {
   const [search, setSearch] = useState('');
   const [surfaceFilter, setSurfaceFilter] = useState<'all' | 'main' | 'workflow_agent' | 'workflow_exec' | 'unassigned'>('all');
   const [originFilter, setOriginFilter] = useState<'all' | 'local' | 'workflow' | 'mcp'>('all');
+  const [sectionFilter, setSectionFilter] = useState<string>('all');
+  const [categoryOrder, setCategoryOrder] = useState<string[]>([]);
+  // Sections start collapsed so the page opens as an overview; the choice is remembered.
+  // null = never chosen, which collapses every section.
+  const [collapsed, setCollapsed] = useState<Set<string> | null>(readCollapsed);
 
   const sourceNameById = useMemo(() => {
     const map: Record<string, string> = {};
@@ -78,9 +100,39 @@ export function ToolRegistry() {
     );
   }, [available, browseQuery]);
 
+  // The section a tool is listed under: its category, or its MCP source for a discovered tool.
+  const sectionOf = useCallback(
+    (t: RegistryTool) =>
+      t.origin === 'mcp'
+        ? `MCP: ${(t.source_id && sourceNameById[t.source_id]) || 'unknown source'}`
+        : t.category || OTHER_SECTION,
+    [sourceNameById],
+  );
+
+  const sectionRank = useCallback(
+    (name: string) => {
+      const i = categoryOrder.indexOf(name);
+      if (i >= 0) return i;
+      return name === OTHER_SECTION ? categoryOrder.length + 2 : categoryOrder.length + 1;
+    },
+    [categoryOrder],
+  );
+
+  const sortSections = useCallback(
+    (names: string[]) => [...names].sort((a, b) => sectionRank(a) - sectionRank(b) || a.localeCompare(b)),
+    [sectionRank],
+  );
+
+  const allSections = useMemo(() => {
+    const counts = new Map<string, number>();
+    tools.forEach((t) => counts.set(sectionOf(t), (counts.get(sectionOf(t)) || 0) + 1));
+    return sortSections(Array.from(counts.keys())).map((name) => ({ name, count: counts.get(name) || 0 }));
+  }, [tools, sectionOf, sortSections]);
+
   const filteredTools = useMemo(() => {
     const q = search.trim().toLowerCase();
     return tools.filter((t) => {
+      if (sectionFilter !== 'all' && sectionOf(t) !== sectionFilter) return false;
       if (originFilter !== 'all' && t.origin !== originFilter) return false;
       if (surfaceFilter === 'main' && !t.enabled_for_main_agent) return false;
       if (surfaceFilter === 'workflow_agent' && !t.enabled_for_workflow_agent) return false;
@@ -91,12 +143,41 @@ export function ToolRegistry() {
       )
         return false;
       if (q) {
-        const haystack = `${t.tool_name} ${t.description || ''} ${t.source_id ? sourceNameById[t.source_id] || '' : ''}`.toLowerCase();
+        const haystack = `${t.tool_name} ${t.description || ''} ${sectionOf(t)} ${t.source_id ? sourceNameById[t.source_id] || '' : ''}`.toLowerCase();
         if (!haystack.includes(q)) return false;
       }
       return true;
     });
-  }, [tools, search, surfaceFilter, originFilter, sourceNameById]);
+  }, [tools, search, surfaceFilter, originFilter, sectionFilter, sourceNameById, sectionOf]);
+
+  const groupedTools = useMemo(() => {
+    const bySection = new Map<string, RegistryTool[]>();
+    filteredTools.forEach((t) => {
+      const key = sectionOf(t);
+      bySection.set(key, [...(bySection.get(key) || []), t]);
+    });
+    return sortSections(Array.from(bySection.keys())).map((name) => ({ name, tools: bySection.get(name) || [] }));
+  }, [filteredTools, sectionOf, sortSections]);
+
+  // Narrowing the list (search or any filter) opens every section, so matches aren't hidden.
+  const narrowed = search.trim() !== '' || surfaceFilter !== 'all' || originFilter !== 'all' || sectionFilter !== 'all';
+  const isCollapsed = (name: string) => !narrowed && (collapsed === null || collapsed.has(name));
+
+  const saveCollapsed = (next: Set<string>) => {
+    setCollapsed(next);
+    try {
+      localStorage.setItem(COLLAPSED_KEY, JSON.stringify(Array.from(next)));
+    } catch {
+      // Private mode or full storage: the choice just isn't remembered.
+    }
+  };
+
+  const toggleSection = (name: string) => {
+    const next = new Set(collapsed ?? allSections.map((s) => s.name));
+    if (next.has(name)) next.delete(name);
+    else next.add(name);
+    saveCollapsed(next);
+  };
 
   const flash = useCallback((type: 'success' | 'error', text: string) => {
     setMessage({ type, text });
@@ -110,6 +191,7 @@ export function ToolRegistry() {
       setTools(data.tools);
       setSources(data.sources);
       setSourceKinds(data.source_kinds);
+      setCategoryOrder(data.categories || []);
     } catch (error) {
       flash('error', errorMessage(error, 'Failed to load tool registry'));
     } finally {
@@ -122,6 +204,16 @@ export function ToolRegistry() {
   }, [load]);
 
   const patchTool = async (tool: RegistryTool, patch: RegistryToolUpdate) => {
+    // The master switch off clears every surface too (the server does the same).
+    if (patch.enabled === false) {
+      patch = {
+        ...patch,
+        enabled_for_main_agent: false,
+        enabled_for_workflow_agent: false,
+        enabled_for_workflow_execution: false,
+        exposed_via_mcp: false,
+      };
+    }
     setBusyId(tool.id);
     // Optimistic update so toggles feel instant.
     setTools((prev) => prev.map((t) => (t.id === tool.id ? { ...t, ...patch } as RegistryTool : t)));
@@ -290,8 +382,27 @@ export function ToolRegistry() {
     }
   };
 
+  // Download this environment's tool configuration, to import into another one.
+  const handleExport = async () => {
+    try {
+      const bundle = await exportToolRegistryBundle();
+      const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `tool-registry-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      flash('error', errorMessage(error, 'Failed to export the tool configuration'));
+    }
+  };
+
   return (
     <div className="space-y-6">
+      {showImport && (
+        <ImportToolRegistryModal onClose={() => setShowImport(false)} onImported={() => load()} />
+      )}
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-xl font-bold text-gray-900 flex items-center gap-2">
@@ -303,11 +414,23 @@ export function ToolRegistry() {
             and choose Service Principal or On-Behalf-Of identity.
           </p>
         </div>
-        {canManage && (
-          <Button variant="outline" onClick={handleSyncLocal} className="flex items-center gap-2">
-            <RefreshCw className="w-4 h-4" /> Sync Local Tools
+        <div className="flex items-center gap-2 shrink-0">
+          <Button variant="outline" onClick={handleExport} className="flex items-center gap-2"
+            title="Download every tool's settings and the MCP sources, to import into another environment">
+            <Download className="w-4 h-4" /> Export
           </Button>
-        )}
+          {canManage && (
+            <>
+              <Button variant="outline" onClick={() => setShowImport(true)} className="flex items-center gap-2"
+                title="Apply tool settings exported from another environment">
+                <Upload className="w-4 h-4" /> Import
+              </Button>
+              <Button variant="outline" onClick={handleSyncLocal} className="flex items-center gap-2">
+                <RefreshCw className="w-4 h-4" /> Sync Local Tools
+              </Button>
+            </>
+          )}
+        </div>
       </div>
 
       {!canManage && (
@@ -582,6 +705,27 @@ export function ToolRegistry() {
               <option value="workflow">Provider</option>
               <option value="mcp">MCP</option>
             </select>
+            <select
+              value={sectionFilter}
+              onChange={(e) => setSectionFilter(e.target.value)}
+              className="h-10 px-3 border border-gray-300 rounded-md bg-white text-sm"
+              title="Show one category of tools"
+            >
+              <option value="all">All categories</option>
+              {allSections.map((s) => (
+                <option key={s.name} value={s.name}>{s.name} ({s.count})</option>
+              ))}
+            </select>
+            {!narrowed && (
+              <div className="flex items-center gap-1">
+                <Button type="button" variant="outline" size="sm" onClick={() => saveCollapsed(new Set())}>
+                  Expand all
+                </Button>
+                <Button type="button" variant="outline" size="sm" onClick={() => saveCollapsed(new Set(allSections.map((s) => s.name)))}>
+                  Collapse all
+                </Button>
+              </div>
+            )}
           </div>
         </CardHeader>
         <CardContent className="p-0">
@@ -650,13 +794,45 @@ export function ToolRegistry() {
                     </th>
                     <th className="p-3 text-center">
                       <span className="inline-flex items-center gap-1">Enabled
-                        <InfoTip align="right" text="Master switch. When off, the tool is unavailable to every agent surface regardless of the Main Agent/Workflow settings." />
+                        <InfoTip align="right" text="Master switch. Turning it off makes the tool unavailable everywhere and clears its Main Agent, Workflow Agent, Used in Workflows and MCP boxes." />
                       </span>
                     </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
-                  {filteredTools.map((t) => (
+                  {groupedTools.map((group) => {
+                    const closed = isCollapsed(group.name);
+                    const onMain = group.tools.filter((t) => t.enabled && t.enabled_for_main_agent).length;
+                    const off = group.tools.filter((t) => !t.enabled).length;
+                    return (
+                  <Fragment key={group.name}>
+                    <tr className="bg-gray-50/80">
+                      <td colSpan={TOOL_COLUMNS} className="p-0">
+                        {/* Not a <button>: the table's fieldset is disabled for read-only admins,
+                            who still need to open sections. */}
+                        <div
+                          role="button"
+                          tabIndex={narrowed ? -1 : 0}
+                          onClick={() => !narrowed && toggleSection(group.name)}
+                          onKeyDown={(e) => {
+                            if (!narrowed && (e.key === 'Enter' || e.key === ' ')) {
+                              e.preventDefault();
+                              toggleSection(group.name);
+                            }
+                          }}
+                          aria-expanded={!closed}
+                          aria-disabled={narrowed}
+                          className={`w-full flex items-center gap-2 px-3 py-2 text-left text-sm font-semibold text-gray-800 ${narrowed ? '' : 'cursor-pointer hover:bg-gray-100'}`}
+                        >
+                          {closed ? <ChevronRight className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                          {group.name}
+                          <span className="font-normal text-xs text-gray-500">
+                            {group.tools.length} tool{group.tools.length === 1 ? '' : 's'} · {onMain} on for the Main Agent{off ? ` · ${off} off` : ''}
+                          </span>
+                        </div>
+                      </td>
+                    </tr>
+                  {!closed && group.tools.map((t) => (
                     <tr key={t.id} className={`hover:bg-gray-50 ${busyId === t.id ? 'opacity-60' : ''}`}>
                       <td className="p-3">
                         <div className="font-medium text-gray-900">{t.tool_name}</div>
@@ -737,10 +913,13 @@ export function ToolRegistry() {
                         </button>
                       </td>
                       <td className="p-3 text-center">
-                        <input type="checkbox" checked={t.enabled} onChange={(e) => patchTool(t, { enabled: e.target.checked })} className="w-4 h-4 cursor-pointer" title="Master switch. When off, the tool is unavailable to every agent surface regardless of the Main Agent/Workflow settings." />
+                        <input type="checkbox" checked={t.enabled} onChange={(e) => patchTool(t, { enabled: e.target.checked })} className="w-4 h-4 cursor-pointer" title="Master switch. Turning it off makes the tool unavailable everywhere and clears its Main Agent, Workflow Agent, Workflow Execution and MCP boxes; tick the ones you want again after turning it back on." />
                       </td>
                     </tr>
                   ))}
+                  </Fragment>
+                    );
+                  })}
                 </tbody>
               </table>
             </fieldset>

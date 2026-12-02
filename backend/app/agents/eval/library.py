@@ -30,7 +30,7 @@ File shape::
         turns: ["Who owns ${table}?"]            # or  question: "..."
         expected: >
           Plain-English description of the behavior.
-        expect_tools: [find_owner, [search_data_assets, get_table_list]]
+        expect_tools: [find_owner, [search_data_assets, browse_unity_catalog]]
         forbid_tools: [execute_workflow]
         tool_limits: {submit_feedback: 1}
         expect_tool_args:                       # what a call passed, not just that it was made

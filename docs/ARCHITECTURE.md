@@ -699,7 +699,7 @@ tools/workflows granted in Unity Catalog.
   - Provider operations are wrapped as mutating tools (`app/workflows/tools/`): `record_access_change`,
     `terraform_plan/apply`, `create_uc_object`, `create_service_principal`, `github_*`,
     `add_group_membership`, `send_notification`, `sentinel_*`, `run_notebook_job`,
-    `spawn_child_request`, `update_allowlist`, `execute_report` — each tagged with a
+    `update_allowlist`, `execute_report` — each tagged with a
     `side_effect_class`, all executed through the `ToolExecutor` (kept out of `app/tools/` so they
     aren't chat-exposed pre-capability-scoping).
   - **Step reports.** A step whose tool result carries `report_markdown` (+ optional

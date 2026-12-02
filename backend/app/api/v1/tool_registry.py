@@ -101,7 +101,11 @@ def list_registry(
     ToolRegistryService.ensure_seeded(db)
     tools = [ToolRegistryService.tool_to_dict(t) for t in ToolRegistryService.list_tools(db)]
     sources = [ToolRegistryService.source_to_dict(s) for s in ToolRegistryService.list_sources(db)]
-    return {"tools": tools, "sources": sources, "source_kinds": list(MCP_SOURCE_KINDS)}
+    from app.services.tool_categories import ORDER
+
+    return {"tools": tools, "sources": sources, "source_kinds": list(MCP_SOURCE_KINDS),
+            # Section order for the page; MCP sources and "Other" come after these.
+            "categories": list(ORDER)}
 
 
 @router.post("/sync-local")
@@ -227,6 +231,53 @@ def sync_source(
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     return result
+
+
+class RegistryImportBody(BaseModel):
+    bundle: Dict[str, Any]
+    # Report what would change without writing anything.
+    dry_run: bool = False
+
+
+@router.get("/export/bundle")
+def export_registry(
+    db: Session = Depends(deps.get_db),
+    current_user: User = Depends(deps.require_capability(_READ_CAPABILITY)),
+    _: None = Depends(_require_feature),
+) -> Any:
+    """Export every tool's configuration and the MCP sources as a portable JSON bundle (matched by name)."""
+    from app.services import tool_registry_bundle
+
+    ToolRegistryService.ensure_seeded(db)
+    return tool_registry_bundle.export_bundle(db)
+
+
+@router.post("/import/bundle")
+def import_registry(
+    *,
+    body: RegistryImportBody,
+    db: Session = Depends(deps.get_db),
+    current_user: User = Depends(deps.require_capability(_WRITE_CAPABILITY)),
+    _: None = Depends(_require_feature),
+) -> Any:
+    """Apply a bundle's tool configuration here, all or nothing; ``dry_run`` only reports the changes.
+
+    Updates existing tool rows and creates missing MCP sources. Never creates tools
+    or deletes anything; tools this environment lacks are reported as skipped.
+    """
+    from app.services import tool_registry_bundle
+
+    ToolRegistryService.ensure_seeded(db)
+    try:
+        report = tool_registry_bundle.import_bundle(
+            db, body.bundle, dry_run=body.dry_run, created_by=current_user.email)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if not body.dry_run and not report["errors"]:
+        logger.info("Tool registry configuration imported", extra={"data": {
+            "updated": len(report["updated"]), "skipped": len(report["skipped"]),
+            "sources_created": report["sources_created"]}})
+    return report
 
 
 @router.put("/{tool_id}")

@@ -84,6 +84,19 @@ can use. For each tool you choose:
 - whose identity it runs as: the app's own service principal, or the person
   making the request.
 
+Tools are grouped by what they're for, such as **Data & catalog**,
+**Access & identity** or **GitHub**, and tools from a connected MCP server are
+grouped under that server. Sections start collapsed, each showing how many
+tools it holds and how many are on for the main assistant; select one to open
+it. **Expand all** and **Collapse all** open or close every section, and the
+page remembers which you left open. Searching or filtering, including by
+**category**, opens every section that has a match.
+
+**Enabled** is the master switch. Turning it off also clears the tool's
+**Main Agent**, **Workflow Agent**, **Used in Workflows** and **MCP** boxes, so
+the row no longer looks available somewhere it isn't. Turning it back on
+leaves those boxes clear for you to tick the ones you want.
+
 Governance Admins see the registry read-only; changing it, syncing tools and
 adding MCP sources need the Super or Application Admin role.
 
@@ -95,6 +108,26 @@ roles for them.
 
 **Sync Local Tools** refreshes the list with the tools built into
 {{brand_name}}. You can also connect tools from other servers.
+
+### Moving tool settings between environments
+
+**Export** downloads a file with every tool's settings: where it's available,
+its roles, identity, mutating flag and success check, plus your MCP sources.
+In the other environment, select **Import**, paste the file or select
+**Load file**, and select **Preview** to see each setting that would change.
+**Import** then applies them.
+
+- Tools are matched by name, and MCP tools by their source's name too. A tool
+  the environment doesn't have is listed as skipped. Nothing is ever deleted.
+- A missing MCP source is created. An existing one keeps its own server
+  address, since that usually differs between environments. Its tools appear
+  after you sync it, so sync the source and import again to apply their
+  settings.
+- If any entry in the file is invalid, nothing is changed and the problems are
+  listed.
+
+Anyone who can see the registry can export it; importing needs the Super or
+Application Admin role.
 
 ## Context Catalog
 

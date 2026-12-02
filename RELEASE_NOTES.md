@@ -13,6 +13,25 @@ Format rules (the app parses this file, so keep to them):
   before), and what the reader will notice or should do now.
 - Anything above the first `##` heading (this preamble) is not shown in the app.
 
+## 3.9.0 — 2026-12-02
+
+### Assistant
+
+- **"Who owns this?" now gives the owner Discover shows.** The assistant used to answer with the owner Databricks records, which is often a service account or an administrator rather than the team that answers for the data. It now names the business owner of the data's subdomain, else of its domain, else the data-owner tag, then the Databricks owner, the same order Discover uses, and says which of these the answer came from. Search results in the chat show the same owner. Dashboards and Genie spaces in a domain now get a real owner too, where before the assistant could only say it didn't know.
+- **The assistant no longer gives up on data that isn't in its catalog copy.** It searches a copy of the data catalog for the catalogs this app syncs, and a miss there was sometimes reported as "that table doesn't exist". It now knows which catalogs the copy covers. When you name a catalog outside that set, a table created since the last refresh, or ask about catalogs and schemas themselves, it looks in Unity Catalog directly, as you.
+- **Fewer, clearer tools behind the assistant.** Several tools that did the same job have been merged, so the assistant picks the right one more often. Listing catalogs, schemas, tables and volumes is now one live Unity Catalog tool. Listing the Context Catalog's subjects is part of its search, which also suggests subjects when a search finds nothing. Your requests and the approvals waiting on you are found with one search, and a documentation search now reads the best page in the same step, so documentation answers come back sooner. Three LMWS diagnostic tools used for a one-off investigation have been removed, along with an old workflow building block for starting a child request, which did nothing; combining workflows is done with a subworkflow step. The group lookups now appear only when a corporate directory is connected, and the assistant uses your own profile for your groups, keeping the member lookup for other people's. The old tool names disappear from the Tool Registry when the app next restarts.
+
+### Tool Registry
+
+- **Tools are grouped into collapsible categories.** With around a hundred tools in one long table, finding one or seeing what was switched on took a lot of scrolling. Tools are now grouped by purpose, such as **Data & catalog**, **Access & identity** and **GitHub**, with each MCP server's tools under that server. Each section shows how many tools it holds and how many are on for the main assistant. Sections start collapsed and remember what you leave open, and a new **category** filter shows one group. Searching or filtering opens every matching section.
+- **Move tool settings between environments.** Setting up the Tool Registry the same way in development, test and production meant ticking the same boxes by hand in each one. **Export** now downloads every tool's settings and your MCP sources, and **Import** applies them in another environment, the same way workflows move between environments. **Preview** lists every setting the file would change before you apply it. Tools are matched by name, tools the environment doesn't have are skipped, nothing is deleted, and if any entry is invalid nothing changes.
+- **Turning a tool off clears its other boxes.** Switching off **Enabled** left **Main Agent**, **Workflow Agent**, **Used in Workflows** and **MCP** ticked, so a tool looked available in places it wasn't. Those boxes now clear when you switch a tool off. When you switch it back on, tick the places you want it again.
+
+### Fixed
+
+- **Workspace cards no longer link to a cancelled workspace.** Databricks keeps a row for every cancelled attempt at creating a workspace, often under the same name as the one that's running, and a card's **Lakehouse** and **Genie One** links could point at whichever row was read last, sometimes a dead address. Cards now always use the running workspace's address. Links that are greyed out because no address is known now also leave a clearer note in the app logs for your administrator.
+- **Request searches in the chat are always limited to what you may see.** When the assistant searched requests and couldn't tell who was asking, it could return everyone's requests, titles and requesters included. That case now returns nothing, and otherwise you see your own requests, or every request only if your role allows it. Approval searches already worked this way.
+
 ## 3.8.1 — 2026-12-02
 
 ### Discover

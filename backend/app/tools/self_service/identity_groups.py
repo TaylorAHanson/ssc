@@ -11,11 +11,17 @@ from typing import Any, Dict
 
 from pydantic import BaseModel, Field
 
+from app.core.config import settings
 from app.core.exceptions import RetryableError
 from app.providers.identity import get_identity_provider
 from app.tools.mcp import tool
 
 logger = logging.getLogger(__name__)
+
+
+def directory_connected() -> bool:
+    """Whether an identity provider is configured; with none (noop) these lookups can only come back empty."""
+    return (settings.IDENTITY_PROVIDER or "noop").strip().lower() in ("lmws", "rest")
 
 
 class GroupLookupInput(BaseModel):
@@ -30,6 +36,7 @@ class GroupLookupInput(BaseModel):
     ),
     args_schema=GroupLookupInput,
     side_effect_class="read",
+    available_when=directory_connected,
 )
 async def group_lookup(group: str) -> Dict[str, Any]:
     logger.info("group_lookup: %s", group)
@@ -68,11 +75,13 @@ def _normalize_member(member: str) -> str:
 @tool(
     name="member_lookup",
     description=(
-        "Look up all identity group memberships for a user by corporate username or email address. "
-        "Useful for verifying existing memberships before requesting a group change."
+        "Look up ANOTHER person's identity group memberships by corporate username or email address, e.g. to "
+        "check a teammate's groups before requesting that they be added to one. For the signed-in user's own "
+        "groups use get_user_context instead; it already holds them."
     ),
     args_schema=MemberLookupInput,
     side_effect_class="read",
+    available_when=directory_connected,
 )
 async def member_lookup(member: str) -> Dict[str, Any]:
     normalized = _normalize_member(member)

@@ -467,7 +467,7 @@ def test_the_profile_token_is_minted_once_and_renewed_as_it_ages():
 
 
 def test_only_a_tool_result_can_show_the_callers_token_was_rejected():
-    tool = lambda text: {"role": "tool", "name": "get_catalog_list", "content": text}  # noqa: E731
+    tool = lambda text: {"role": "tool", "name": "browse_unity_catalog", "content": text}  # noqa: E731
     assert runner.is_auth_failure([tool("GET /catalogs < 403 Forbidden < Invalid Token")])
     assert runner.is_auth_failure([tool("SQL failed: unhandled errors in a TaskGroup (1 sub-exception)")])
     assert not runner.is_auth_failure([tool("2 tables found")])

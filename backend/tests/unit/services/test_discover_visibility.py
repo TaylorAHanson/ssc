@@ -14,7 +14,7 @@ from app.db.data_asset import DataAssetModel
 from app.db.legacy_dashboard import LegacyDashboardMappingModel
 from app.models.user import User
 from app.services import discover_visibility as dv
-from app.tools.self_service import get_table_list as gtl
+from app.tools.self_service import browse_unity_catalog as buc
 from app.tools.self_service.search_data_assets import search_data_assets
 from app.workers.tasks import sync_data_assets as sync
 from tests.factories.discover_domain_factory import add_domains
@@ -353,12 +353,12 @@ def _table_list_provider(tag_rows, scope_rows):
 
 def _run_table_list(provider, client, db):
     with patch("app.core.workspaces.uc_client_for", return_value=(provider, client)), \
-            patch.object(gtl, "_cached_visibility", side_effect=lambda: dv.load_visibility(db)):
-        return asyncio.run(gtl.get_table_list._func(
-            target_host="h", catalog_name="live", schema_name="s", _obo_token="tok"))
+            patch.object(buc, "_cached_visibility", side_effect=lambda: dv.load_visibility(db)):
+        return asyncio.run(buc.browse_unity_catalog._func(
+            catalog_name="live", schema_name="s", _obo_token="tok"))
 
 
-def test_get_table_list_hides_table_and_column_tags_read_live(db):
+def test_browse_unity_catalog_hides_table_and_column_tags_read_live(db):
     provider, client = _table_list_provider(
         tag_rows=[{"table_name": "valueless", "tag_name": "Hide_From_Discover", "tag_value": None}],
         scope_rows=[{"level": "column", "table_name": "col_tagged", "tag_name": "hide_from_discover"}],
@@ -367,7 +367,7 @@ def test_get_table_list_hides_table_and_column_tags_read_live(db):
     assert [t["name"] for t in out["tables"]] == ["plain"]
 
 
-def test_get_table_list_hides_everything_under_a_tagged_schema(db):
+def test_browse_unity_catalog_hides_everything_under_a_tagged_schema(db):
     provider, client = _table_list_provider(
         tag_rows=[], scope_rows=[{"level": "schema", "table_name": None, "tag_name": "HIDE_FROM_DISCOVER"}])
     assert _run_table_list(provider, client, db)["tables"] == []

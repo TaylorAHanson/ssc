@@ -2,7 +2,7 @@
 Who is allowed to see which approval — in one place.
 
 This filter used to be written out three times (the approvals API, the
-``search_approvals`` agent tool, and now the user-context builder). The copies
+``search_requests`` agent tool (its approver side), and now the user-context builder). The copies
 had already drifted: one matched roles via ``User.has_role`` (which normalizes
 case and underscores) while the other lowercased a comma-separated string, so a
 role spelled ``platform_admin`` resolved in one path and not the other. Callers

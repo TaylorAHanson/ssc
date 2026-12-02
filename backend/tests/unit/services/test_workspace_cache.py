@@ -122,14 +122,16 @@ def test_failed_read_keeps_the_existing_cache(session_factory, error):
     assert [r["workspace_id"] for r in rows] == ["1"] and cached_at is not None
 
 
-def test_unreadable_table_warns_once_until_it_recovers(session_factory, caplog):
+def test_unreadable_table_warns_every_run_with_the_fix_first(session_factory, caplog):
+    """A refresh failing every hour stays visible: the app logs only keep recent lines."""
     denied = PermanentError("[INSUFFICIENT_PERMISSIONS] no SELECT on system.access.workspaces_latest")
     with caplog.at_level(logging.DEBUG, logger=workspace_cache.logger.name):
         _refresh(_provider(error=denied))
         _refresh(_provider(error=denied))
-        warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
-        assert len(warnings) == 1
-        assert "USE SCHEMA on system.access" in warnings[0].getMessage()
+        warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+        assert len(warnings) == 2
+        assert "USE SCHEMA on system.access" in warnings[0]
+        assert "still can't read" in warnings[1]
 
         _refresh(_provider([_ws("1", "a", "https://a")]))
         assert "readable again" in caplog.text

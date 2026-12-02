@@ -202,6 +202,23 @@ def test_update_tool_normalizes_roles(db_session):
     assert set(updated.allowed_roles) == {"Governance Admin", "User"}
 
 
+def test_master_switch_off_clears_every_surface(db_session):
+    row = _add_tool(db_session, tool_name="t3", enabled_for_main_agent=True,
+                    enabled_for_workflow_agent=True, enabled_for_workflow_execution=True)
+    row.exposed_via_mcp = True
+    db_session.commit()
+
+    # A surface sent alongside the switch-off doesn't survive it.
+    updated = ToolRegistryService.update_tool(db_session, row.id, enabled=False, enabled_for_main_agent=True)
+    assert updated.enabled is False
+    assert not (updated.enabled_for_main_agent or updated.enabled_for_workflow_agent
+                or updated.enabled_for_workflow_execution or updated.exposed_via_mcp)
+
+    # Turning it back on leaves the surfaces for the admin to pick again.
+    back_on = ToolRegistryService.update_tool(db_session, row.id, enabled=True)
+    assert back_on.enabled is True and back_on.enabled_for_main_agent is False
+
+
 def test_update_tool_rejects_bad_identity(db_session):
     row = _add_tool(db_session, tool_name="t2")
     with pytest.raises(ValueError):

@@ -45,9 +45,7 @@ credential + HTTP plumbing:
   stg / prod gateways without touching Admin -> Settings.
 
 Nothing here is wired into a workflow or state machine; it is reached only via
-the two admin-gated probe tools in
-``app.tools.self_service.lmws_n2k_probe`` and the
-``backend/scripts/probe_lmws_n2k.py`` CLI.
+the ``backend/scripts/probe_lmws_n2k.py`` CLI (the chat probe tools were removed).
 """
 from __future__ import annotations
 

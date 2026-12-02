@@ -270,8 +270,8 @@ async def list_workflow_building_blocks() -> Dict[str, Any]:
             "conditionally, set its 'run_if' (NOT 'when') to an expression -> bool. "
             "Never invent a subworkflow 'ref' — it must match an available_workflows "
             "key, or validation/publish will fail. Prefer composing over duplicating "
-            "stages. The deprecated 'children' gate / 'spawn_child_request' tool are "
-            "superseded by subworkflow stages — don't use them. This tool is the single "
+            "stages. The deprecated 'children' gate is "
+            "superseded by subworkflow stages — don't use it. This tool is the single "
             "source of truth for building blocks; do not rely on the Context Catalog for "
             "authoring mechanics."
         ),

@@ -91,10 +91,8 @@ from app.workflows.tools.infra import (
     terramate_submit_request,
 )
 from app.workflows.tools.jobs import (
-    SpawnChildInput,
     execute_report,
     run_notebook_job,
-    spawn_child_request,
     update_allowlist,
 )
 from app.workflows.tools.membership import (
@@ -194,9 +192,7 @@ __all__ = [
     "sentinel_enforce",
     "sentinel_notify",
     # Jobs & Reports
-    "SpawnChildInput",
     "execute_report",
     "run_notebook_job",
-    "spawn_child_request",
     "update_allowlist",
 ]

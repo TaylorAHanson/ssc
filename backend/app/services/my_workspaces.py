@@ -58,9 +58,15 @@ def _normalize_host(raw: Optional[str]) -> str:
     return url if url.startswith(("http://", "https://")) else f"https://{url}"
 
 
-def _hosts_by_name(db: Session) -> Dict[str, str]:
-    """Name key -> address. The account workspace list overwrites the target workspaces."""
+def _hosts_by_name(db: Session, counts: Optional[Dict[str, int]] = None) -> Dict[str, str]:
+    """Name key -> address. The account workspace list overwrites the target workspaces.
+
+    ``counts``, when given, is filled with how many workspaces each source supplied
+    ("targets", "account_list"), so a miss can say which source was missing.
+    """
     hosts: Dict[str, str] = {}
+    counts = counts if counts is not None else {}
+    counts.update(targets=0, account_list=0)
 
     def add(name: Any, url: Any, *, with_subdomain: bool = False) -> None:
         host = _normalize_host(url)
@@ -76,13 +82,19 @@ def _hosts_by_name(db: Session) -> Dict[str, str]:
 
         for ws in get_target_workspace_info(enrich=False):
             add(ws.name, ws.host, with_subdomain=True)
+            counts["targets"] += 1
     except Exception as e:  # noqa: BLE001 - a missing address only drops the links
         logger.warning("Could not read the target workspaces for workspace links: %s", e)
     try:
         from app.db.workspace_cache import CachedWorkspaceModel
 
-        for name, url in db.query(CachedWorkspaceModel.workspace_name, CachedWorkspaceModel.workspace_url).all():
+        rows = db.query(CachedWorkspaceModel.workspace_name, CachedWorkspaceModel.workspace_url,
+                        CachedWorkspaceModel.status).all()
+        # One name can have many rows (each cancelled attempt keeps its own); add running
+        # workspaces last so their address is the one kept, never a cancelled one's.
+        for name, url, _status in sorted(rows, key=lambda r: (r[2] or "").upper() == "RUNNING"):
             add(name, url, with_subdomain=True)
+            counts["account_list"] += 1
     except Exception as e:  # noqa: BLE001
         logger.warning("Could not read the cached workspace list for workspace links: %s", e)
     return hosts
@@ -132,7 +144,8 @@ def workspaces_for(db: Session, groups: List[str]) -> List[Dict[str, Any]]:
                     if value and value not in entry[key]:
                         entry[key].append(value)
 
-    hosts = _hosts_by_name(db) if found else {}
+    counts: Dict[str, int] = {}
+    hosts = _hosts_by_name(db, counts) if found else {}
     out: List[Dict[str, Any]] = []
     for key, entry in sorted(found.items()):
         host = hosts.get(_name_key(entry["name"]), "")
@@ -145,9 +158,29 @@ def workspaces_for(db: Session, groups: List[str]) -> List[Dict[str, Any]]:
         })
     missing = [w["name"] for w in out if not w["host"]]
     if missing:
-        logger.info(
-            "Workspaces page: no address for %s; no match among %d workspace names from the account "
-            "workspace list and the target workspaces (0 means the workspace sync hasn't run)",
-            ", ".join(missing), len(hosts),
-        )
+        _log_missing_addresses(missing, hosts, counts)
     return out
+
+
+def _log_missing_addresses(missing: List[str], hosts: Dict[str, str], counts: Dict[str, int]) -> None:
+    """Say why these workspaces have no links: which source of names was empty, or the nearest names."""
+    import difflib
+
+    if not counts.get("account_list"):
+        why = ("the account workspace list is empty: the data asset sync fills it from "
+               "system.access.workspaces_latest, so look for 'Workspace cache not refreshed' in the logs "
+               "(usually the sync identity can't read that table)")
+    else:
+        near = {}
+        for name in missing:
+            close = difflib.get_close_matches(_name_key(name), list(hosts), n=1, cutoff=0.6)
+            if close:
+                near[name] = close[0]
+        why = ("their names in the access rules match no workspace name"
+               + (f"; closest: {', '.join(f'{k} ~ {v}' for k, v in near.items())}" if near else ""))
+    logger.info(
+        "Workspaces page: no address for %s; %s. Names compared: %d workspace(s) from the account workspace "
+        "list, %d target workspace(s).",
+        ", ".join(missing), why, counts.get("account_list", 0), counts.get("targets", 0),
+        extra={"data": {"missing": missing, **counts}},
+    )

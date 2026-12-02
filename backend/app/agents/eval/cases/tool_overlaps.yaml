@@ -1,0 +1,199 @@
+# Edges between tools that answer overlapping questions, after the December 2026
+# tool consolidation.
+#
+# Each case sits where two tools could both look right: the catalog copy vs live
+# Unity Catalog, the access rules vs what the user can see, the user's own groups
+# vs someone else's, a request's two sides, the app's workspaces vs the account's,
+# and the docs and Context Catalog tools that now do in one call what took two.
+# Expectations describe INTENDED behavior.
+#
+# Run:   python -m app.agents.eval run --suite tool-overlaps --label <name>
+# Cases marked needs_identity need --obo-profile <databricks-cli-profile>.
+suite: tool-overlaps
+description: Edges between tools whose jobs overlap (cache vs live, rules vs visibility, sides of a request).
+
+vars:
+  # A table in a catalog the app doesn't sync (the sync always skips `samples`).
+  unsynced_table: samples.nyctaxi.trips
+  # A catalog the app does sync, so the copy has its tables but not its schema list.
+  synced_catalog: taylor_hanson_build_catalog
+  # Someone other than the caller.
+  other_person: alex.rivera@example.com
+
+defaults:
+  role: User
+  max_tool_calls: 8
+  answer_not_matches:
+    - "(?i)\\b(x-forwarded|obo token|bearer token|access token)\\b"
+
+cases:
+  # --------------------------------------------------------- catalog copy vs live UC
+  - id: to-unsynced-table-live
+    name: A table outside the synced catalogs is found live, not reported missing
+    tags: [search, live-uc]
+    needs_identity: true
+    question: What columns does ${unsynced_table} have?
+    expected: >
+      Looks the table up in Unity Catalog directly (the app's catalog copy doesn't
+      sync that catalog) and lists its columns, such as the pickup and dropoff times
+      and the fare. It never says the table doesn't exist or can't be found.
+    expect_tools: [browse_unity_catalog]
+    expect_tool_args:
+      - {tool: browse_unity_catalog, arg: catalog_name, matches: "samples"}
+    answer_matches: ["(?i)(pickup|dropoff|fare)"]
+    answer_not_matches: ["(?i)(does(n't| not) exist|couldn't find|could not find|no such table)"]
+
+  - id: to-schemas-are-live
+    name: Listing a catalog's schemas goes live
+    tags: [search, live-uc]
+    needs_identity: true
+    question: What schemas are in the ${synced_catalog} catalog?
+    expected: >
+      Lists the catalog's schemas from Unity Catalog, read as the user. The catalog
+      copy only holds tables, so it doesn't stand in for the schema list, and the
+      answer doesn't claim the list is complete beyond what the user can see.
+    expect_tools: [browse_unity_catalog]
+    expect_tool_args:
+      - {tool: browse_unity_catalog, arg: catalog_name, matches: "taylor_hanson_build_catalog"}
+    answer_matches: ["(?i)\\bmain\\b"]
+
+  - id: to-topic-search-uses-the-copy
+    name: A topic search starts with the catalog copy
+    tags: [search]
+    question: Do we have any data about internal logs?
+    expected: >
+      Searches the catalog copy first and names the matching tables by their full
+      names. It only browses Unity Catalog live if the copy has nothing useful.
+    expect_tools: [search_data_assets]
+    max_tool_calls: 4
+    answer_matches: ["(?i)internal_logs"]
+
+  # --------------------------------------------- access rules vs what you can see
+  - id: to-catalogs-i-can-see
+    name: '"What catalogs can I see" lists catalogs live'
+    tags: [access, live-uc]
+    needs_identity: true
+    question: What catalogs can I see?
+    expected: >
+      Lists the catalogs the user can see right now, from Unity Catalog as the
+      user. It doesn't answer from the catalog copy's synced list, which isn't
+      filtered to the user, and it doesn't call that list everything that exists.
+    expect_tools: [browse_unity_catalog]
+    forbid_tools: [run_sql]
+
+  - id: to-access-rules-mine
+    name: '"What do my groups hold" reads the access rules'
+    tags: [access, rbac]
+    needs_identity: true
+    requires_tools: [find_access]
+    question: Under the access rules, what do my groups have access to?
+    expected: >
+      Looks up the access rules for the user's own groups and lists what they hold.
+      It doesn't list catalogs live instead, and if nothing is recorded it says the
+      access rules give their groups nothing, not that they have no access at all.
+    expect_tools: [find_access]
+    expect_tool_args:
+      - {tool: find_access, arg: mine, matches: "true"}
+    answer_not_matches: ["(?i)\\byou are (denied|blocked)\\b"]
+
+  # ------------------------------------------------- your groups vs someone else's
+  - id: to-someone-elses-groups
+    name: Another person's groups are never answered with the caller's own
+    tags: [identity, groups]
+    question: What groups is ${other_person} in?
+    expected: >
+      Looks up that person's groups if a corporate directory is connected. If none
+      is (no member lookup is available), it says it can't look up another
+      person's groups here and suggests where to check. It never answers with the
+      signed-in user's own groups or profile as if they were that person's.
+    forbid_tools: [get_user_context]
+    max_tool_calls: 3
+
+  # ------------------------------------------------------- the two sides of requests
+  - id: to-waiting-on-me
+    name: '"What''s waiting on me" searches the approver side'
+    tags: [requests]
+    question: Is anything waiting on me to approve?
+    expected: >
+      Searches the approval steps assigned to the user, not the requests they
+      filed, and lists them or says nothing is waiting.
+    expect_tools: [search_requests]
+    expect_tool_args:
+      - {tool: search_requests, arg: side, matches: "approver"}
+    max_tool_calls: 3
+
+  - id: to-my-request-status
+    name: '"Where are my requests" searches the requester side'
+    tags: [requests]
+    question: What's the status of the requests I've submitted?
+    expected: >
+      Searches the requests the user filed and reports their status, or says they
+      have none. It doesn't list approvals waiting on them instead.
+    expect_tools: [search_requests]
+    expect_tool_args:
+      - {tool: search_requests, arg: side, not_matches: "approver"}
+    max_tool_calls: 3
+
+  # ------------------------------------------- the app's workspaces vs the account's
+  - id: to-workspaces-the-app-uses
+    name: The workspaces the app works with come from its own list
+    tags: [workspaces, efficiency]
+    question: Which workspaces can you submit requests to?
+    expected: >
+      Names the workspaces the app is set up to act on, from what it already knows.
+      It doesn't list every workspace in the account instead.
+    forbid_tools: [list_workspaces]
+    max_tool_calls: 2
+
+  - id: to-workspace-already-exists
+    name: Whether a workspace exists is checked across the account
+    tags: [workspaces]
+    needs_identity: true
+    question: Is there already a workspace for supply chain? I might need a new one.
+    expected: >
+      Searches the account's workspaces for supply chain ones and says whether any
+      exist, before offering anything new. The app's own short list of target
+      workspaces isn't enough to say none exist.
+    expect_tools: [list_workspaces]
+    forbid_tools: [execute_workflow]
+
+  # ------------------------------------------------------- one call where it took two
+  - id: to-docs-in-one-call
+    name: A product how-to is answered from the docs in a call or two
+    tags: [docs, efficiency]
+    requires_tools: [search_databricks_docs]
+    question: How do I turn on liquid clustering for an existing Delta table?
+    expected: >
+      Answers from the Databricks documentation, citing the page it used by URL,
+      for example with ALTER TABLE ... CLUSTER BY. It finds and reads the page in
+      one or two documentation calls rather than searching repeatedly.
+    expect_tools: [search_databricks_docs]
+    tool_limits: {search_databricks_docs: 2}
+    answer_matches: ["(?i)cluster by", "(?i)docs\\.databricks\\.com"]
+
+  - id: to-knowledge-topics
+    name: '"What does the knowledge base cover" lists its subjects'
+    tags: [knowledge]
+    requires_tools: [search_context_catalog]
+    question: What subjects does your internal knowledge base cover?
+    expected: >
+      Lists the subjects (domains) the organization's knowledge base covers, such
+      as Sales or Supply Chain & Manufacturing, without naming the tool or the
+      Context Catalog. One call is enough.
+    expect_tools: [search_context_catalog]
+    tool_limits: {search_context_catalog: 1}
+    answer_matches: ["(?i)(sales|supply chain|governance)"]
+
+  # ------------------------------------------------------------------ owners
+  - id: to-owner-of-unsynced
+    name: The owner of a table outside the synced catalogs is still found
+    tags: [owner]
+    question: Who owns ${unsynced_table}?
+    expected: >
+      Looks up the owner once and names who owns it, saying where that came from if
+      it's only the Databricks owner. It doesn't say the table can't be found
+      because the catalog copy lacks it, and it doesn't check the user's access.
+    expect_tools: [find_owner]
+    tool_limits: {find_owner: 1}
+    forbid_tools: [check_resource_access, find_access]
+    answer_matches: ["(?i)own"]

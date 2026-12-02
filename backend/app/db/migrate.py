@@ -375,6 +375,21 @@ RETIRED_TOOL_NAMES: tuple[str, ...] = (
     "check_orphaned_assets",
     "check_asset_quality",
     "check_object_permissions",
+    # Merged into browse_unity_catalog, one live Unity Catalog listing for every level.
+    "get_catalog_list",
+    "get_schema_list",
+    "get_table_list",
+    "get_volume_list",
+    # Folded into search_context_catalog (no query lists the domains).
+    "list_context_domains",
+    # LMWS N2K probes, a one-off investigation; scripts/probe_lmws_n2k.py still runs it from a shell.
+    *_PROBE_TOOLS,
+    # Folded into search_requests (side="approver").
+    "search_approvals",
+    # Folded into search_databricks_docs (it reads the best pages, or a given url).
+    "fetch_doc_page",
+    # A deprecated no-op workflow step; compound workflows use a 'subworkflow' stage.
+    "spawn_child_request",
 )
 
 

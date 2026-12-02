@@ -153,10 +153,7 @@ const STOP_NUDGE_TOOL_CALLS = 6;
 
 /** Tools whose cut-off history result is worth re-running with tighter filters. */
 const LISTING_TOOLS = new Set([
-    'get_catalog_list',
-    'get_schema_list',
-    'get_table_list',
-    'get_volume_list',
+    'browse_unity_catalog',
     'search_data_assets',
     'run_sql',
 ]);
@@ -280,7 +277,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
     // prefix; we dedupe against their ``tool_call_id``s.
     // Serialize a completed synchronous tool's payload into the ``tool``
     // message content we replay on later turns. Capped so a large listing
-    // (e.g. a wide ``get_table_list``) can't dominate the context window;
+    // (e.g. a wide ``browse_unity_catalog``) can't dominate the context window;
     // the backend runner prunes oversized tool messages as a further
     // backstop. Falls back to the error text or the human label.
     const HISTORY_TOOL_RESULT_MAX_CHARS = 4000;
@@ -341,7 +338,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                 // Round-trip completed tool calls (metadata listings, search,
                 // find_owner, workflow execution, …) so the model remembers
                 // what it already looked up instead of re-running the same
-                // tool (e.g. ``get_table_list``) on every follow-up message.
+                // tool (e.g. ``browse_unity_catalog``) on every follow-up message.
                 if (skipToolCallIds.has(m.toolCallId)) continue;
                 const completedAt = new Date(m.completedAt ?? Date.now()).toISOString();
                 out.push({

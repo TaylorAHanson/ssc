@@ -89,7 +89,7 @@ def test_admin_chosen_roles_are_kept(db_session):
 
 def test_other_role_gated_tools_keep_all_roles_choice(db_session):
     ToolRegistryService.sync_local_tools(db_session)
-    row = db_session.query(ToolRegistryModel).filter_by(tool_name="lmws_probe_config").one()
+    row = db_session.query(ToolRegistryModel).filter_by(tool_name="publish_workflow").one()
     ToolRegistryService.update_tool(db_session, row.id, allowed_roles=[])
 
     ToolRegistryService.sync_local_tools(db_session)

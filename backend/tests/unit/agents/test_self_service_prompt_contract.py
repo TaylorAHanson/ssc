@@ -144,7 +144,7 @@ def test_a_hand_off_is_quick_and_does_not_surface_plumbing():
     # No live research before a hand-off, and nothing the rule then asks for contradicts it:
     # it used to ban lookups and then tell the model to quote columns it had "confirmed".
     assert (
-        "never call `get_table_list`, `run_sql`, `find_access` or `search_data_assets` "
+        "never call `browse_unity_catalog`, `run_sql`, `find_access` or `search_data_assets` "
         "to prepare a hand-off"
     ) in text
     assert "never run or test the user's query yourself" in text

@@ -8,7 +8,7 @@ sits on its catalog, its schema, the asset itself or any of its columns.
   tags the data-asset sync caches: ``tags`` (the asset's own) and
   ``scope_tag_keys`` (its catalog's, schema's and columns'). A catalog or schema
   carrying a hidden key hides every name under it, cached or not, so live
-  lookups (lineage, table details, the agent's ``get_table_list``) honour it too.
+  lookups (lineage, table details, the agent's ``browse_unity_catalog``) honour it too.
 - Dashboards, Genie spaces and apps carry workspace entity tags, read live per
   entity and cached for ``_ENTITY_TTL_SECONDS``.
 - Jobs carry job tags in their settings.

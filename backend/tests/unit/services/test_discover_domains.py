@@ -153,6 +153,28 @@ def test_search_tool_filters_by_domain_and_finds_other(db_session):
     assert run(query="procurement") == ["c.sc.suppliers"]
 
 
+def test_search_tool_shows_the_discover_owner_and_the_synced_catalogs(db_session):
+    add_domain(db_session, "supplychain", business_owners=[{"id": 1, "name": "Dana Domain", "kind": "user"}])
+    db_session.add_all([
+        DataAssetModel(id="c.sc.orders", catalog="c", schema="sc", table_name="orders", type="MANAGED",
+                       owner="sp-1234", tags=["supplychain"]),
+        DataAssetModel(id="b.raw.orders_raw", catalog="b", schema="raw", table_name="orders_raw", type="MANAGED"),
+    ])
+    db_session.flush()
+
+    def run(**kw):
+        with patch("app.tools.self_service.search_data_assets.get_db", return_value=iter([db_session])):
+            return search_data_assets._func(**kw)
+
+    res = run(query="orders")
+    assert {a["id"]: a["owner"] for a in res["assets"]}["c.sc.orders"] == "Dana Domain"
+    assert res["synced_catalogs"] == ["b", "c"]
+    # A table named in a catalog the cache doesn't sync is sent to the live lookup.
+    miss = run(query="other_cat.s.orders")
+    assert "isn't one the cache syncs" in miss["note"] and "browse_unity_catalog" in miss["note"]
+    assert "isn't one the cache syncs" not in run(query="c.sc.orders")["note"]
+
+
 # --- owner shown for an asset -----------------------------------------------
 
 def _owned_index(**owners):

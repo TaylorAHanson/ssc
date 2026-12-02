@@ -1,7 +1,7 @@
 """What the agent can learn about one table without a new tool.
 
 ``search_data_assets`` answers from the local catalog cache (description, owner, quality, SLA);
-``get_table_list`` answers live, as the user, and returns the columns for one exact table.
+``browse_unity_catalog`` answers live, as the user, and returns the columns for one exact table.
 """
 from datetime import datetime, timezone
 from types import SimpleNamespace as NS
@@ -10,10 +10,9 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from app.db.data_asset import DataAssetModel
-from app.tools.self_service.get_table_list import MAX_COLUMNS, get_table_list
+from app.tools.self_service.browse_unity_catalog import MAX_COLUMNS, browse_unity_catalog
 from app.tools.self_service.search_data_assets import search_data_assets
 
-HOST = "https://test.azuredatabricks.net"
 # 2026-10-20 09:30:00 UTC
 UPDATED_MS = int(datetime(2026, 10, 20, 9, 30, tzinfo=timezone.utc).timestamp() * 1000)
 
@@ -43,7 +42,7 @@ async def test_an_exact_table_name_returns_its_columns_and_timestamps(provider):
         _table("product", [_column("sku", comment="Stock keeping unit"), _column("price", "decimal(10,2)")]),
         _table("shipments", [_column("id")]),
     ]
-    out = await get_table_list.execute(target_host=HOST, catalog_name="main", schema_name="sales",
+    out = await browse_unity_catalog.execute(catalog_name="main", schema_name="sales",
                                        name_pattern="product")
     assert out["count"] == 1
     t = out["tables"][0]
@@ -61,16 +60,16 @@ async def test_a_wide_listing_leaves_columns_out_unless_asked(provider):
     provider.client.tables.list.return_value = [_table("product", [_column("sku")]), _table("shipments", [_column("id")])]
 
     for pattern in (None, "prod*", "pro?uct"):
-        out = await get_table_list.execute(target_host=HOST, catalog_name="main", schema_name="sales",
+        out = await browse_unity_catalog.execute(catalog_name="main", schema_name="sales",
                                            name_pattern=pattern)
         assert all("columns" not in t for t in out["tables"]), pattern
         assert all(t["updated_at"] for t in out["tables"])
 
-    out = await get_table_list.execute(target_host=HOST, catalog_name="main", schema_name="sales",
+    out = await browse_unity_catalog.execute(catalog_name="main", schema_name="sales",
                                        include_columns=True)
     assert all(len(t["columns"]) == 1 for t in out["tables"])
 
-    out = await get_table_list.execute(target_host=HOST, catalog_name="main", schema_name="sales",
+    out = await browse_unity_catalog.execute(catalog_name="main", schema_name="sales",
                                        name_pattern="product", include_columns=False)
     assert "columns" not in out["tables"][0]
 
@@ -79,7 +78,7 @@ async def test_a_wide_listing_leaves_columns_out_unless_asked(provider):
 async def test_a_very_wide_table_is_cut_and_says_so(provider):
     provider.client.tables.list.return_value = [
         _table("wide", [_column(f"c{i}") for i in range(MAX_COLUMNS + 20)])]
-    t = (await get_table_list.execute(target_host=HOST, catalog_name="main", schema_name="sales",
+    t = (await browse_unity_catalog.execute(catalog_name="main", schema_name="sales",
                                       name_pattern="wide"))["tables"][0]
     assert len(t["columns"]) == MAX_COLUMNS
     assert t["column_count"] == MAX_COLUMNS + 20 and t["columns_truncated"] is True
@@ -90,7 +89,7 @@ async def test_missing_columns_and_timestamps_are_tolerated(provider):
     bare = NS(name="t", comment=None, table_type=NS(value="VIEW"), catalog_name="main", schema_name="sales",
               owner=None, properties=None, columns=None, created_at=None, updated_at=None)
     provider.client.tables.list.return_value = [bare]
-    t = (await get_table_list.execute(target_host=HOST, catalog_name="main", schema_name="sales",
+    t = (await browse_unity_catalog.execute(catalog_name="main", schema_name="sales",
                                       name_pattern="t"))["tables"][0]
     assert t["columns"] == [] and t["column_count"] == 0
     assert t["updated_at"] is None and t["created_at"] is None
