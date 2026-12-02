@@ -36,7 +36,13 @@ import { LegacyDashboards } from './LegacyDashboards';
 import { TrainingUpload } from '../../components/admin/TrainingUpload';
 import { ServicePrincipalUsage } from '../../components/admin/ServicePrincipalUsage';
 import { StringListField, CommunityLinksEditor, EmbeddedAppsEditor } from './catalogEditors';
-import { LEGACY_DASHBOARDS_GROUP, SERVICE_PRINCIPALS_GROUP, TRAINING_GROUP } from './settingsGroups';
+import {
+  LEGACY_DASHBOARDS_GROUP,
+  SERVICE_PRINCIPALS_GROUP,
+  TRAINING_GROUP,
+  resolveSettingsGroup,
+  settingsGroupSlug,
+} from './settingsGroups';
 import { errorMessage } from '../../lib/errors';
 
 // Pages rendered by the client rather than from the generic field list. The
@@ -77,16 +83,15 @@ export const Settings = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState<Record<string, FieldValue>>({});
-  // `?group=<name>` opens that page, so other screens can link straight to their settings.
+  // The open page lives in the address (`?group=<slug>`), so a refresh, Back/Forward or a
+  // copied link all land on the same page. Older links name the page in full; both work.
   const [searchParams, setSearchParams] = useSearchParams();
-  const [activeGroup, setActiveGroup] = useState<string>(searchParams.get('group') || 'Appearance');
+  const groupParam = searchParams.get('group');
   const selectGroup = (g: string) => {
-    setActiveGroup(g);
-    if (searchParams.has('group')) {
-      const next = new URLSearchParams(searchParams);
-      next.delete('group');
-      setSearchParams(next, { replace: true });
-    }
+    if (g === activeGroup && groupParam) return;
+    const next = new URLSearchParams(searchParams);
+    next.set('group', settingsGroupSlug(g));
+    setSearchParams(next);
   };
   const [focusCapability, setFocusCapability] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -109,9 +114,9 @@ export const Settings = () => {
     load();
   }, []);
 
-  useEffect(() => {
-    if (state && !state.sections.some((s) => s.groups.includes(activeGroup))) setActiveGroup('Appearance');
-  }, [state, activeGroup]);
+  const allGroups = useMemo(() => (state?.sections || []).flatMap((s) => s.groups), [state]);
+  // A page that doesn't exist (or isn't named) opens the first one, Appearance.
+  const activeGroup = resolveSettingsGroup(allGroups, groupParam) ?? 'Appearance';
 
   const fieldsByKey = useMemo(() => {
     const map = new Map<string, SettingField>();

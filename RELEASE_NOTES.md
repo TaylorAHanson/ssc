@@ -37,6 +37,7 @@ Format rules (the app parses this file, so keep to them):
 
 ### Fixed
 
+- **Settings stays on the page you picked.** Choosing a page in Admin → Settings didn't change the address, so refreshing, coming back with **Back**, or the app reloading after an update always dropped you on **Appearance**. The page you pick is now in the address, for example `?group=links-and-embedded-apps`, so you stay where you were, **Back** and **Forward** move between the pages you visited, and you can bookmark or share a link to one. Links that name a page in full still work.
 - **Workspace cards no longer link to a cancelled workspace.** Databricks keeps a row for every cancelled attempt at creating a workspace, often under the same name as the one that's running, and a card's **Lakehouse** and **Genie One** links could point at whichever row was read last, sometimes a dead address. Cards now always use the running workspace's address. Links that are greyed out because no address is known now also leave a clearer note in the app logs for your administrator.
 - **Request searches in the chat are always limited to what you may see.** When the assistant searched requests and couldn't tell who was asking, it could return everyone's requests, titles and requesters included. That case now returns nothing, and otherwise you see your own requests, or every request only if your role allows it. Approval searches already worked this way.
 

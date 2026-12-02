@@ -10,7 +10,10 @@ ones you're most likely to change.
 The settings menu on the left is organized like the sidebar: **General**,
 **Discover & Request**, **Requests & Approvals**, **Learn & Share**, **Watch
 Tower**, **Control Tower** and **Platform**. Each page starts with a short
-description of what it controls.
+description of what it controls. The page you're on is part of the address, so
+refreshing keeps you there, **Back** returns to the page before, and you can
+bookmark or share a link to a page, such as
+`/admin/settings?group=links-and-embedded-apps`.
 
 - Change as many values as you like, then select **Save**. The button shows
   how many changes you're saving. **Discard** throws them away.

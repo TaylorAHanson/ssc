@@ -10,7 +10,7 @@ import type {
   RbacSheetInfo,
 } from '../../types/rbac';
 
-export const SETTINGS_PATH = '/admin/settings?group=Access%20Rules';
+export const SETTINGS_PATH = '/admin/settings?group=access-rules';
 
 /** Body cells of the resizable tables: a narrowed column clips rather than spilling over. */
 export const CELL = 'overflow-hidden px-2 py-1.5';
