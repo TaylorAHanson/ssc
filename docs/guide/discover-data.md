@@ -161,9 +161,12 @@ crossed out until you unpin it.
 
 Data in a domain but not in a subdomain, or in **Other**, has no subdomain
 owner answering for it. Open it and select **Claim this data**, then choose
-the subdomain it belongs to. Subdomains you own are listed first. A subdomain
-with no owner can be chosen too, and approving the claim makes you its
-business owner. Subdomains other people own are shown but can't be chosen.
+the subdomain it belongs to: select a domain to see its subdomains, or type in
+the search box to find one by domain or subdomain name. Subdomains you own are
+listed first and marked **Yours**. If the data is already in a domain, the
+dialog opens on that domain's subdomains. A subdomain marked **No owner** can
+be chosen too, and approving the claim makes you its business owner.
+Subdomains other people own are shown but can't be chosen.
 
 The domain's business owners approve the request; if you're one of them, it
 goes straight through. Follow it under **Requests**. After approval the asset

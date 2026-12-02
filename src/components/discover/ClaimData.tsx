@@ -7,6 +7,7 @@ import { Textarea } from '../ui/textarea';
 import { Label } from '../ui/label';
 import { claimData, type ClaimOptions } from '../../services/api';
 import { useClaimOptions } from './useClaimOptions';
+import { ClaimTargetPicker } from './ClaimTargetPicker';
 import { errorMessage } from '../../lib/errors';
 
 const linkClass = 'inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline cursor-pointer';
@@ -132,17 +133,13 @@ interface ClaimDataModalProps {
 
 function ClaimDataModal({ options, onClose, onFiled }: ClaimDataModalProps) {
   const releasing = options.action === 'release';
-  const choices = releasing
-    ? options.subdomains.map((s) => ({ key: s.tag_key, label: s.tag_key, disabled: !s.releasable, note: s.why_not }))
-    : options.targets.map((t) => ({
-        key: t.tag_key,
-        label: t.tag_key,
-        disabled: !t.claimable,
-        note: t.yours ? 'You own this subdomain.'
-          : t.unowned ? 'Nobody owns this subdomain yet. If approved, you become its business owner.'
-          : t.why_not,
-      }));
-  const first = choices.find((c) => !c.disabled)?.key ?? '';
+  const releaseChoices = options.subdomains.map((s) => ({ key: s.tag_key, label: s.tag_key, disabled: !s.releasable, note: s.why_not }));
+  // Release preselects the first it can; a claim preselects only when exactly
+  // one subdomain is yours (a guess among hundreds would be easy to miss).
+  const mine = options.targets.filter((t) => t.claimable && t.yours);
+  const first = releasing
+    ? releaseChoices.find((c) => !c.disabled)?.key ?? ''
+    : mine.length === 1 ? mine[0].tag_key : '';
   const [choice, setChoice] = useState(first);
   const [reason, setReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -217,31 +214,35 @@ function ClaimDataModal({ options, onClose, onFiled }: ClaimDataModalProps) {
                     become the data’s owners.</>
                 )}
               </p>
-              <fieldset className="space-y-2">
-                <legend className="text-sm font-medium text-gray-900 mb-1">Subdomain</legend>
-                {choices.map((c) => (
-                  <label
-                    key={c.key}
-                    className={`flex items-start gap-2 rounded-md border px-3 py-2 text-sm ${
-                      c.disabled ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer hover:bg-gray-50'
-                    } ${choice === c.key ? 'border-primary bg-primary/5' : 'border-gray-200'}`}
-                  >
-                    <input
-                      type="radio"
-                      name="claim-subdomain"
-                      value={c.key}
-                      checked={choice === c.key}
-                      disabled={c.disabled}
-                      onChange={() => setChoice(c.key)}
-                      className="mt-0.5"
-                    />
-                    <span className="min-w-0">
-                      <span className="font-mono text-gray-900 break-all">{c.label}</span>
-                      {c.note && <span className="block text-xs text-gray-500">{c.note}</span>}
-                    </span>
-                  </label>
-                ))}
-              </fieldset>
+              {releasing ? (
+                <fieldset className="space-y-2">
+                  <legend className="text-sm font-medium text-gray-900 mb-1">Subdomain</legend>
+                  {releaseChoices.map((c) => (
+                    <label
+                      key={c.key}
+                      className={`flex items-start gap-2 rounded-md border px-3 py-2 text-sm ${
+                        c.disabled ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer hover:bg-gray-50'
+                      } ${choice === c.key ? 'border-primary bg-primary/5' : 'border-gray-200'}`}
+                    >
+                      <input
+                        type="radio"
+                        name="claim-subdomain"
+                        value={c.key}
+                        checked={choice === c.key}
+                        disabled={c.disabled}
+                        onChange={() => setChoice(c.key)}
+                        className="mt-0.5"
+                      />
+                      <span className="min-w-0">
+                        <span className="font-mono text-gray-900 break-all">{c.label}</span>
+                        {c.note && <span className="block text-xs text-gray-500">{c.note}</span>}
+                      </span>
+                    </label>
+                  ))}
+                </fieldset>
+              ) : (
+                <ClaimTargetPicker targets={options.targets} value={choice} onChange={setChoice} />
+              )}
               <div className="space-y-1.5">
                 <Label htmlFor="claim-reason">Why (optional)</Label>
                 <Textarea
