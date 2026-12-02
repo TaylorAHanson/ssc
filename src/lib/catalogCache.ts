@@ -20,6 +20,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../services/api';
 import type {
   AccessibleAssetsResponse,
+  DashboardSourceRef,
   DataAsset,
   DomainHierarchy,
   LegacyMapping,
@@ -40,6 +41,8 @@ export type CatalogAsset = DataAsset & {
   url?: string | null;
   thumbnail_url?: string | null;
   updated_at?: string | null;
+  /** For a dashboard: the metric views and tables it reads, from the catalog's lineage. */
+  built_on?: DashboardSourceRef[];
 };
 
 const TTL_MS = 5 * 60_000;
@@ -150,6 +153,8 @@ function combineCatalog(
         subdomains: d.subdomains ?? [],
         description: 'Lakeview Dashboard',
         owner: null,
+        updated_at: d.updated_at ?? null,
+        built_on: d.built_on ?? [],
         catalog: 'workspace',
         schema_name: 'dashboards',
         certified: false,

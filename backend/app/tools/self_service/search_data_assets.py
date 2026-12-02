@@ -94,6 +94,33 @@ def _serialize(asset: DataAssetModel, legacy: Optional[List[Dict[str, Any]]] = N
     }
 
 
+def _with_modeled_in(entry: Dict[str, Any], asset: DataAssetModel,
+                     modeled_in: Dict[str, List[Dict[str, Any]]]) -> Dict[str, Any]:
+    """A table's ``modeled_in_metric_views``: the metric views this user read recently that use it."""
+    from app.workers.tasks.sync_data_assets import is_metric_view
+
+    if not is_metric_view(asset.type):
+        entry["modeled_in_metric_views"] = [
+            {"id": r["id"], "name": r["name"], "certified": r["certified"]}
+            for r in modeled_in.get((asset.id or "").lower(), [])
+        ]
+    return entry
+
+
+def _recent_modeled_in(db, vis: DiscoverVisibility, user_email: Optional[str]) -> Dict[str, List[Dict[str, Any]]]:
+    """Metric views built on each table, from this user's cached definitions (no warehouse calls)."""
+    from app.services.discover_insights import cached_modeled_in
+
+    if not user_email:
+        return {}
+    try:
+        metric_views = vis.visible(db.query(DataAssetModel).filter(
+            func.upper(DataAssetModel.type) == "METRIC_VIEW").all())
+        return cached_modeled_in(user_email.lower(), {a.id: a for a in metric_views})
+    except Exception:  # noqa: BLE001 - an enrichment; the search result stands without it
+        return {}
+
+
 def _memberships(db, index: DomainIndex) -> Dict[str, Membership]:
     """Domain membership of every cached asset that has one; empty when no domain is cached."""
     if not index:
@@ -205,6 +232,7 @@ def search_data_assets(
     subdomain: Optional[str] = None,
     certified_only: bool = False,
     limit: int = 15,
+    _user_email: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Keyword search over the cached ``data_assets`` table with relevance ranking."""
     db = next(get_db())
@@ -349,13 +377,18 @@ def search_data_assets(
         candidates.sort(key=lambda a: scores[id(a)], reverse=True)
         top = candidates[:limit]
         hidden_dashboards = hidden_linked_dashboards(top)
-        assets = [_serialize(a, legacy_by_mv.get(a.id), vis, hidden_dashboards, memberships.get(a.id, EMPTY))
+        modeled_in = _recent_modeled_in(db, vis, _user_email) if top else {}
+        assets = [_with_modeled_in(_serialize(a, legacy_by_mv.get(a.id), vis, hidden_dashboards,
+                                              memberships.get(a.id, EMPTY)), a, modeled_in)
                   for a in top]
 
         if assets:
             note = (
                 "Cached Metric Views and UC tables/views from the local data catalog. "
                 "Governed Metric Views are listed first with their KPIs, upstream tables, and downstream dashboards. "
+                "Tables list the dashboards that read them directly in downstream_dashboards; their "
+                "modeled_in_metric_views only covers metric views this user opened recently, so an empty "
+                "list doesn't mean none exist. "
                 "Offer to summarize a metric view, launch a related dashboard, or request access."
             )
         else:

@@ -34,8 +34,25 @@ logger = logging.getLogger(__name__)
 DOMAINS_API = "/api/discover/v1/domains"
 _PAGE_SIZE = 100
 
-# Principal id -> display name, kept across syncs; owners rarely change.
-_principal_names: Dict[int, Optional[str]] = {}
+# Principal id -> {"name", "email", "kind"}, kept across syncs; owners rarely change.
+_principal_names: Dict[int, Dict[str, Optional[str]]] = {}
+
+
+@dataclass(frozen=True)
+class Owner:
+    """A domain owner as cached: a user (with an email), a group or a service principal."""
+
+    id: Optional[int]
+    name: Optional[str]
+    email: Optional[str] = None
+    kind: Optional[str] = None  # "user" | "service_principal" | "group"; None for rows cached before it was kept
+
+    @property
+    def approver(self) -> Optional[str]:
+        """How an approval gate names this owner: a user's email, else a group's name."""
+        if self.email:
+            return self.email
+        return self.name if self.kind == "group" else None
 
 
 @dataclass(frozen=True)
@@ -50,6 +67,8 @@ class Domain:
     icon: Optional[dict] = None
     technical_owners: Tuple[str, ...] = ()
     business_owners: Tuple[str, ...] = ()
+    technical_owner_refs: Tuple[Owner, ...] = ()
+    business_owner_refs: Tuple[Owner, ...] = ()
 
     @property
     def is_subdomain(self) -> bool:
@@ -191,6 +210,19 @@ def _owner_names(owners: Any) -> Tuple[str, ...]:
     return tuple(o["name"] for o in (owners or []) if isinstance(o, dict) and o.get("name"))
 
 
+def _owner_refs(owners: Any) -> Tuple[Owner, ...]:
+    out = []
+    for o in owners or []:
+        if not isinstance(o, dict):
+            continue
+        try:
+            pid = int(o["id"]) if o.get("id") is not None else None
+        except (TypeError, ValueError):
+            pid = None
+        out.append(Owner(id=pid, name=o.get("name"), email=o.get("email"), kind=o.get("kind")))
+    return tuple(out)
+
+
 def load_domain_index(db) -> DomainIndex:
     """The cached published domains. Empty until a sync has read them."""
     from app.db.discover_domain import DiscoverDomainModel
@@ -208,6 +240,8 @@ def load_domain_index(db) -> DomainIndex:
             icon=r.icon if isinstance(r.icon, dict) else None,
             technical_owners=_owner_names(r.technical_owners),
             business_owners=_owner_names(r.business_owners),
+            technical_owner_refs=_owner_refs(r.technical_owners),
+            business_owner_refs=_owner_refs(r.business_owners),
         )
         for r in rows
     )
@@ -266,22 +300,29 @@ def fetch_domains(client) -> List[dict]:
         token = next_token
 
 
-def _principal_name(client, principal_id: int) -> Optional[str]:
-    """A user's, service principal's or group's display name; None if none can be read."""
+def _principal(client, principal_id: int) -> Dict[str, Optional[str]]:
+    """A user's, service principal's or group's display name, email (users) and kind.
+
+    The name is None when none can be read.
+    """
     if principal_id in _principal_names:
         return _principal_names[principal_id]
-    name = None
-    for api, attr in ((client.users, "user_name"), (client.service_principals, "application_id"),
-                      (client.groups, None)):
+    found: Dict[str, Optional[str]] = {"name": None, "email": None, "kind": None}
+    for kind, api, attr in (("user", client.users, "user_name"),
+                            ("service_principal", client.service_principals, "application_id"),
+                            ("group", client.groups, None)):
         try:
             p = api.get(str(principal_id))
         except Exception:  # noqa: BLE001 - not this kind of principal, or not visible here
             continue
         name = getattr(p, "display_name", None) or (getattr(p, attr, None) if attr else None)
         if name:
+            email = getattr(p, "user_name", None) if kind == "user" else None
+            found = {"name": name, "email": email if isinstance(email, str) and "@" in email else None,
+                     "kind": kind}
             break
-    _principal_names[principal_id] = name
-    return name
+    _principal_names[principal_id] = found
+    return found
 
 
 def _owners(client, ids: Any) -> List[dict]:
@@ -291,8 +332,47 @@ def _owners(client, ids: Any) -> List[dict]:
             pid = int(i)
         except (TypeError, ValueError):
             continue
-        out.append({"id": pid, "name": _principal_name(client, pid)})
+        out.append({"id": pid, **_principal(client, pid)})
     return out
+
+
+def fetch_domain(client, domain_id: str) -> dict:
+    """One domain as Databricks has it now (owners included). Raises on any failure."""
+    return client.api_client.do("GET", f"{DOMAINS_API}/{domain_id}") or {}
+
+
+def owners_from_ids(client, ids: Any) -> Tuple[Owner, ...]:
+    """Owner records for a list of principal ids, named the way the sync names them."""
+    return _owner_refs(_owners(client, ids))
+
+
+def set_business_owners(client, domain_id: str, tag_key: str, owner_ids: Iterable[int]) -> dict:
+    """Replace a domain's business owners (the Domains API, Public Preview). Raises on any failure.
+
+    Needs the calling identity to be able to manage the domain (MANAGE DISCOVER, or
+    curator of the domain). ``update_mask`` limits the change to the owner list.
+    """
+    body = {
+        "name": f"domains/{domain_id}",
+        "tag_key": tag_key,
+        "business_owner_ids": [int(i) for i in owner_ids],
+    }
+    return client.api_client.do(
+        "PATCH", f"{DOMAINS_API}/{domain_id}", query={"update_mask": "business_owner_ids"}, body=body,
+    ) or {}
+
+
+def find_user_id(client, email: str) -> Optional[int]:
+    """The principal id of the user with this email, or None when there isn't one."""
+    safe = (email or "").replace('"', "")
+    if not safe:
+        return None
+    for u in client.users.list(filter=f'userName eq "{safe}"', attributes="id,userName"):
+        try:
+            return int(u.id)
+        except (TypeError, ValueError):
+            continue
+    return None
 
 
 def _used_tag_keys(db) -> set:
@@ -310,8 +390,9 @@ def _used_tag_keys(db) -> set:
 def refresh_domain_cache(client, db) -> Optional[int]:
     """Replace the cached domains with the account's. Returns how many, or None on failure.
 
-    Owner names are resolved only for domains that cached assets use (and their
-    parents), so a large account doesn't cost a principal lookup per domain.
+    Owner names are resolved only for domains that cached assets use, their
+    parents and the parents' other subdomains (somewhere an asset can be claimed
+    into), so a large account doesn't cost a principal lookup per domain.
     """
     from app.db.discover_domain import DiscoverDomainModel
 
@@ -329,6 +410,7 @@ def refresh_domain_cache(client, db) -> Optional[int]:
     by_id = {d["domain_id"]: d for d in domains}
     wanted = {d["domain_id"] for d in domains if d["tag_key"].strip().lower() in used}
     wanted |= {by_id[i].get("parent_domain_id") for i in list(wanted) if by_id[i].get("parent_domain_id")}
+    wanted |= {d["domain_id"] for d in domains if d.get("parent_domain_id") in wanted}
 
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     rows = []

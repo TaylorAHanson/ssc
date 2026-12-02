@@ -15,3 +15,26 @@ def genie_one_url() -> str:
     if not raw:
         return ""
     return raw if raw.startswith(("http://", "https://")) else f"https://{raw}"
+
+
+def command_center_url() -> str:
+    """The Command Center app's base address, or "" when none is configured.
+
+    ``links.command_center_url`` wins; when it's blank, the embedded app with id
+    ``command_center`` (Links & Embedded Apps) is used, so an app that's already
+    embedded needn't be entered twice. Returned without a trailing slash.
+    """
+    links = _yaml_config.get("links") or {}
+    raw = str(links.get("command_center_url") or "").strip() if isinstance(links, dict) else ""
+    if not raw:
+        apps = _yaml_config.get("embedded_apps") or []
+        if isinstance(apps, list):
+            for app in apps:
+                if isinstance(app, dict) and str(app.get("id") or "").strip() == "command_center":
+                    raw = str(app.get("url") or "").strip()
+                    break
+    if not raw:
+        return ""
+    if not raw.startswith(("http://", "https://")):
+        raw = f"https://{raw}"
+    return raw.rstrip("/")

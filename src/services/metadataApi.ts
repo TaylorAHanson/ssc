@@ -11,6 +11,7 @@ import type {
   DatasetSummary,
   DescribeRequest,
   DescribeResult,
+  DomainTag,
   ImportRequest,
   KeyInfo,
   MetadataConfig,
@@ -160,6 +161,11 @@ export async function listKeys(params: { q?: string; limit?: number } = {}): Pro
   return call(`/keys${buildQuery(params)}`);
 }
 
+/** GET /domains: Discover domains and subdomains by tag key, for labelling those tags. */
+export async function listDomainTags(): Promise<DomainTag[]> {
+  return call('/domains');
+}
+
 /** GET /datasets */
 export async function listDatasets(): Promise<DatasetSummary[]> {
   return call('/datasets');
@@ -304,6 +310,7 @@ export const metadataApi = {
   searchObjects,
   getObject,
   listKeys,
+  listDomainTags,
   describeObject,
   previewChange,
   submitChange,

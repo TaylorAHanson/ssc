@@ -28,6 +28,7 @@ from app.services.discover_visibility import (
     load_visibility,
     visible_dashboards,
 )
+from app.services.discover_insights import counts_toward_domain_dashboards
 from datetime import datetime
 import json
 
@@ -227,6 +228,46 @@ def report_data_issue(
     return {"request_id": created.id, "status": created.status, "asset": name, "owner": owner}
 
 
+class ClaimDataBody(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    asset_id: str
+    # "claim" puts the asset into a subdomain; "release" takes it out of one.
+    action: str = Field(..., pattern="^(claim|release)$")
+    # The subdomain's tag key, e.g. "supplychain/procurement".
+    subdomain: str = Field(..., min_length=1, max_length=500)
+    reason: Optional[str] = Field(default=None, max_length=1000)
+
+
+def _claim_asset(db: Session, asset_id: str) -> DataAssetModel:
+    asset = db.query(DataAssetModel).filter(DataAssetModel.id == asset_id).first()
+    if asset is None or load_visibility(db).is_hidden_id(asset.id):
+        raise HTTPException(status_code=404, detail="Data asset not found")
+    return asset
+
+
+@router.get("/claim")
+def get_claim_options(asset_id: str, current_user=Depends(get_current_user), db: Session = Depends(get_db)):
+    """Whether the signed-in user can claim this asset into a subdomain (or release it), and where."""
+    from app.services import discover_claims
+
+    return discover_claims.options(db, _claim_asset(db, asset_id), current_user)
+
+
+@router.post("/claim", status_code=201)
+def claim_data(body: ClaimDataBody, current_user=Depends(get_current_user), db: Session = Depends(get_db)):
+    """File a "Claim this data" or "Release claim" request (the data claim workflow) as the signed-in user."""
+    from app.services import discover_claims
+
+    asset = _claim_asset(db, body.asset_id)
+    try:
+        row = discover_claims.file_request(db, asset=asset, user=current_user, action=body.action,
+                                           subdomain=body.subdomain, reason=body.reason)
+    except discover_claims.ClaimError as e:
+        raise HTTPException(status_code=e.status, detail=e.message)
+    return {"request_id": row.id, "status": row.status, "action": body.action, "subdomain": body.subdomain}
+
+
 def _domain_summary(d: Domain) -> dict:
     return {
         "label": d.name,
@@ -289,7 +330,7 @@ def get_domains_hierarchy(db: Session = Depends(get_db)):
             d.get("id") or d.get("name")
             for d in visible_dashboards(a.downstream_dashboards or [], hidden_dashboards)
             if isinstance(d, dict) and (d.get("id") or d.get("name"))
-        } if is_metric else set()
+        } if counts_toward_domain_dashboards(a) else set()
         buckets = [index.get(k).id for k in (*membership.domains, *membership.subdomains)] or [OTHER_DOMAIN]
         for bucket in buckets:
             s = stats.setdefault(bucket, {"metric_views": [], "tables": 0, "schemas": set(), "dashboards": set()})
@@ -663,6 +704,19 @@ def _entity_domains(db: Session, discover_type: str, ids, client) -> dict:
     return {i: membership_fields(m) for i, m in found.items()}
 
 
+def _dashboards_built_on(db: Session) -> dict:
+    """``{dashboard id: [asset refs]}`` over the visible cached assets; empty if the cache can't be read."""
+    from app.services.discover_insights import built_on_by_dashboard
+
+    try:
+        return built_on_by_dashboard(load_visibility(db).visible(
+            db.query(DataAssetModel).filter(DataAssetModel.downstream_dashboards.isnot(None)).all()
+        ))
+    except Exception as e:  # noqa: BLE001 - an enrichment; the listing still works
+        logger.warning("Could not work out what each dashboard is built on: %s", e)
+        return {}
+
+
 @router.get("/databricks/dashboards")
 def get_databricks_dashboards(db: Session = Depends(get_db)):
     """Fetch available Lakeview dashboards from Databricks."""
@@ -683,8 +737,12 @@ def get_databricks_dashboards(db: Session = Depends(get_db)):
         hidden = hidden_workspace_entities("dashboard", [d.dashboard_id for d in dashboards], provider.client)
         dashboards = [d for d in dashboards if d.dashboard_id not in hidden]
         domains = _entity_domains(db, "dashboard", [d.dashboard_id for d in dashboards], provider.client)
+        built_on = _dashboards_built_on(db)
         return [
             {"id": d.dashboard_id, "name": d.display_name, "type": "dashboard", "path": d.parent_path,
+             "created_at": getattr(d, "create_time", None), "updated_at": getattr(d, "update_time", None),
+             # The catalog assets this dashboard reads (metric views first), from the sync's lineage.
+             "built_on": built_on.get(d.dashboard_id, []),
              **domains.get(d.dashboard_id, _NO_DOMAINS)}
             for d in dashboards
         ]
@@ -1028,7 +1086,8 @@ def get_databricks_table_lineage(table_name: str, req: Request, db: Session = De
                 **_hidden_table_error(table_name)}
 
     try:
-        resp = _user_uc_client(req).api_client.do(
+        client = _user_uc_client(req)
+        resp = client.api_client.do(
             "GET",
             "/api/2.0/lineage-tracking/table-lineage",
             query={"table_name": table_name, "include_entity_lineage": "true"},
@@ -1057,10 +1116,15 @@ def get_databricks_table_lineage(table_name: str, req: Request, db: Session = De
                 )
             return results
 
+        from app.services.discover_insights import consumers_from_lineage_entries
+
         return {
             "table_name": table_name,
             "upstreams": _extract(resp.get("upstreams")),
             "downstreams": _extract(resp.get("downstreams")),
+            # Notebooks, jobs, dashboards and queries that read the table.
+            "consumers": _lineage_consumers(db, table_name, consumers_from_lineage_entries(resp.get("downstreams")),
+                                            client),
             "error": None,
             "error_kind": None,
         }
@@ -1075,8 +1139,14 @@ def get_databricks_table_lineage(table_name: str, req: Request, db: Session = De
             # system table is plain SQL, which the user's token may run.
             from_system = _lineage_from_system_table(req, table_name, vis)
             if from_system is not None:
-                return {"table_name": table_name, **from_system, "error": None, "error_kind": None,
-                        "source": "system_table", "as_of": None}
+                from app.core.config import settings
+                from app.services.discover_insights import consumers_from_system_table
+
+                client = _user_uc_client(req)
+                found = consumers_from_system_table(client, table_name, settings.DATABRICKS_WAREHOUSE_ID)
+                return {"table_name": table_name, **from_system,
+                        "consumers": _lineage_consumers(db, table_name, found or [], client),
+                        "error": None, "error_kind": None, "source": "system_table", "as_of": None}
         # Return 200 with the error fields so the frontend can render a clear
         # message (the SPA fallback 404 handler would otherwise mask details).
         # What the catalog sync recorded is better than an empty graph.
@@ -1085,11 +1155,36 @@ def get_databricks_table_lineage(table_name: str, req: Request, db: Session = De
             "table_name": table_name,
             "upstreams": cached["upstreams"],
             "downstreams": cached["downstreams"],
+            # Only the sync's dashboards: no live lineage to add notebooks or jobs.
+            "consumers": _lineage_consumers(db, table_name, [], None),
             "error": msg,
             "error_kind": kind,
             "source": "catalog_cache" if cached["upstreams"] or cached["downstreams"] else None,
             "as_of": cached["as_of"],
         }
+
+
+def _lineage_consumers(db, table_name: str, found: list, client) -> list:
+    """Live lineage consumers plus the dashboards the sync recorded, minus hidden dashboards."""
+    from app.services.discover_insights import finalize_consumers
+    from app.services.discover_visibility import hidden_tag_keys, hidden_workspace_entities
+
+    try:
+        cached = db.query(DataAssetModel).filter(DataAssetModel.id == table_name).first()
+        cached_dashboards = (getattr(cached, "downstream_dashboards", None) or []) if cached else []
+    except Exception:  # noqa: BLE001 - no cache (e.g. a bare call); live consumers only
+        cached_dashboards = []
+    hidden: set = set()
+    if hidden_tag_keys():
+        ids = {c["id"] for c in found if c.get("type") == "dashboard"}
+        ids |= {str(d["id"]) for d in cached_dashboards if isinstance(d, dict) and d.get("id")}
+        try:
+            hidden = hidden_workspace_entities("dashboard", ids) if ids else set()
+        except Exception as e:  # noqa: BLE001 - fail closed on dashboards we can't check
+            logger.warning("Could not check hidden dashboards for %s: %s", table_name, e)
+            found = [c for c in found if c.get("type") != "dashboard"]
+            cached_dashboards = []
+    return finalize_consumers(found, cached_dashboards, client, hidden)
 
 
 def _lineage_neighbor(fqn: str, table_type: Optional[str] = None) -> dict:
@@ -1226,3 +1321,47 @@ def get_databricks_genie_spaces(db: Session = Depends(get_db)):
     except Exception as e:
         logger.error(f"Failed to fetch genie spaces: {e}")
         return []
+
+
+def _require_fqn(table_name: str) -> list:
+    parts = (table_name or "").split(".")
+    if len(parts) != 3 or not all(p.strip() for p in parts):
+        raise HTTPException(
+            status_code=400,
+            detail="table_name must be a fully qualified name (catalog.schema.table)",
+        )
+    return parts
+
+
+@router.get("/databricks/table/summary")
+async def get_databricks_table_summary(table_name: str, req: Request, db: Session = Depends(get_db)):
+    """Size, file count, when the data last changed, column count, column tags and keys, read as the user.
+
+    ``last_modified`` is when the table's data last changed (``DESCRIBE DETAIL``),
+    unlike ``updated_at`` on ``/databricks/table`` (its metadata) and the
+    catalog's ``last_synced_at``. HTTP 200 with ``errors`` per section, like the
+    sibling table endpoints; see ``discover_insights.table_summary``.
+    """
+    from app.services.discover_insights import table_summary
+
+    _require_fqn(table_name)
+    if load_visibility(db).is_hidden_id(table_name):
+        return {"table_name": table_name, "available": False, "reason": "not_found",
+                **_hidden_table_error(table_name)}
+    return await table_summary(table_name, getattr(req.state, "token", None), _viewer_key(req))
+
+
+@router.get("/tables/modeled_in")
+async def get_table_modeled_in(table_name: str, req: Request, db: Session = Depends(get_db)):
+    """Metric views built on a table, from their definitions read as the user.
+
+    See ``discover_insights.modeled_in_metric_views``: ``complete`` is False when
+    the admin's scan limit stopped short of every metric view.
+    """
+    from app.services.discover_insights import modeled_in_metric_views
+
+    _require_fqn(table_name)
+    if load_visibility(db).is_hidden_id(table_name):
+        return {"table_name": table_name, "metric_views": [], "checked": 0, "candidates": 0,
+                "unreadable": 0, "complete": True, "available": False, "reason": "not_found"}
+    return await modeled_in_metric_views(db, table_name, getattr(req.state, "token", None), _viewer_key(req))

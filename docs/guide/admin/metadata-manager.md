@@ -99,6 +99,16 @@ Catalog*.
 **Discard** on the bar drops every unsaved change. A key with no value, such as
 `pii`, is a key-only tag and is applied as a tag with no value.
 
+**Domain tags and inherited tags.** A Databricks Discover domain is a key-only
+tag named after the domain, such as `Supply Chain`; a subdomain's key adds its
+name after a slash, such as `Supply Chain/Procurement`. These tags show a
+domain icon, and hovering one tells you which domain it puts the object in.
+**Add tag** suggests your domains and subdomains, and keys may contain spaces.
+A catalog's or schema's tags apply to everything in it, so a table can be in a
+domain without a tag of its own: its page lists these under **Inherited**,
+with a link to where they're set. You can't remove an inherited tag from the
+table; change it on the schema or catalog.
+
 ### Tag rules you'll see while editing
 
 Your admin's key policies (see [Settings](#settings)) shape the **Add tag**

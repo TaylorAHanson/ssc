@@ -112,6 +112,10 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         # Account-level Genie One, shown as "Talk to Your Data" in the sidebar and where the
         # agent sends data-analysis questions. Blank hides the link.
         "genie_one_url": "",
+        # Command Center app address for the Discover "Create widget in Command
+        # Center" button (features.command_center_widgets). Blank falls back to
+        # the embedded app with id "command_center"; no address hides the button.
+        "command_center_url": "",
     },
 
     "logging": {
@@ -183,6 +187,9 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         # Verbose landing header (brand title and greeting). False = clean,
         # minimal landing page.
         "enhanced_landing_page": False,
+        # Discover's "Create widget in Command Center" handoff. Off by default;
+        # also needs a Command Center address (links.command_center_url).
+        "command_center_widgets": False,
     },
 
     # Navigation tab visibility. Hiding a tab only removes it from the menu; it

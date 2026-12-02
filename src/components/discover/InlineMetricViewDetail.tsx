@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import {
   TrendingUp,
-  ShieldCheck,
   ExternalLink,
   LayoutDashboard,
   Database,
@@ -9,9 +9,12 @@ import {
   GitBranch,
   Clock,
   User,
-  X,
   Loader2,
   ArrowLeftRight,
+  Tag,
+  Pencil,
+  Flag,
+  Activity,
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { primeMetricViewDefinition, useMetricViewDefinition } from './useMetricViewDefinition';
@@ -22,10 +25,18 @@ import { useLegacyMappings } from '../../lib/catalogCache';
 import { LegacyStatusBadge } from './LegacyMappingTable';
 import { CopyLinkButton } from './CopyLinkButton';
 import { PinButton } from './PinButton';
+import { CommandCenterWidgetButton } from './CommandCenterWidgetButton';
+import { AssetDetailShell, type AssetDetailTab } from './AssetDetailShell';
+import { ACTION_BUTTON_CLASS, ACTION_ICON_CLASS, PRIMARY_ACTION_CLASS } from './assetDetailStyles';
+import { UsedByList } from './UsedByList';
+import { ClaimAction, ClaimStatus } from './ClaimData';
+import { useClaimOptions } from './useClaimOptions';
+import { ReportIssueModal } from './ReportIssueModal';
+import { useCanEditMetadata } from '../../lib/useCanEditMetadata';
+import { objectPath } from '../admin/metadata/paths';
 import { pinInputFromAsset } from '../../lib/usePinnedAssets';
 import { scrollContainerOf } from '../../hooks/useViewScroll';
 import { errorMessage } from '../../lib/errors';
-import { subdomainLabel } from '../../lib/discoverDomains';
 
 interface DashboardOrApp {
   id: string;
@@ -36,6 +47,7 @@ interface DashboardOrApp {
   views?: number;
   updated_at?: string;
   url?: string | null;
+  workspace_id?: string | null;
   workspace_name?: string | null;
 }
 
@@ -112,7 +124,12 @@ export function InlineMetricViewDetail({
   workspaceUrl,
   shareLink,
 }: InlineMetricViewDetailProps) {
-  const [detailTab, setDetailTab] = useState<'kpis' | 'lineage' | 'dashboards' | 'tables'>('kpis');
+  const [detailTab, setDetailTab] = useState<'kpis' | 'lineage' | 'dashboards' | 'tables' | 'governance'>('kpis');
+  const [reportOpen, setReportOpen] = useState(false);
+  const claim = useClaimOptions(asset.id);
+  // "Edit" opens this metric view in the Metadata Manager, where its description and tags change.
+  const canEditMetadata = useCanEditMetadata();
+  const metadataEditPath = canEditMetadata ? objectPath(`${asset.catalog}.${asset.schema_name}.${asset.table_name}`) : null;
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [loaded, setLoaded] = useState<{ assetId: string; result: MetricViewDetail } | null>(null);
 
@@ -198,51 +215,255 @@ export function InlineMetricViewDetail({
       fqn: `${asset.catalog}.${asset.schema_name}.${asset.table_name}`,
       displayName: cleanName,
       upstreams: upstreamTables.map((t) => t.fqn || t.name),
-      downstreams: downstreamDashboards.map((d) => d.name),
+      // Dashboards and apps end the graph; they aren't tables to expand.
+      downstreams: [],
+      consumers: downstreamDashboards.map((d) => ({
+        type: d.type === 'app' ? 'app' : 'dashboard',
+        id: d.id,
+        name: d.name,
+        url: d.url ?? null,
+        workspace_id: d.workspace_id ?? null,
+        workspace_name: d.workspace_name ?? null,
+      })),
+    },
+  ];
+
+  const tabs: AssetDetailTab[] = [
+    {
+      id: 'kpis',
+      label: 'KPIs',
+      icon: TrendingUp,
+      ...(known ? { count: kpis.length } : {}),
+      render: () => (
+        <div className="space-y-3">
+          {isLoading && (
+            <div className="flex items-start gap-2 rounded-xl border border-primary/20 bg-primary/5 px-3 py-2.5 text-xs text-slate-600">
+              <Loader2 className="w-4 h-4 mt-px shrink-0 animate-spin text-primary" />
+              <div>
+                <p className="font-semibold text-slate-800">
+                  {known
+                    ? 'Querying current values with your permissions…'
+                    : 'Reading measures and current values with your permissions…'}
+                  <span className="ml-1.5 font-normal tabular-nums text-slate-500">{elapsedSeconds}s</span>
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  {elapsedSeconds < SLOW_LOAD_SECONDS
+                    ? known
+                      ? 'This usually takes a few seconds.'
+                      : 'This usually takes 5–15 seconds.'
+                    : 'Taking longer than usual — the SQL warehouse may be starting up, which can take up to a minute.'}
+                </p>
+              </div>
+            </div>
+          )}
+          {dimensions.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <span className="font-semibold text-slate-500 mr-1">
+                Slice by <span className="font-normal text-slate-400">({dimensions.length})</span>
+              </span>
+              {(dimensionsExpanded ? dimensions : dimensions.slice(0, DIMENSION_PREVIEW_COUNT)).map((dim) => (
+                <span key={dim} className="px-2 py-0.5 bg-slate-100 text-slate-700 rounded-md text-[11px] font-medium">
+                  {dim}
+                </span>
+              ))}
+              {dimensions.length > DIMENSION_PREVIEW_COUNT && (
+                <button
+                  type="button"
+                  onClick={() => setDimensionsExpandedFor(dimensionsExpanded ? null : asset.id)}
+                  className="px-2 py-0.5 rounded-md text-[11px] font-semibold text-primary hover:bg-primary/10 transition-colors cursor-pointer"
+                >
+                  {dimensionsExpanded ? 'Show fewer' : `+${dimensions.length - DIMENSION_PREVIEW_COUNT} more`}
+                </button>
+              )}
+            </div>
+          )}
+          <div className="bg-slate-50/50 rounded-xl border border-slate-200 overflow-x-auto shadow-2xs">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="bg-slate-100/70 border-b border-slate-200 text-slate-700 font-semibold">
+                  <th className="py-2.5 px-4">KPI</th>
+                  <th className="py-2.5 px-4 whitespace-nowrap">Current Value</th>
+                  <th className="py-2.5 px-4">Formula</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 bg-white">
+                {!known &&
+                  [0, 1, 2].map((i) => (
+                    <tr key={i} className="animate-pulse">
+                      <td className="py-3.5 px-4">
+                        <div className="h-3 w-40 rounded bg-slate-200" />
+                        <div className="mt-2 h-2.5 w-56 rounded bg-slate-100" />
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <div className="h-3.5 w-14 rounded bg-slate-200" />
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <div className="h-5 w-64 rounded bg-slate-100" />
+                      </td>
+                    </tr>
+                  ))}
+                {known && kpis.length === 0 && (
+                  <tr>
+                    <td colSpan={3} className="py-6 px-4 text-center text-slate-400 italic">
+                      {emptyKpisMessage(known)}
+                    </td>
+                  </tr>
+                )}
+                {kpis.map((kpi, idx) => (
+                  <tr key={idx} className="hover:bg-slate-50/70 transition-colors">
+                    <td className="py-3 px-4 font-semibold text-slate-900">
+                      <div className="flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full bg-primary shrink-0" />
+                        <span>{kpi.name}</span>
+                      </div>
+                      {kpi.description && (
+                        <div className="text-[11px] text-slate-500 font-normal mt-0.5 max-w-xs leading-relaxed">
+                          {kpi.description}
+                        </div>
+                      )}
+                    </td>
+                    <td className="py-3 px-4 whitespace-nowrap">
+                      <span className="font-extrabold text-slate-900 text-sm">
+                        {detail ? (
+                          formatMeasureValue(kpi.measure ? detail.values[kpi.measure] : kpi.value, kpi.format)
+                        ) : (
+                          <span className="inline-block h-3.5 w-14 rounded bg-slate-200 animate-pulse align-middle" />
+                        )}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4 font-mono text-[11px] text-primary">
+                      <span className="bg-primary/5 border border-primary/20 px-2 py-1 rounded inline-block max-w-sm truncate" title={kpi.formula}>
+                        {kpi.formula || '—'}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {detail?.error && (detail.reason === 'error' || kpis.length > 0) && (
+            <div className="text-[11px] text-amber-700">
+              <p>
+                {detail.available ? "Couldn't load current values" : "Couldn't read this metric view"}
+                {detail.error_kind === 'permission_denied'
+                  ? ' — you may not have access to this metric view.'
+                  : detail.error_kind === 'broken_dependency'
+                    ? ' — one of its source tables no longer exists. Ask the owner to fix the definition.'
+                    : detail.error_kind === 'schema_changed'
+                      ? ' — a column in one of its source tables changed type since the view was created. Ask the owner to recreate the metric view.'
+                      : '.'}
+              </p>
+              <details className="mt-1 text-slate-500">
+                <summary className="cursor-pointer select-none">Show error details</summary>
+                <pre className="mt-1 whitespace-pre-wrap break-all font-mono text-[10px]">{detail.error}</pre>
+              </details>
+            </div>
+          )}
+        </div>
+      ),
+    },
+    {
+      id: 'lineage',
+      label: 'Lineage',
+      icon: GitBranch,
+      render: () => (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between text-xs text-slate-500 pb-1">
+            <span>Upstream sources & downstream consumers traced in Unity Catalog</span>
+          </div>
+          <div className="h-[380px] rounded-xl overflow-hidden border border-slate-200 bg-slate-50 shadow-2xs">
+            <LineageGraph seedTables={seedTables} workspaceUrl={workspaceUrl} height="380px" />
+          </div>
+        </div>
+      ),
+    },
+    {
+      id: 'dashboards',
+      label: 'Used by',
+      icon: LayoutDashboard,
+      count: downstreamDashboards.length,
+      render: () => (
+        <UsedByList
+          items={downstreamDashboards.map((d) => ({ ...d, type: d.type || 'dashboard' }))}
+          emptyText="No dashboards or apps are linked to this metric view."
+        />
+      ),
+    },
+    {
+      id: 'tables',
+      label: 'Source Tables',
+      icon: Database,
+      ...(known ? { count: upstreamTables.length } : {}),
+      render: () => (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {upstreamTables.length === 0 && (
+            <p className="text-xs text-slate-400 italic">No source tables found in the metric view definition.</p>
+          )}
+          {upstreamTables.map((tbl, idx) => (
+            <div
+              key={idx}
+              className="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs hover:border-slate-300 transition-all flex flex-col justify-between"
+            >
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200">
+                    {tbl.type || 'Table'}
+                  </span>
+                  <span className="text-[11px] font-mono text-slate-400">{tbl.schema}</span>
+                </div>
+                <h4 className="text-sm font-bold text-slate-900 mb-1 font-mono">
+                  {tbl.name}
+                </h4>
+                <p className="text-xs text-slate-500 leading-relaxed mb-3">
+                  {tbl.description}
+                </p>
+              </div>
+              <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+                <span className="font-mono text-[10px] text-slate-400 truncate max-w-[200px]">
+                  {tbl.fqn}
+                </span>
+                {onSelectTable && (
+                  <button
+                    type="button"
+                    onClick={() => onSelectTable(tbl.name)}
+                    className="text-primary font-semibold inline-flex items-center gap-1 hover:text-primary/80 cursor-pointer text-xs"
+                  >
+                    View Schema &rarr;
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      ),
+    },
+    {
+      id: 'governance',
+      label: 'Tags & governance',
+      icon: Tag,
+      render: () => <MetricViewGovernance asset={asset} editPath={metadataEditPath} />,
     },
   ];
 
   return (
-    <div
-      ref={containerRef}
-      className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-6 space-y-6 relative"
-    >
-      {/* Top Banner & Action Bar */}
-      <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4 pb-4 border-b border-slate-100">
-        <div className="space-y-1.5 flex-1 min-w-0">
-          <div className="flex flex-wrap items-center gap-2 mb-1">
-            {asset.certified && (
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" /> Certified
-              </span>
-            )}
-
-            {asset.domains.map((d) => (
-              <span key={d} className="text-[11px] px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-medium">
-                {d}
-              </span>
-            ))}
-
-            {asset.subdomains.map((s) => (
-              <span key={s} className="text-[11px] px-2 py-0.5 rounded-md bg-primary/10 text-primary font-medium">
-                {subdomainLabel(s, asset.domains)}
-              </span>
-            ))}
-          </div>
-
-          <h3 className="text-2xl font-black text-slate-900 capitalize tracking-tight flex items-center gap-2">
-            <span>{cleanName}</span>
-          </h3>
-
-          <p className="font-mono text-xs text-slate-400 break-all">
-            {asset.catalog}.{asset.schema_name}.{asset.table_name}
-          </p>
-
-          {asset.description && (
-            <p className="text-xs text-slate-600 max-w-3xl leading-relaxed pt-1">{asset.description}</p>
-          )}
-
-          {replaces.length > 0 && (
+    <>
+      <AssetDetailShell
+        panelRef={containerRef}
+        kindLabel="Metric view"
+        title={<span className="capitalize">{cleanName}</span>}
+        subtitle={`${asset.catalog}.${asset.schema_name}.${asset.table_name}`}
+        description={asset.description}
+        certified={asset.certified}
+        badges={<ClaimStatus claim={claim} />}
+        domains={asset.domains}
+        subdomains={asset.subdomains}
+        info={[
+          { key: 'owner', icon: User, label: <>Owner: <strong className="text-slate-700">{asset.owner || 'Unknown'}</strong></> },
+          ...(asset.sla
+            ? [{ key: 'sla', icon: Clock, label: <>SLA: <strong className="text-slate-700">{asset.sla}</strong></> }]
+            : []),
+        ]}
+        headerExtra={replaces.length > 0 ? (
             <div className="pt-2">
               <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 mb-1.5">
                 <ArrowLeftRight className="w-3.5 h-3.5 text-slate-400" />
@@ -277,364 +498,110 @@ export function InlineMetricViewDetail({
                 })}
               </div>
             </div>
-          )}
-
-          {/* Metadata badges */}
-          <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500 pt-2">
-            <div className="flex items-center gap-1.5">
-              <User className="w-3.5 h-3.5 text-slate-400" />
-              <span>Owner: <strong className="text-slate-700">{asset.owner || 'Unknown'}</strong></span>
-            </div>
-            {asset.sla && (
-              <div className="flex items-center gap-1.5">
-                <Clock className="w-3.5 h-3.5 text-slate-400" />
-                <span>SLA: <strong className="text-slate-700">{asset.sla}</strong></span>
-              </div>
+        ) : null}
+        actions={
+          <>
+            <PinButton asset={pinInputFromAsset(asset)} variant="labeled" className={`${ACTION_BUTTON_CLASS} gap-1.5`} />
+            {catalogUrl && (
+              <a href={catalogUrl} target="_blank" rel="noopener noreferrer" className={ACTION_BUTTON_CLASS} title="Open in Catalog Explorer">
+                <ExternalLink className={ACTION_ICON_CLASS} />
+                <span>Open in Databricks</span>
+              </a>
             )}
-          </div>
-        </div>
-
-        {/* Action Controls */}
-        <div className="flex items-center gap-2 self-start shrink-0">
-          <PinButton
-            asset={pinInputFromAsset(asset)}
-            variant="labeled"
-            className="gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 font-semibold hover:bg-slate-50 shadow-2xs"
-          />
-
-          {catalogUrl && (
-            <a
-              href={catalogUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors shadow-2xs"
-              title="Open in Catalog Explorer"
-            >
-              <ExternalLink className="w-3.5 h-3.5 text-slate-400" />
-              <span>Catalog Explorer</span>
-            </a>
-          )}
-
-          {shareLink && (
-            <CopyLinkButton
-              url={shareLink}
-              title="Copy a link to this metric view"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors shadow-2xs cursor-pointer"
-              iconClassName="w-3.5 h-3.5 text-slate-400"
-            />
-          )}
-
-          {onRequestAccess && (
+            {shareLink && (
+              <CopyLinkButton
+                url={shareLink}
+                title="Copy a link to this metric view"
+                className={ACTION_BUTTON_CLASS}
+                iconClassName={ACTION_ICON_CLASS}
+              />
+            )}
+            {metadataEditPath && (
+              <Link to={metadataEditPath} className={ACTION_BUTTON_CLASS} title="Edit the description and tags in the Metadata Manager">
+                <Pencil className={ACTION_ICON_CLASS} /> <span>Edit</span>
+              </Link>
+            )}
             <button
               type="button"
-              onClick={() => onRequestAccess(asset)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-primary hover:bg-primary/90 text-white text-xs font-semibold shadow-2xs transition-colors cursor-pointer"
+              onClick={() => setReportOpen(true)}
+              className={ACTION_BUTTON_CLASS}
+              title="Tell the team something is wrong with this metric view"
             >
-              <Lock className="w-3.5 h-3.5" />
-              <span>Request Access</span>
+              <Flag className={ACTION_ICON_CLASS} /> <span>Report issue</span>
             </button>
+            <ClaimAction claim={claim} className={ACTION_BUTTON_CLASS} iconClassName={ACTION_ICON_CLASS} />
+            <CommandCenterWidgetButton asset={asset} className={ACTION_BUTTON_CLASS} iconClassName={ACTION_ICON_CLASS} />
+            {onRequestAccess && (
+              <button type="button" onClick={() => onRequestAccess(asset)} className={PRIMARY_ACTION_CLASS}>
+                <Lock className="w-3.5 h-3.5" />
+                <span>Request Access</span>
+              </button>
+            )}
+          </>
+        }
+        onClose={onClose}
+        closeTitle="Close metric view details"
+        tabs={tabs}
+        activeTab={detailTab}
+        onTabChange={(id) => setDetailTab(id as typeof detailTab)}
+      />
+      {reportOpen && (
+        <ReportIssueModal
+          asset={{ id: asset.id, name: `${asset.catalog}.${asset.schema_name}.${asset.table_name}` }}
+          onClose={() => setReportOpen(false)}
+        />
+      )}
+    </>
+  );
+}
+
+/** A metric view's tags, quality and catalog facts, which its panel used to leave to the table view. */
+function MetricViewGovernance({ asset, editPath }: { asset: DataAsset; editPath: string | null }) {
+  const tags = asset.tags ?? [];
+  const quality = asset.data_quality && Object.keys(asset.data_quality).length > 0 ? asset.data_quality : null;
+  return (
+    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs space-y-2">
+        <div className="flex items-center justify-between">
+          <h4 className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+            <Tag className="w-3.5 h-3.5 text-slate-400" /> Tags{tags.length ? ` (${tags.length})` : ''}
+          </h4>
+          {editPath && (
+            <Link to={editPath} className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline">
+              <Pencil className="w-3 h-3" /> Edit
+            </Link>
           )}
-
-          <button
-            type="button"
-            onClick={onClose}
-            className="inline-flex items-center gap-1 p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer ml-1"
-            title="Close metric view details"
-          >
-            <X className="w-4 h-4 stroke-[2.5]" />
-          </button>
         </div>
+        {tags.length === 0 ? (
+          <p className="text-xs text-slate-400 italic">No tags yet.</p>
+        ) : (
+          <div className="flex flex-wrap gap-1.5">
+            {tags.map((t) => (
+              <span key={t} className="px-2 py-0.5 rounded-md text-[11px] font-medium font-mono bg-blue-50 text-blue-700 border border-blue-100">
+                {t}
+              </span>
+            ))}
+          </div>
+        )}
       </div>
-
-      {/* Sub-Tabs: KPI Measures | Lineage Flow | Consuming Apps | Upstream Tables */}
-      <div className="space-y-4">
-        <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 pb-2">
-          <button
-            type="button"
-            onClick={() => setDetailTab('kpis')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-              detailTab === 'kpis'
-                ? 'bg-primary text-white shadow-2xs'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-            }`}
-          >
-            <TrendingUp className="w-3.5 h-3.5" />
-            <span>KPIs{known ? ` (${kpis.length})` : ''}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setDetailTab('lineage')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-              detailTab === 'lineage'
-                ? 'bg-primary text-white shadow-2xs'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-            }`}
-          >
-            <GitBranch className="w-3.5 h-3.5" />
-            <span>Lineage Flow</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setDetailTab('dashboards')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-              detailTab === 'dashboards'
-                ? 'bg-primary text-white shadow-2xs'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-            }`}
-          >
-            <LayoutDashboard className="w-3.5 h-3.5" />
-            <span>Dashboards ({downstreamDashboards.length})</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setDetailTab('tables')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-              detailTab === 'tables'
-                ? 'bg-primary text-white shadow-2xs'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-            }`}
-          >
-            <Database className="w-3.5 h-3.5" />
-            <span>Source Tables{known ? ` (${upstreamTables.length})` : ''}</span>
-          </button>
-        </div>
-
-        {/* SUBTAB 1: Governed KPI Measures Table */}
-        {detailTab === 'kpis' && (
-          <div className="space-y-3">
-            {isLoading && (
-              <div className="flex items-start gap-2 rounded-xl border border-primary/20 bg-primary/5 px-3 py-2.5 text-xs text-slate-600">
-                <Loader2 className="w-4 h-4 mt-px shrink-0 animate-spin text-primary" />
-                <div>
-                  <p className="font-semibold text-slate-800">
-                    {known
-                      ? 'Querying current values with your permissions…'
-                      : 'Reading measures and current values with your permissions…'}
-                    <span className="ml-1.5 font-normal tabular-nums text-slate-500">{elapsedSeconds}s</span>
-                  </p>
-                  <p className="text-[11px] text-slate-500">
-                    {elapsedSeconds < SLOW_LOAD_SECONDS
-                      ? known
-                        ? 'This usually takes a few seconds.'
-                        : 'This usually takes 5–15 seconds.'
-                      : 'Taking longer than usual — the SQL warehouse may be starting up, which can take up to a minute.'}
-                  </p>
-                </div>
-              </div>
-            )}
-            {dimensions.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                <span className="font-semibold text-slate-500 mr-1">
-                  Slice by <span className="font-normal text-slate-400">({dimensions.length})</span>
-                </span>
-                {(dimensionsExpanded ? dimensions : dimensions.slice(0, DIMENSION_PREVIEW_COUNT)).map((dim) => (
-                  <span key={dim} className="px-2 py-0.5 bg-slate-100 text-slate-700 rounded-md text-[11px] font-medium">
-                    {dim}
-                  </span>
-                ))}
-                {dimensions.length > DIMENSION_PREVIEW_COUNT && (
-                  <button
-                    type="button"
-                    onClick={() => setDimensionsExpandedFor(dimensionsExpanded ? null : asset.id)}
-                    className="px-2 py-0.5 rounded-md text-[11px] font-semibold text-primary hover:bg-primary/10 transition-colors cursor-pointer"
-                  >
-                    {dimensionsExpanded ? 'Show fewer' : `+${dimensions.length - DIMENSION_PREVIEW_COUNT} more`}
-                  </button>
-                )}
-              </div>
-            )}
-            <div className="bg-slate-50/50 rounded-xl border border-slate-200 overflow-x-auto shadow-2xs">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead>
-                  <tr className="bg-slate-100/70 border-b border-slate-200 text-slate-700 font-semibold">
-                    <th className="py-2.5 px-4">KPI</th>
-                    <th className="py-2.5 px-4 whitespace-nowrap">Current Value</th>
-                    <th className="py-2.5 px-4">Formula</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 bg-white">
-                  {!known &&
-                    [0, 1, 2].map((i) => (
-                      <tr key={i} className="animate-pulse">
-                        <td className="py-3.5 px-4">
-                          <div className="h-3 w-40 rounded bg-slate-200" />
-                          <div className="mt-2 h-2.5 w-56 rounded bg-slate-100" />
-                        </td>
-                        <td className="py-3.5 px-4">
-                          <div className="h-3.5 w-14 rounded bg-slate-200" />
-                        </td>
-                        <td className="py-3.5 px-4">
-                          <div className="h-5 w-64 rounded bg-slate-100" />
-                        </td>
-                      </tr>
-                    ))}
-                  {known && kpis.length === 0 && (
-                    <tr>
-                      <td colSpan={3} className="py-6 px-4 text-center text-slate-400 italic">
-                        {emptyKpisMessage(known)}
-                      </td>
-                    </tr>
-                  )}
-                  {kpis.map((kpi, idx) => (
-                    <tr key={idx} className="hover:bg-slate-50/70 transition-colors">
-                      <td className="py-3 px-4 font-semibold text-slate-900">
-                        <div className="flex items-center gap-1.5">
-                          <span className="w-2 h-2 rounded-full bg-primary shrink-0" />
-                          <span>{kpi.name}</span>
-                        </div>
-                        {kpi.description && (
-                          <div className="text-[11px] text-slate-500 font-normal mt-0.5 max-w-xs leading-relaxed">
-                            {kpi.description}
-                          </div>
-                        )}
-                      </td>
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        <span className="font-extrabold text-slate-900 text-sm">
-                          {detail ? (
-                            formatMeasureValue(kpi.measure ? detail.values[kpi.measure] : kpi.value, kpi.format)
-                          ) : (
-                            <span className="inline-block h-3.5 w-14 rounded bg-slate-200 animate-pulse align-middle" />
-                          )}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 font-mono text-[11px] text-primary">
-                        <span className="bg-primary/5 border border-primary/20 px-2 py-1 rounded inline-block max-w-sm truncate" title={kpi.formula}>
-                          {kpi.formula || '—'}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            {detail?.error && (detail.reason === 'error' || kpis.length > 0) && (
-              <div className="text-[11px] text-amber-700">
-                <p>
-                  {detail.available ? "Couldn't load current values" : "Couldn't read this metric view"}
-                  {detail.error_kind === 'permission_denied'
-                    ? ' — you may not have access to this metric view.'
-                    : detail.error_kind === 'broken_dependency'
-                      ? ' — one of its source tables no longer exists. Ask the owner to fix the definition.'
-                      : detail.error_kind === 'schema_changed'
-                        ? ' — a column in one of its source tables changed type since the view was created. Ask the owner to recreate the metric view.'
-                        : '.'}
-                </p>
-                <details className="mt-1 text-slate-500">
-                  <summary className="cursor-pointer select-none">Show error details</summary>
-                  <pre className="mt-1 whitespace-pre-wrap break-all font-mono text-[10px]">{detail.error}</pre>
-                </details>
-              </div>
-            )}
-          </div>
+      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs space-y-2">
+        <h4 className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+          <Activity className="w-3.5 h-3.5 text-slate-400" /> Quality & service level
+        </h4>
+        {!quality && !asset.sla && <p className="text-xs text-slate-400 italic">No service level or quality checks recorded.</p>}
+        {asset.sla && (
+          <div className="flex justify-between text-xs"><span className="text-slate-500">Service level</span><span className="font-medium text-slate-900">{asset.sla}</span></div>
         )}
-
-        {/* SUBTAB 2: Interactive Lineage Flow */}
-        {detailTab === 'lineage' && (
-          <div className="space-y-2">
-            <div className="flex items-center justify-between text-xs text-slate-500 pb-1">
-              <span>Upstream sources & downstream consumers traced in Unity Catalog</span>
-            </div>
-            <div className="h-[380px] rounded-xl overflow-hidden border border-slate-200 bg-slate-50 shadow-2xs">
-              <LineageGraph
-                seedTables={seedTables}
-                workspaceUrl={workspaceUrl}
-                height="380px"
-              />
-            </div>
+        {quality && Object.entries(quality).map(([k, v]) => (
+          <div key={k} className="flex justify-between text-xs">
+            <span className="text-slate-500 capitalize">{k.replace(/_/g, ' ')}</span>
+            <span className="font-medium text-slate-900">{String(v)}</span>
           </div>
-        )}
-
-        {/* SUBTAB 3: Consuming Dashboards & Apps */}
-        {detailTab === 'dashboards' && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {downstreamDashboards.length === 0 && (
-              <p className="text-xs text-slate-400 italic">No dashboards or apps are linked to this metric view.</p>
-            )}
-            {downstreamDashboards.map((dash) => (
-              <div
-                key={dash.id}
-                className="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs hover:border-slate-300 transition-all flex flex-col justify-between"
-              >
-                <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
-                      {dash.type || 'Dashboard'}
-                    </span>
-                    {dash.views != null && (
-                      <span className="text-[11px] text-slate-400">{dash.views} views</span>
-                    )}
-                  </div>
-                  <h4 className="text-sm font-bold text-slate-900 mb-1">{dash.name}</h4>
-                  <p className="text-xs text-slate-500 leading-relaxed mb-3">
-                    {dash.description}
-                  </p>
-                </div>
-                <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-                  <span>
-                    {dash.owner ? `Owner: ${dash.owner}` : dash.workspace_name ? `In ${dash.workspace_name}` : ''}
-                  </span>
-                  {dash.url ? (
-                    <a
-                      href={dash.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-primary font-semibold inline-flex items-center gap-1"
-                    >
-                      Open <ExternalLink className="w-3 h-3" />
-                    </a>
-                  ) : (
-                    <span className="text-[11px] text-slate-400">No link available</span>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* SUBTAB 4: Upstream Lakehouse Tables */}
-        {detailTab === 'tables' && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {upstreamTables.length === 0 && (
-              <p className="text-xs text-slate-400 italic">No source tables found in the metric view definition.</p>
-            )}
-            {upstreamTables.map((tbl, idx) => (
-              <div
-                key={idx}
-                className="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs hover:border-slate-300 transition-all flex flex-col justify-between"
-              >
-                <div>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200">
-                      {tbl.type || 'Table'}
-                    </span>
-                    <span className="text-[11px] font-mono text-slate-400">{tbl.schema}</span>
-                  </div>
-                  <h4 className="text-sm font-bold text-slate-900 mb-1 font-mono">
-                    {tbl.name}
-                  </h4>
-                  <p className="text-xs text-slate-500 leading-relaxed mb-3">
-                    {tbl.description}
-                  </p>
-                </div>
-                <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-                  <span className="font-mono text-[10px] text-slate-400 truncate max-w-[200px]">
-                    {tbl.fqn}
-                  </span>
-                  {onSelectTable && (
-                    <button
-                      type="button"
-                      onClick={() => onSelectTable(tbl.name)}
-                      className="text-primary font-semibold inline-flex items-center gap-1 hover:text-primary/80 cursor-pointer text-xs"
-                    >
-                      View Schema &rarr;
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))}
+        ))}
+        {asset.last_synced_at && (
+          <div className="flex justify-between text-xs pt-1 border-t border-slate-100">
+            <span className="text-slate-500" title="When the catalog's listing of this metric view last refreshed">Last synced</span>
+            <span className="text-slate-700">{new Date(asset.last_synced_at).toLocaleString()}</span>
           </div>
         )}
       </div>

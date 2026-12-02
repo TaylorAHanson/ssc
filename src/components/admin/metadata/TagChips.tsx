@@ -1,7 +1,8 @@
-import { Lock, ShieldCheck, X } from 'lucide-react';
+import { Lock, Network, ShieldCheck, X } from 'lucide-react';
 import type { Tags } from '../../../types/metadata';
 import { cn } from '../../../lib/utils';
-import { REQUIRED_TAG_TITLE } from './format';
+import { useDomainTag } from './context';
+import { REQUIRED_TAG_TITLE, domainTagTitle } from './format';
 
 export type ChipTone = 'default' | 'added' | 'removed' | 'changed' | 'exempt' | 'muted' | 'required';
 
@@ -15,7 +16,10 @@ const CHIP_TONES: Record<ChipTone, string> = {
   required: 'border-indigo-300 bg-indigo-50 text-indigo-900',
 };
 
-/** `required` marks a tag that can't be removed: a shield, and the required tone unless another tone says more. */
+/**
+ * `required` marks a tag that can't be removed: a shield, and the required tone unless another tone says more.
+ * A Databricks Discover domain or subdomain tag (always key only) gets a domain icon and says which domain it is.
+ */
 export function TagChip({ tagKey, value, tone = 'default', title, required, onRemove, removeLabel }: {
   tagKey: string;
   value: string | null | undefined;
@@ -27,13 +31,21 @@ export function TagChip({ tagKey, value, tone = 'default', title, required, onRe
 }) {
   const keyOnly = value === null || value === undefined || value === '';
   const shown = required && tone === 'default' ? 'required' : tone;
+  const domain = useDomainTag(tagKey);
+  const plain = required ? REQUIRED_TAG_TITLE : keyOnly ? `${tagKey} (key only, no value)` : `${tagKey} = ${value}`;
   return (
     <span
-      title={title ?? (required ? REQUIRED_TAG_TITLE : keyOnly ? `${tagKey} (key only, no value)` : `${tagKey} = ${value}`)}
+      title={title ?? (domain ? `${domainTagTitle(domain)}${required ? ` ${REQUIRED_TAG_TITLE}` : ''}` : plain)}
       className={cn('inline-flex max-w-full items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-xs', CHIP_TONES[shown])}
     >
       {tone === 'exempt' && <Lock className="h-3 w-3 shrink-0" aria-label="Managed outside this tool" />}
       {required && tone !== 'exempt' && <ShieldCheck className="h-3 w-3 shrink-0 text-indigo-600" aria-label="Required tag, can’t be removed" />}
+      {domain && (
+        <Network
+          className="h-3 w-3 shrink-0 text-primary"
+          aria-label={domain.kind === 'subdomain' ? 'Discover subdomain' : 'Discover domain'}
+        />
+      )}
       <span className="truncate">
         {tagKey}
         {!keyOnly && (

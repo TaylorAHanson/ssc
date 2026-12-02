@@ -136,6 +136,17 @@ visit most often:
   the catalog sync runs as needs the **MANAGE DISCOVER** permission there;
   without it, Discover keeps the last domains it read, and shows everything
   under **Other** if it has never read any.
+  **Find dashboards for tables and views** (on by default) lets the catalog
+  refresh record the dashboards that read each table, for its **Used by**
+  tab; turn it off to skip that extra lineage query. **Metric views checked
+  per table** (default 100) caps how many metric view definitions are read
+  to find the ones built on a table; 0 turns that lookup off. **Claim
+  approver group (fallback)** decides who approves a
+  [claim](../discover-data.md#claim-data) when the domain has no owner; left
+  blank, the metadata governance group does. When someone claims data into a
+  subdomain nobody owns, {{brand_name}} makes them its business owner, which
+  needs **MANAGE DISCOVER** for the governance identity too; without it, an
+  admin gets a task to set the owner by hand.
 - **Legacy Dashboards** (under **Discover & Request**): map dashboards people
   used before, for example in Tableau, to the metric views that replace them.
   People then find them in Discover under **Legacy Dashboards** and when they
@@ -154,6 +165,12 @@ visit most often:
   help. It shows on the **Team & Support** tab of every dataset in Discover,
   and the assistant gives it when someone asks who to contact. It is blank
   until you fill it in, and nothing is shown while it is.
+  **Command Center link** is where Discover's **Create widget in Command
+  Center** button sends people. Turn the button on under **Features &
+  Navigation → Create widget in Command Center**; it's off by default. If the
+  link is blank, the button uses the embedded app with id `command_center`,
+  and with neither the button stays hidden. The Command Center must also
+  allow these links in its own settings.
 - **Calendar**: where events on the **Event Calendar** come from, and how
   often they're synced.
 - **Training** (under **Learn & Share**): the Databricks Academy catalog that

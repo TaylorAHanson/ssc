@@ -27,6 +27,7 @@ from app.services.metadata import (
     changes,
     describe,
     detail,
+    domains,
     environments,
     expand,
     observed,
@@ -51,6 +52,7 @@ from app.services.metadata.types import (
     DatasetSummary,
     DescribeRequest,
     DescribeResult,
+    DomainTag,
     ImportRequest,
     KeyInfo,
     MetadataConfig,
@@ -323,6 +325,19 @@ async def list_keys(
         def run() -> List[KeyInfo]:
             _, browse = _browse(db, user)
             return search.list_keys(db, q=q, limit=limit, browse=browse)
+
+        return await asyncio.to_thread(run)
+
+
+@router.get("/domains", response_model=List[DomainTag])
+async def list_domain_tags(
+    db: Session = Depends(get_db), user: User = Depends(deps.get_current_user_or_principal),
+) -> List[DomainTag]:
+    """Databricks Discover domains and subdomains with their tag keys, so the UI can label those tags."""
+    with _http_errors():
+        def run() -> List[DomainTag]:
+            _browse(db, user)
+            return domains.domain_tags(db)
 
         return await asyncio.to_thread(run)
 

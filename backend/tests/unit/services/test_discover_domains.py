@@ -108,9 +108,9 @@ def test_refresh_pages_through_domains_and_names_owners_only_where_used(db_sessi
     assert dd.refresh_domain_cache(client, db_session) == 4
     assert client.api_client.do.call_args_list[1].kwargs["query"] == {"page_size": 100, "page_token": "p2"}
     rows = {r.id: r for r in db_session.query(DiscoverDomainModel).all()}
-    assert rows["sc"].business_owners == [{"id": 7, "name": "User 7"}]
+    assert rows["sc"].business_owners == [{"id": 7, "name": "User 7", "email": None, "kind": "user"}]
     assert rows["sc"].icon == {"name": "TRUCK_TRAILER", "color": "#137DAE"}
-    assert rows["sc-proc"].technical_owners == [{"id": 8, "name": "User 8"}]
+    assert rows["sc-proc"].technical_owners == [{"id": 8, "name": "User 8", "email": None, "kind": "user"}]
     assert rows["unused"].business_owners is None
     assert rows["draft"].draft
     assert {c.args[0] for c in client.users.get.call_args_list} == {"7", "8"}

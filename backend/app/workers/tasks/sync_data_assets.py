@@ -248,8 +248,58 @@ def _other_workspace_dashboard(dash_id: str, workspace_id: str, ws: dict | None,
     }
 
 
-async def _fetch_downstream_dashboards(provider, fqns: list[str]) -> dict[str, list[dict]]:
+# Source types whose direct dashboard readers the sync records when
+# DATA_ASSET_TABLE_DASHBOARD_LINEAGE is on (metric views are always covered).
+_TABLE_SOURCE_TYPES = ("TABLE", "VIEW", "MATERIALIZED_VIEW", "STREAMING_TABLE")
+
+
+def _table_lineage_scope(catalogs) -> str:
+    """The ``source_table_catalog`` filter for the table-dashboards query."""
+    from app.tools.sql_safety import quote_literal
+
+    if catalogs:
+        return "source_table_catalog IN (" + ", ".join(quote_literal(c) for c in catalogs) + ")"
+    return "source_table_catalog NOT IN ('system', 'samples')"
+
+
+async def _table_dashboard_rows(provider, table_fqns: list[str], catalogs, days: int) -> list[dict]:
+    """Lineage rows for dashboards that read a table or view directly.
+
+    One grouped query per sync, scoped by catalog rather than an ``IN`` list (a
+    catalog holds far more tables than metric views), then trimmed to the synced
+    tables. ``direct_access`` keeps out tables a dashboard only reaches through a
+    view or metric view; those reach the table through "Modeled in metric views"
+    instead. An older system table without that column is queried without it.
+    """
+    wanted = {f.lower() for f in table_fqns}
+    base = f"""
+        SELECT source_table_full_name, entity_id,
+               MAX(workspace_id) AS workspace_id, MAX(event_time) AS last_read
+        FROM system.access.table_lineage
+        WHERE event_date >= current_date() - INTERVAL {days} DAYS
+          AND source_type IN ({", ".join("'" + t + "'" for t in _TABLE_SOURCE_TYPES)})
+          AND entity_type = 'DASHBOARD_V3'
+          AND {_table_lineage_scope(catalogs)}{{direct}}
+        GROUP BY source_table_full_name, entity_id
+    """
+    try:
+        result = await provider.execute_sql(base.format(direct="\n          AND direct_access"),
+                                            warehouse=settings.DATABRICKS_WAREHOUSE_ID)
+    except Exception as e:  # noqa: BLE001 - retry once without the newer column
+        if "direct_access" not in str(e).lower():
+            raise
+        logger.info("system.access.table_lineage has no direct_access column; counting every read.")
+        result = await provider.execute_sql(base.format(direct=""), warehouse=settings.DATABRICKS_WAREHOUSE_ID)
+    return [r for r in result.get("rows", []) if str(r.get("source_table_full_name") or "").lower() in wanted]
+
+
+async def _fetch_downstream_dashboards(provider, fqns: list[str], table_fqns: list[str] = (),
+                                       table_catalogs=None) -> dict[str, list[dict]]:
     """Dashboards that read each metric view, from ``system.access.table_lineage``.
+
+    With ``table_fqns`` it also covers tables and views, keyed the same way (see
+    ``_table_dashboard_rows``); a failure there leaves the tables without
+    dashboards and keeps the metric views'.
 
     One query per batch of views, over the last ``DATA_ASSET_LINEAGE_LOOKBACK_DAYS``.
     This replaced per-view calls to the Catalog Explorer lineage endpoint, which is
@@ -265,9 +315,14 @@ async def _fetch_downstream_dashboards(provider, fqns: list[str]) -> dict[str, l
     """
     from app.tools.sql_safety import quote_literal
 
-    out: dict[str, list[dict]] = {f: [] for f in fqns}
+    out: dict[str, list[dict]] = {f: [] for f in (*fqns, *table_fqns)}
     days = max(1, int(getattr(settings, "DATA_ASSET_LINEAGE_LOOKBACK_DAYS", 90) or 90))
     rows: list[dict] = []
+    if table_fqns:
+        try:
+            rows.extend(await _table_dashboard_rows(provider, list(table_fqns), table_catalogs, days))
+        except Exception as e:  # noqa: BLE001 - lineage is an enrichment; never fail the sync
+            logger.warning("Could not read table dashboard lineage from system.access.table_lineage: %s", e)
     try:
         for start in range(0, len(fqns), _LINEAGE_BATCH):
             names = ", ".join(quote_literal(f) for f in fqns[start:start + _LINEAGE_BATCH])
@@ -290,7 +345,8 @@ async def _fetch_downstream_dashboards(provider, fqns: list[str]) -> dict[str, l
             "Could not read dashboard lineage from system.access.table_lineage (the sync "
             "identity needs USE CATALOG on system, USE SCHEMA on system.access and SELECT): %s", e,
         )
-        return out
+        if not rows:
+            return out
     if not rows:
         return out
 
@@ -314,8 +370,10 @@ async def _fetch_downstream_dashboards(provider, fqns: list[str]) -> dict[str, l
     workspaces = await asyncio.to_thread(_workspaces_by_id) if unseen else {}
     remote_names = await _remote_dashboard_names(unseen, workspaces) if unseen else {}
 
+    keys_by_lower = {k.lower(): k for k in out}
     for row in sorted(rows, key=lambda r: str(r.get("last_read") or ""), reverse=True):
         fqn, dash_id = row.get("source_table_full_name"), row.get("entity_id")
+        fqn = fqn if fqn in out else keys_by_lower.get(str(fqn or "").lower())
         if fqn not in out or not dash_id or any(d["id"] == dash_id for d in out[fqn]):
             continue
         workspace_id = _workspace_id(row)
@@ -593,13 +651,19 @@ async def sync_data_assets_task(force: bool = False):
             f"{r.get('catalog')}.{r.get('schema')}.{r.get('table_name')}"
             for r in rows if is_metric_view(r.get("type"))
         ]
+        # Tables and views get their direct dashboard readers too, unless an admin
+        # turned that off (it's one more lineage query per sync).
+        table_fqns = [
+            f"{r.get('catalog')}.{r.get('schema')}.{r.get('table_name')}"
+            for r in rows if not is_metric_view(r.get("type"))
+        ] if getattr(settings, "DATA_ASSET_TABLE_DASHBOARD_LINEAGE", True) else []
         # Dashboards in other workspaces are placed via the workspace cache, which
         # is otherwise refreshed after this sync; fill it first on a fresh install.
-        if metric_view_fqns and await asyncio.to_thread(_workspace_cache_needs_warm):
+        if (metric_view_fqns or table_fqns) and await asyncio.to_thread(_workspace_cache_needs_warm):
             await _refresh_workspace_cache(provider)
         dashboards_by_mv = (
-            await _fetch_downstream_dashboards(provider, metric_view_fqns)
-            if metric_view_fqns else {}
+            await _fetch_downstream_dashboards(provider, metric_view_fqns, table_fqns, _catalogs)
+            if metric_view_fqns or table_fqns else {}
         )
         scope_tags = await _fetch_scope_tag_keys(provider, _catalogs) if rows else {}
 
@@ -650,7 +714,10 @@ async def sync_data_assets_task(force: bool = False):
                     is_mv = is_metric_view(row.get("type"))
                     asset.kpis = None
                     asset.upstream_tables = None
-                    asset.downstream_dashboards = dashboards_by_mv.get(asset_id, []) if is_mv else None
+                    # Metric views always carry a list; tables only while table lineage is on.
+                    asset.downstream_dashboards = (
+                        dashboards_by_mv.get(asset_id, []) if is_mv or table_fqns else None
+                    )
                     asset.legacy_mappings = [] if is_mv else None
 
                     if certified:

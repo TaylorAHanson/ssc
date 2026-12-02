@@ -238,8 +238,23 @@ EDITABLE_FIELDS: List[Dict[str, Any]] = [
      "label": "Dashboard lineage lookback (days)", "type": "int", "min": 1, "max": 365,
      "requires": ["features.data_discovery"],
      "help": "How many days of system.access.table_lineage the data-asset sync searches for "
-             "dashboards that read each metric view. A dashboard nobody opened in this window isn't "
-             "listed. Lineage keeps up to 365 days. Applies on the next sync."},
+             "dashboards that read each metric view, table or view. A dashboard nobody opened in this "
+             "window isn't listed. Lineage keeps up to 365 days. Applies on the next sync."},
+    {"group": "Data Catalog", "key": "DATA_ASSET_TABLE_DASHBOARD_LINEAGE",
+     "label": "Find dashboards for tables and views", "type": "bool",
+     "requires": ["features.data_discovery"],
+     "help": "When on, the data-asset sync also lists the dashboards that read each table or view "
+             "directly, so a table's catalog page can show what uses it. Dashboards that only reach a "
+             "table through a metric view are shown on that metric view instead. Costs one more "
+             "lineage query per sync. Domain dashboard counts still only count dashboards built on "
+             "metric views. Applies on the next sync."},
+    {"group": "Data Catalog", "key": "DISCOVER_MODELED_IN_SCAN_LIMIT",
+     "label": "Metric views checked per table", "type": "int", "min": 0, "max": 1000,
+     "requires": ["features.data_discovery"],
+     "help": "To show which metric views are built on a table, the catalog page reads metric view "
+             "definitions as the signed-in user, nearest first (same schema, then same catalog), up "
+             "to this many. Reads are cached for 10 minutes. 0 turns the lookup off. Applies "
+             "immediately."},
     {"group": "Data Catalog", "key": "DISCOVER_PREVIEW_ROW_LIMIT",
      "label": "Data preview rows", "type": "int", "min": 1, "max": 5000,
      "requires": ["features.data_discovery"],
@@ -254,6 +269,14 @@ EDITABLE_FIELDS: List[Dict[str, Any]] = [
      "help": "Most tables, views, metric views and dashboards one person can pin to the top of the "
              "catalog page. Existing pins over a lowered limit are kept; the user just can't add "
              "more until they unpin some. Applies immediately."},
+    {"group": "Data Catalog", "key": "DISCOVER_CLAIM_APPROVER_GROUP",
+     "label": "Claim approver group (fallback)", "type": "string",
+     "requires": ["features.data_discovery"],
+     "help": "Who approves a 'Claim this data' or 'Release claim' request on the catalog page when the "
+             "Databricks Discover domain it concerns has no business owner. Normally the domain's business "
+             "owners approve (set them in Databricks under Discover → Domains). A Databricks group name or an "
+             "email. Blank = the metadata governance approver group. Applies to requests filed after you "
+             "save."},
     {"group": "Data Catalog", "key": "DISCOVER_HIDDEN_TAG_KEYS",
      "label": "Hide from Discover tag keys", "type": "string_list", "add_label": "Add tag key",
      "requires": ["features.data_discovery"],
@@ -397,6 +420,12 @@ EDITABLE_FIELDS: List[Dict[str, Any]] = [
              "they can use. Open Genie One at the account level and copy the address from the browser. "
              "Shown as Talk to Your Data in the sidebar, and the assistant sends data-analysis questions there. "
              "Blank hides the link."},
+    {"group": "Links & Embedded Apps", "key": "yaml:links.command_center_url", "label": "Command Center link",
+     "type": "string", "placeholder": "https://...", "requires": ["features.command_center_widgets"],
+     "help": "The address of the Command Center app. Discover's Create widget in Command Center button "
+             "opens it in a new tab with the asset's name filled in. Only names and a link back here are "
+             "sent, never data. Blank uses the embedded app with id command_center, if there is one; with "
+             "neither, the button is hidden."},
     {"group": "Links & Embedded Apps", "key": "yaml:embedded_apps", "label": "Embedded Apps",
      "type": "catalog", "kind": "embedded_apps", "add_label": "Add app",
      "help": "External web apps surfaced inside this app via an iframe. Each adds a sidebar link opening at /embedded/<id>. Note: targets that send X-Frame-Options/CSP frame-ancestors may render blank."},
@@ -1431,6 +1460,8 @@ CAPABILITIES: List[Dict[str, Any]] = [
      "label": "Data sections on the home page", "feature": "home_data_catalog"},
     {"id": "enhanced_landing_page", "section": "Discover & Request", "group": "Home page",
      "label": "Welcome header", "feature": "enhanced_landing_page"},
+    {"id": "command_center_widgets", "section": "Discover & Request", "group": "Pages",
+     "label": "Create widget in Command Center", "feature": "command_center_widgets"},
     {"id": "run_sql", "section": "Discover & Request", "group": "Agent capabilities",
      "label": "Run SQL", "feature": "run_sql"},
     {"id": "user_context", "section": "Discover & Request", "group": "Agent capabilities",
@@ -1547,6 +1578,11 @@ FEATURE_DESCRIPTIONS: Dict[str, str] = {
         "Access Rules: the group-to-securable rules (UC, metastore and workspace) that replace the RBAC "
         "workbook, the access-change request workflow, direct edits by each type's approver group, and the "
         "scheduled CSV export the Terraform pipeline reads. Off = no export, no requests, and the page is hidden."
+    ),
+    "command_center_widgets": (
+        "Adds a Create widget in Command Center button to tables, views and metric views in Discover. It opens "
+        "the Command Center's widget builder in a new tab with the asset's name filled in, and nothing is sent "
+        "until the person reviews the request there. Needs the Command Center link under Links & Embedded Apps."
     ),
     "enhanced_landing_page": "Shows a welcome header (brand title and greeting) above the chat on the landing page. Off = a clean, minimal landing page.",
 }

@@ -41,6 +41,16 @@
       "create_uc_object"
     ]
   },
+  "data_claim": {
+    "gates": 1,
+    "mutating": 2,
+    "status": "completed",
+    "tools": [
+      "prepare_data_claim",
+      "record_data_claim",
+      "set_subdomain_owner"
+    ]
+  },
   "data_issue_report": {
     "gates": 1,
     "mutating": 1,

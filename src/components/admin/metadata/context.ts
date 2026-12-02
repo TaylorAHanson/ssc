@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react';
 import type { ToastMessage } from '../../rbac/ui';
-import type { KeyInfo, MetadataConfig, WhoAmI } from '../../../types/metadata';
+import type { DomainTag, KeyInfo, MetadataConfig, WhoAmI } from '../../../types/metadata';
 
 export interface MetadataContextValue {
   whoami: WhoAmI;
@@ -10,6 +10,8 @@ export interface MetadataContextValue {
   ownedOnly: boolean;
   /** Tag keys in use or governed, for autocomplete. */
   keys: KeyInfo[];
+  /** Discover domain and subdomain tags by lowercased key (Discover matches them in any case). */
+  domains: Record<string, DomainTag>;
   /** Bumped after anything is saved so lists reload. */
   refreshToken: number;
   bumpRefresh: () => void;
@@ -25,4 +27,9 @@ export function useMetadata(): MetadataContextValue {
   const ctx = useContext(MetadataContext);
   if (!ctx) throw new Error('useMetadata must be used inside the Metadata Manager');
   return ctx;
+}
+
+/** The Discover domain or subdomain a tag key puts objects in, if any. Safe outside the Metadata Manager. */
+export function useDomainTag(key: string): DomainTag | undefined {
+  return useContext(MetadataContext)?.domains[key.trim().toLowerCase()];
 }

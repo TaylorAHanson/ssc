@@ -1,11 +1,12 @@
 import { Fragment, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
-import type { ObjectDetail } from '../../../types/metadata';
+import type { InheritedTag, ObjectDetail } from '../../../types/metadata';
 import { AttentionBadge, EnvBadge } from './badges';
 import { TYPE_LABELS } from './format';
 import { DescriptionField, TagsField } from './InlineEdit';
-import { browsePath, datasetsPath } from './paths';
+import { browsePath, datasetsPath, objectPath } from './paths';
+import { TagChip } from './TagChips';
 import { hasEdits, seedFromDetail, useStagingStore } from './staging';
 
 /** All catalogs › catalog › schema › table, or All datasets › dataset; each a link except the last. */
@@ -72,6 +73,40 @@ export function ObjectHeader({ detail, title, actions, onSuggestDescription }: {
       </div>
       <DescriptionField seed={seed} onSuggest={onSuggestDescription} />
       <TagsField seed={seed} />
+      <InheritedTags tags={detail.inherited_tags ?? []} />
     </header>
+  );
+}
+
+/**
+ * Tags from the schema or catalog, which Unity Catalog applies to this object too (that's how a
+ * whole schema joins a Discover domain). They can't be removed here, only where they were set.
+ */
+function InheritedTags({ tags }: { tags: InheritedTag[] }) {
+  if (!tags.length) return null;
+  const sources = [...new Map(tags.map((t) => [t.source, t])).values()];
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 text-xs text-gray-500" aria-label="Inherited tags">
+      <span>Inherited:</span>
+      {sources.map((s) => (
+        <span key={s.source} className="inline-flex flex-wrap items-center gap-1">
+          {tags
+            .filter((t) => t.source === s.source)
+            .map((t) => (
+              <TagChip key={t.key} tagKey={t.key} value={t.value} tone="muted" />
+            ))}
+          <span>
+            from the {s.source_type}{' '}
+            <Link
+              to={objectPath(s.source)}
+              className="font-mono hover:text-gray-900 hover:underline"
+              title={`Unity Catalog applies the ${s.source_type}’s tags to everything in it, so they can’t be removed here. Open the ${s.source_type} to change them.`}
+            >
+              {s.source}
+            </Link>
+          </span>
+        </span>
+      ))}
+    </div>
   );
 }

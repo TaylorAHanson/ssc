@@ -448,6 +448,8 @@ export async function getBranding(): Promise<{
   support_contact?: { name?: string; email?: string; notes?: string };
   embedded_apps?: EmbeddedAppConfig[];
   genie_one_url?: string;
+  /** Command Center base address for Discover's Create widget button; '' hides it. */
+  command_center_url?: string;
   features?: Record<string, boolean>;
   tools?: Record<string, boolean>;
   ui?: {
@@ -1878,6 +1880,97 @@ export async function reportDataIssue(assetId: string, summary: string, details?
   return response.json();
 }
 
+/** A subdomain a data asset can be claimed into (Discover "Claim this data"). */
+export interface ClaimTarget {
+  /** The subdomain's tag key, e.g. `Supply Chain/Procurement`. */
+  tag_key: string;
+  name: string;
+  /** The parent domain's tag key and name. */
+  domain: string;
+  domain_label: string;
+  /** Business owners' names. */
+  owners: string[];
+  /** The signed-in user owns it (directly or through a group). */
+  yours: boolean;
+  /** It has no business owner; claiming into it makes the claimer one. */
+  unowned: boolean;
+  claimable: boolean;
+  why_not: string | null;
+}
+
+/** A subdomain the asset is in, and whether the signed-in user can release it from there. */
+export interface ClaimedSubdomain {
+  tag_key: string;
+  name: string;
+  domain: string | null;
+  owners: string[];
+  yours: boolean;
+  /** The asset carries the subdomain tag itself (not inherited from its schema or catalog). */
+  direct: boolean;
+  releasable: boolean;
+  why_not: string | null;
+}
+
+export interface ClaimRequestSummary {
+  request_id: string;
+  action: 'claim' | 'release' | null;
+  subdomain: string | null;
+  status: string;
+  requested_by: string | null;
+  /** For an approved claim not yet visible: the metadata sync's state for the asset. */
+  apply_status?: string | null;
+  apply_error?: string | null;
+}
+
+export interface ClaimOptions {
+  asset_id: string;
+  /** `claim` (no subdomain yet), `release` (in one), or null when neither applies. */
+  action: 'claim' | 'release' | null;
+  /** Why nothing can be done, when that's the case. */
+  reason: string | null;
+  domains: { tag_key: string; label: string }[];
+  subdomains: ClaimedSubdomain[];
+  targets: ClaimTarget[];
+  /** An open claim or release request for this asset. */
+  pending: ClaimRequestSummary | null;
+  /** The last approved request, when the catalog doesn't show its result yet. */
+  awaiting_sync: ClaimRequestSummary | null;
+}
+
+export interface ClaimDataResult {
+  request_id: string;
+  status: string;
+  action: 'claim' | 'release';
+  subdomain: string;
+}
+
+async function claimError(response: Response, fallback: string): Promise<Error> {
+  const error = await response.json().catch(() => ({ detail: response.statusText }));
+  return new Error(typeof error.detail === 'string' && error.detail ? error.detail : fallback);
+}
+
+/** What the signed-in user can do about a data asset's claim: claim it into a subdomain, or release it. */
+export async function getClaimOptions(assetId: string): Promise<ClaimOptions> {
+  const response = await fetch(`${API_BASE_URL}/data-assets/claim?asset_id=${encodeURIComponent(assetId)}`, {
+    headers: getHeaders(),
+  });
+  if (!response.ok) throw await claimError(response, 'Could not check who owns this data.');
+  return response.json();
+}
+
+/** File a "Claim this data" or "Release claim" request (the data claim workflow). */
+export async function claimData(
+  assetId: string, action: 'claim' | 'release', subdomain: string, reason?: string,
+): Promise<ClaimDataResult> {
+  const response = await fetch(`${API_BASE_URL}/data-assets/claim`, {
+    method: 'POST',
+    headers: getHeaders(),
+    body: JSON.stringify({ asset_id: assetId, action, subdomain, reason: reason || null }),
+  });
+  if (!response.ok) throw await claimError(response, 'Could not send the request. Please try again.');
+  return response.json();
+}
+
 export async function getContractHistory(datasetId: string): Promise<DataContract[]> {
   const url = new URL(`${API_BASE_URL}/data-contracts/${datasetId}`, window.location.origin);
   const response = await fetch(url.toString(), {
@@ -2164,11 +2257,22 @@ interface WorkspaceDomains {
   subdomains?: string[];
 }
 
+/** A catalog asset a dashboard reads, from the catalog sync's lineage. */
+export interface DashboardSourceRef {
+  id: string;
+  name: string;
+  type: 'metric_view' | 'table';
+}
+
 export interface WorkspaceDashboard extends WorkspaceDomains {
   id: string;
   name: string | null;
   type: 'dashboard';
   path?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  /** The metric views (first) and tables this dashboard reads. */
+  built_on?: DashboardSourceRef[];
 }
 
 export interface WorkspaceJob {
@@ -2265,6 +2369,22 @@ export interface TableLineageResponse {
   source?: 'system_table' | 'catalog_cache' | null;
   /** When the catalog sync recorded `catalog_cache` lineage (ISO time). */
   as_of?: string | null;
+  /** Notebooks, jobs, dashboards, queries and pipelines that read the table. */
+  consumers?: LineageConsumer[];
+}
+
+export type LineageConsumerType =
+  | 'dashboard' | 'legacy_dashboard' | 'notebook' | 'job' | 'pipeline' | 'query' | string;
+
+export interface LineageConsumer {
+  type: LineageConsumerType;
+  id: string;
+  name: string;
+  workspace_id: string | null;
+  workspace_name?: string | null;
+  /** Link into the workspace it lives in; null when that isn't known. */
+  url: string | null;
+  last_seen?: string | null;
 }
 
 /**
@@ -2366,6 +2486,87 @@ export async function getTablePreview(tableName: string, limit?: number): Promis
   });
   if (!response.ok) {
     throw new Error(`Failed to load data preview: ${response.statusText}`);
+  }
+  return response.json();
+}
+
+/** Why a section of the table summary couldn't be read. `not_supported`: views have no storage detail. */
+export type TableSummaryErrorKind = TablePreviewErrorKind | 'not_supported' | 'scope_missing';
+
+export interface TableForeignKey {
+  name: string;
+  columns: string[];
+  /** The referenced table's full name, when the user can see it. */
+  references: string | null;
+  referenced_columns: string[];
+}
+
+export interface TableSummaryResponse {
+  table_name: string;
+  available: boolean;
+  reason: 'no_warehouse' | 'no_obo' | 'not_found' | null;
+  format: string | null;
+  size_bytes: number | null;
+  num_files: number | null;
+  /** When the table's data last changed (not its metadata, not the catalog sync). */
+  last_modified: string | null;
+  created_at: string | null;
+  partition_columns: string[];
+  clustering_columns: string[];
+  column_count: number | null;
+  /** Column name → tag key → value; key-only tags have a null value. */
+  column_tags: Record<string, Record<string, string | null>>;
+  primary_key: { name: string; columns: string[] } | null;
+  foreign_keys: TableForeignKey[];
+  errors: Partial<Record<'detail' | 'columns' | 'column_tags' | 'constraints',
+    { error: string; error_kind: TableSummaryErrorKind }>>;
+}
+
+/**
+ * Storage detail, column count, column tags and keys of a table, read as the
+ * signed-in user. Each section fails on its own into `errors`.
+ */
+export async function getTableSummary(tableName: string): Promise<TableSummaryResponse> {
+  const params = new URLSearchParams({ table_name: tableName });
+  const response = await fetch(`${API_BASE_URL}/data-assets/databricks/table/summary?${params}`, {
+    headers: getHeaders(),
+  });
+  if (!response.ok) {
+    throw new Error(`Failed to load table summary: ${response.statusText}`);
+  }
+  return response.json();
+}
+
+export interface ModeledInMetricView {
+  id: string;
+  name: string;
+  catalog: string;
+  schema: string;
+  description: string | null;
+  certified: boolean;
+}
+
+export interface TableModeledInResponse {
+  table_name: string;
+  metric_views: ModeledInMetricView[];
+  /** Definitions read; `unreadable` ones the user can't see aren't listed. */
+  checked: number;
+  candidates: number;
+  unreadable: number;
+  /** False when the admin's scan limit stopped short: say "at least". */
+  complete: boolean;
+  available: boolean;
+  reason: 'no_warehouse' | 'no_obo' | 'not_found' | 'disabled' | null;
+}
+
+/** Metric views built on a table, from their definitions read as the signed-in user. */
+export async function getTableModeledIn(tableName: string): Promise<TableModeledInResponse> {
+  const params = new URLSearchParams({ table_name: tableName });
+  const response = await fetch(`${API_BASE_URL}/data-assets/tables/modeled_in?${params}`, {
+    headers: getHeaders(),
+  });
+  if (!response.ok) {
+    throw new Error(`Failed to load metric views for table: ${response.statusText}`);
   }
   return response.json();
 }
@@ -4588,6 +4789,8 @@ export const api = {
   getTableLineage,
   getTableDetails,
   getTablePreview,
+  getTableSummary,
+  getTableModeledIn,
   listContextDomains,
   getContextDomain,
   createContextDomain,

@@ -11,7 +11,8 @@ import {
   Layers,
   X,
 } from 'lucide-react';
-import type { DomainHierarchy, DataAsset, LegacyMapping, SubdomainMeta } from '../../services/api';
+import type { DashboardSourceRef, DomainHierarchy, DataAsset, LegacyMapping, SubdomainMeta } from '../../services/api';
+import { BuiltOnChips } from './BuiltOnChips';
 import { CertifiedOnlyToggle } from './CertifiedOnlyToggle';
 import { MetricViewCard } from './MetricViewCard';
 import { DiscoverSearch } from './DiscoverSearch';
@@ -65,6 +66,10 @@ interface LinkItem {
   thumbnail_url?: string | null;
   /** Set when the item lives in a workspace other than this one. */
   workspace_name?: string | null;
+  /** A dashboard's sources: metric views first, then tables. */
+  built_on?: DashboardSourceRef[];
+  /** Who owns or created it (apps report their creator). */
+  owner?: string | null;
 }
 
 /** ISO / lineage timestamps as a short date; anything unparseable is shown as-is. */
@@ -87,6 +92,8 @@ function LinkCard({
   openLabel,
   tone,
   pinType,
+  onOpenSource,
+  onDetails,
 }: {
   item: LinkItem;
   Icon: typeof Box;
@@ -94,6 +101,10 @@ function LinkCard({
   openLabel: string;
   tone: keyof typeof LINK_TONES;
   pinType: 'dashboard' | 'app';
+  /** Open a metric view or table it's built on, in Discover. */
+  onOpenSource?: (id: string) => void;
+  /** Open its detail panel (only for items the catalog lists). */
+  onDetails?: () => void;
 }) {
   const t = LINK_TONES[tone];
   const [thumbFailed, setThumbFailed] = useState(false);
@@ -125,19 +136,31 @@ function LinkCard({
         ) : (
           <p className="mb-4 text-[11px] text-slate-400 italic">No description.</p>
         )}
+        {item.built_on && item.built_on.length > 0 && (
+          <div className="mb-4">
+            <BuiltOnChips sources={item.built_on} onSelect={onOpenSource ? (src) => onOpenSource(src.id) : undefined} />
+          </div>
+        )}
       </div>
       <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
-        <span className="text-[11px] text-slate-400 truncate">
-          {item.workspace_name ? `In ${item.workspace_name}` : ''}
+        <span className="text-[11px] text-slate-400 truncate" title={item.owner ?? undefined}>
+          {item.workspace_name ? `In ${item.workspace_name}` : item.owner ? `By ${item.owner}` : ''}
         </span>
-        {item.url ? (
-          <a href={item.url} target="_blank" rel="noopener noreferrer" className={`inline-flex items-center gap-1 text-xs font-semibold ${t.link}`}>
-            <span>{openLabel}</span>
-            <ExternalLink className="w-3 h-3" />
-          </a>
-        ) : (
-          <span className="text-[11px] text-slate-400">No link available</span>
-        )}
+        <span className="flex items-center gap-3 shrink-0">
+          {onDetails && (
+            <button type="button" onClick={onDetails} className="text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer">
+              Details
+            </button>
+          )}
+          {item.url ? (
+            <a href={item.url} target="_blank" rel="noopener noreferrer" className={`inline-flex items-center gap-1 text-xs font-semibold ${t.link}`}>
+              <span>{openLabel}</span>
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          ) : (
+            <span className="text-[11px] text-slate-400">No link available</span>
+          )}
+        </span>
       </div>
     </div>
   );
@@ -167,6 +190,7 @@ interface DomainFullViewProps {
     updated_at?: string;
     url?: string | null;
     workspace_name?: string | null;
+    built_on?: DashboardSourceRef[];
   }>;
   apps?: Array<{
     id: string;
@@ -177,6 +201,7 @@ interface DomainFullViewProps {
     updated_at?: string;
     url?: string | null;
     thumbnail_url?: string | null;
+    owner?: string | null;
   }>;
   consumingSolutions?: Array<{
     id: string;
@@ -206,6 +231,10 @@ interface DomainFullViewProps {
   legacyMappings?: LegacyMapping[];
   /** Opens a metric view from the legacy table, even one hidden by the current filters. */
   onOpenMetricViewById?: (metricViewId: string) => void;
+  /** Open any catalog asset (a dashboard's metric view or table) by id. */
+  onOpenAssetById?: (assetId: string) => void;
+  /** Whether a dashboard or app has a detail panel (it's in the catalog, not only seen in lineage). */
+  hasDetails?: (id: string) => boolean;
   /** Legacy dashboard names matching the search, per metric view — shown on its card. */
   replacesFor?: (metricViewId: string) => string[];
   /** Shareable URL of this domain / subdomain view. */
@@ -246,6 +275,8 @@ export function DomainFullView({
   onSubmitAgentQuery,
   legacyMappings = [],
   onOpenMetricViewById,
+  onOpenAssetById,
+  hasDetails,
   replacesFor,
   viewLink,
   assetLink,
@@ -663,6 +694,8 @@ export function DomainFullView({
                       openLabel="Open Dashboard"
                       tone="amber"
                       pinType="dashboard"
+                      onOpenSource={onOpenAssetById}
+                      onDetails={onOpenAssetById && hasDetails?.(dash.id) ? () => onOpenAssetById(dash.id) : undefined}
                     />
                   ))}
                 </div>
@@ -699,7 +732,16 @@ export function DomainFullView({
               <>
                 <div className={GRID}>
                   {appPages.pageItems.map((app) => (
-                    <LinkCard key={app.id} item={app} Icon={Box} badge="App" openLabel="Launch App" tone="purple" pinType="app" />
+                    <LinkCard
+                      key={app.id}
+                      item={app}
+                      Icon={Box}
+                      badge="App"
+                      openLabel="Launch App"
+                      tone="purple"
+                      pinType="app"
+                      onDetails={onOpenAssetById && hasDetails?.(app.id) ? () => onOpenAssetById(app.id) : undefined}
+                    />
                   ))}
                 </div>
                 <Pagination {...appPages} onPageChange={appPages.setPage} />

@@ -1,0 +1,60 @@
+{
+  "key": "data_claim",
+  "name": "data_claim",
+  "complete_fact": "data_claim_completed",
+  "stages": [
+    {
+      "kind": "step",
+      "name": "prepare",
+      "tool": "prepare_data_claim",
+      "writes_context": [
+        "nothing_to_change",
+        "domain_approval_needed",
+        "domain_approvers",
+        "sensitive",
+        "governance_approvers",
+        "owner_change_needed"
+      ],
+      "args": {}
+    },
+    {
+      "kind": "gate",
+      "name": "domain_owner_approval",
+      "type": "data_owner",
+      "waiting_status": "data_owner_approval",
+      "auto_approve": {"$not": {"$var": {"path": "domain_approval_needed", "default": true}}},
+      "approvers_from": {"$var": {"path": "domain_approvers", "default": []}}
+    },
+    {
+      "kind": "gate",
+      "name": "governance_approval",
+      "type": "platform_admin",
+      "waiting_status": "manager_approval",
+      "auto_approve": {"$not": {"$var": {"path": "sensitive", "default": true}}},
+      "approvers_from": {"$var": {"path": "governance_approvers", "default": []}}
+    },
+    {
+      "kind": "step",
+      "name": "record",
+      "tool": "record_data_claim",
+      "success_fact": "data_claim_recorded",
+      "args": {}
+    },
+    {
+      "kind": "step",
+      "name": "set_owner",
+      "tool": "set_subdomain_owner",
+      "run_if": {"$var": {"path": "owner_change_needed", "default": false}},
+      "writes_context": ["needs_manual"],
+      "args": {}
+    },
+    {
+      "kind": "gate",
+      "name": "set_owner_manually",
+      "type": "manual_task",
+      "auto_approve": {"$not": {"$var": {"path": "needs_manual", "default": false}}},
+      "instructions": "The data is now tagged into the subdomain, but the requester couldn't be made the subdomain's business owner automatically (the step above says why). In Databricks, open Discover, select Manage Domains, open the subdomain named in this request and add the requester as a business owner. To let this happen automatically next time, give the app's governance service principal permission to manage Discover domains. Mark this task done when the owner is set.",
+      "due_in_days": 5
+    }
+  ]
+}

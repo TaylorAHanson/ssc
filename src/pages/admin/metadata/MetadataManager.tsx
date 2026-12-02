@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Settings2, Tags, X } from 'lucide-react';
-import { getConfig, getWhoAmI, listKeys } from '../../../services/metadataApi';
+import { getConfig, getWhoAmI, listDomainTags, listKeys } from '../../../services/metadataApi';
 import { useUserStore } from '../../../stores/userStore';
 import type { ChangeSet } from '../../../types/metadata';
 import { ErrorBanner, Notice, Skeleton, Toast, type ToastMessage } from '../../../components/rbac/ui';
@@ -42,8 +42,14 @@ export function MetadataManager() {
   const load = useCallback(async () => {
     const whoami = await getWhoAmI();
     // Ops Admins may open sync history without browse rights; the key list needs them.
-    if (!whoami.can_browse && !whoami.can_view_runs) return [whoami, null, []] as const;
-    return [whoami, await getConfig(), whoami.can_browse ? await listKeys({ limit: 500 }) : []] as const;
+    if (!whoami.can_browse && !whoami.can_view_runs) return [whoami, null, [], []] as const;
+    const [config, keys, domains] = await Promise.all([
+      getConfig(),
+      whoami.can_browse ? listKeys({ limit: 500 }) : Promise.resolve([]),
+      // Only labels Discover domain tags, so a failure shouldn't block the page.
+      whoami.can_browse ? listDomainTags().catch(() => []) : Promise.resolve([]),
+    ]);
+    return [whoami, config, keys, domains] as const;
   }, []);
   const { data, error, reload } = useAsync(load, { keepPrevious: true, token: `${refreshToken}:${roleOverride ?? ''}` });
   const unsavedCount = useStagingStore((s) => s.order.filter((k) => s.targets[k] && hasEdits(s.targets[k])).length);
@@ -62,12 +68,13 @@ export function MetadataManager() {
   const dismissToast = useCallback(() => setToast(null), []);
   const ctx = useMemo<MetadataContextValue | null>(() => {
     if (!data) return null;
-    const [whoami, config, keys] = data;
+    const [whoami, config, keys, domainList] = data;
     if (!config) return null;
     return {
       whoami,
       config,
       keys,
+      domains: Object.fromEntries(domainList.map((d) => [d.key.toLowerCase(), d])),
       isAdmin: whoami.actor.is_admin,
       ownedOnly: whoami.browse_scope === 'owned',
       refreshToken,

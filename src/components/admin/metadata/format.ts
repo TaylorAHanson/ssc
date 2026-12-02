@@ -7,6 +7,7 @@ import type {
   ChangeOpType,
   ChangeSet,
   ChangeSource,
+  DomainTag,
   DriftEntry,
   ItemDecision,
   KeyPolicy,
@@ -301,6 +302,13 @@ export function isRequiredTag(config: MetadataConfig, key: string, type: Securab
   return !!policy?.required && policyApplies(policy, type);
 }
 
+/** How a Discover domain or subdomain tag is described in a tooltip. */
+export function domainTagTitle(domain: DomainTag): string {
+  return domain.kind === 'subdomain'
+    ? `Discover subdomain “${domain.name}” of ${domain.parent_key ?? 'its domain'}. Objects with this tag also appear in the parent domain.`
+    : `Discover domain “${domain.name}”. Objects with this tag, or in a catalog or schema with it, appear in this domain.`;
+}
+
 export const REQUIRED_TAG_TITLE = 'Required tag: it can’t be removed. To change its value, use Add tag with the same key.';
 
 const isExemptKey = (config: MetadataConfig, key: string): boolean => config.exempt_keys.includes(key.trim().toLowerCase());
@@ -318,7 +326,8 @@ export function settableKeys(config: MetadataConfig, types: SecurableType[] = []
 /** Client-side checks that mirror the key policies; the server re-checks on preview. */
 export function tagProblem(key: string, value: string | null, config: MetadataConfig): string | null {
   if (!key) return 'Enter a tag key.';
-  if (/\s/.test(key)) return 'Tag keys can’t contain spaces.';
+  // Unity Catalog allows spaces inside a key (Discover domain keys often have them), not tabs or line breaks.
+  if (hasControlChars(key)) return 'Tag keys can’t contain tabs, line breaks or other control characters.';
   if (isExemptKey(config, key)) return `${key} is managed outside this tool and can’t be edited here.`;
   const policy = policyFor(config, key);
   if (config.key_mode === 'known_only' && !policy) {

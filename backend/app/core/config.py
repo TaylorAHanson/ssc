@@ -581,12 +581,23 @@ class Settings(BaseSettings):
     # that read each metric view (lineage keeps a rolling year). A dashboard
     # nobody opened in this window isn't listed. Editable in Admin -> Settings.
     DATA_ASSET_LINEAGE_LOOKBACK_DAYS: int = int(os.getenv("DATA_ASSET_LINEAGE_LOOKBACK_DAYS", "90"))
+    # Also record the dashboards that read each table or view directly (one more
+    # lineage query per sync). Editable in Admin -> Settings.
+    DATA_ASSET_TABLE_DASHBOARD_LINEAGE: bool = os.getenv("DATA_ASSET_TABLE_DASHBOARD_LINEAGE", "true").lower() == "true"
+    # Most metric view definitions Discover reads, as the user, to find the metric
+    # views built on a table ("Modeled in metric views"). Editable in Admin -> Settings.
+    DISCOVER_MODELED_IN_SCAN_LIMIT: int = int(os.getenv("DISCOVER_MODELED_IN_SCAN_LIMIT", "100"))
     # Most rows the Discover "Data preview" reads (as the user, via the SQL
     # warehouse) for a table or view; clamped to 1..5000 at read time.
     # Editable in Admin -> Settings.
     DISCOVER_PREVIEW_ROW_LIMIT: int = int(os.getenv("DISCOVER_PREVIEW_ROW_LIMIT", "500"))
     # Most assets one user can pin in Discover. Editable in Admin -> Settings.
     DISCOVER_MAX_PINS: int = int(os.getenv("DISCOVER_MAX_PINS", "50"))
+    # Who approves a "Claim this data" / "Release claim" request when the domain it
+    # lands in names no business owner in Databricks Discover. Blank = the metadata
+    # governance approver group. Editable in Admin -> Settings; see
+    # app/services/discover_claims.py.
+    DISCOVER_CLAIM_APPROVER_GROUP: str = os.getenv("DISCOVER_CLAIM_APPROVER_GROUP", "")
     # Tag keys that hide an asset from Discover and the agent's catalog search
     # when present (any value, case-insensitive) on its catalog, schema, the
     # asset itself or any column. Empty = nothing hidden. Editable in Admin ->

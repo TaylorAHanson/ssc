@@ -9,7 +9,7 @@ from typing import Dict, List, Optional
 from sqlalchemy.orm import Session
 
 from app.db.metadata import MetadataReconcileItemModel
-from app.services.metadata import authz, diff, environments, observed, policy, store
+from app.services.metadata import authz, diff, domains, environments, observed, policy, store
 from app.services.metadata.errors import Forbidden, MetadataError, NotFound
 from app.services.metadata.types import (
     COLUMN_SEPARATOR,
@@ -122,11 +122,14 @@ def object_detail(db: Session, actor: Actor, name: str, column: Optional[str] = 
     owners, owner_source = authz.owner_groups(db, key)
     editable, reasons = authz.is_editable(db, actor, key)
     columns = _columns(db, key) if key.level == "relation" else []
+    active = desired is not None and desired.status == "active"
+    own_keys = [*(desired.tags if active else {}), *(seen.tags if seen and seen.present else {})]
     return ObjectDetail(
         key=key,
         fqn_key=key.fqn_key,
         desired=desired,
         observed=seen,
+        inherited_tags=domains.inherited_tags(db, key, own_keys),
         drift=diff.drift_entries(desired, seen, exempt_keys=policy.exempt_keys()),
         columns=[c for c in columns if sees(c.fqn_key)],
         owner_groups=owners,

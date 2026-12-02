@@ -116,6 +116,18 @@ def _install_fakes():
     metadata_requests.owner_approver_groups_for = lambda *a, **k: ["sales-owners"]
     _use_metadata_scenario(next(iter(METADATA_SCENARIOS)))
 
+    # Data-claim steps read the catalog and write the metadata desired state; stand in
+    # for them so the graph's shape (prepare -> domain owner approval -> record ->
+    # set the subdomain owner) runs without a database or the Domains API.
+    import app.services.discover_claims as claim_steps
+    claim_steps.prepare_step = lambda *a, **k: {
+        "nothing_to_change": False, "domain_approval_needed": True, "domain_approvers": ["owner@corp.com"],
+        "sensitive": False, "governance_approvers": [], "owner_change_needed": True,
+        "report_markdown": "hermetic"}
+    claim_steps.record_step = lambda *a, **k: {"status": "committed", "change_set_id": "cs-hermetic",
+                                               "message": "hermetic"}
+    claim_steps.set_owner_step = lambda *a, **k: {"needs_manual": False, "message": "hermetic"}
+
     fake = _FakeProvider()
     for getter in ("_get_databricks_provider", "_get_github_provider",
                    "_get_gitops_provider", "_get_notification_provider",

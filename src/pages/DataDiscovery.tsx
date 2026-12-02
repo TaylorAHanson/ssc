@@ -6,11 +6,12 @@ import {
   BookOpen, Calendar, GitBranch, AlertCircle, ChevronDown, ChevronUp,
   Link as LinkIcon, ArrowDownToLine, ArrowUpFromLine, Lock, Columns3,
   Key, ExternalLink, Network, Activity, Sparkles,
-  Users, Server, Eye, MessageSquare, Search, Flag, Pencil
+  Users, Server, Eye, MessageSquare, Search, Flag, Pencil,
+  LayoutDashboard, User, Clock, TrendingUp
 } from 'lucide-react';
 import { parseCatalogQuery, rankByQuery, scoreFields, type SearchFields } from '../lib/catalogSearch';
 import { api, OTHER_DOMAIN } from '../services/api';
-import type { DataAsset, DataContract, LegacyMapping, TableDetailsResponse } from '../services/api';
+import type { DashboardSourceRef, DataAsset, DataContract, LegacyMapping, TableDetailsResponse, TableSummaryResponse } from '../services/api';
 import {
   parseContractYaml,
   type OdcsAuthoritativeDefinition,
@@ -54,6 +55,7 @@ import {
 } from '../lib/discoverLinks';
 import { CopyLinkButton } from '../components/discover/CopyLinkButton';
 import { PinButton } from '../components/discover/PinButton';
+import { CommandCenterWidgetButton } from '../components/discover/CommandCenterWidgetButton';
 import { pinInputFromAsset } from '../lib/usePinnedAssets';
 import { DomainStartView } from '../components/discover/DomainStartView';
 import { DomainFullView } from '../components/discover/DomainFullView';
@@ -67,6 +69,15 @@ import { errorMessage } from '../lib/errors';
 import { useCanEditMetadata } from '../lib/useCanEditMetadata';
 import { objectPath } from '../components/admin/metadata/paths';
 import { ReportIssueModal } from '../components/discover/ReportIssueModal';
+import { ClaimAction, ClaimStatus } from '../components/discover/ClaimData';
+import { useClaimOptions } from '../components/discover/useClaimOptions';
+import { AssetDetailShell, type AssetDetailTab } from '../components/discover/AssetDetailShell';
+import { ACTION_BUTTON_CLASS, ACTION_ICON_CLASS, PRIMARY_ACTION_CLASS } from '../components/discover/assetDetailStyles';
+import { TableSummaryStrip } from '../components/discover/TableSummaryStrip';
+import { ModeledInMetricViews } from '../components/discover/ModeledInMetricViews';
+import { UsedByList } from '../components/discover/UsedByList';
+import { WorkspaceItemPanel } from '../components/discover/WorkspaceItemPanel';
+import { columnBadges, usedByFromConsumers, useTableLineage, useTableSummary } from '../components/discover/useTableInsights';
 
 const INLINE_AGENT_STORAGE_KEY = 'discover_inline_agent';
 
@@ -128,6 +139,11 @@ export function DataDiscovery() {
     return found ? { kind: 'details' as const, asset: found } : null;
   }, [urlTarget.asset, metricViewsLoading, hierarchyLoading, metricViewsData, datasets, domainData, domainsHierarchy]);
   const selectedMetricView = selectedAsset?.kind === 'metric' ? selectedAsset.asset : null;
+  // Dashboards and apps the catalog lists, so their cards can open a detail panel.
+  const workspaceItemIds = useMemo(
+    () => new Set((datasets as CatalogAsset[]).filter(isWorkspaceItem).map((d) => d.id)),
+    [datasets],
+  );
   const selectedDataset = selectedAsset?.kind === 'details' ? selectedAsset.asset : null;
 
   // Domain picked on the start screen before launching into it (not linkable).
@@ -526,6 +542,7 @@ export function DataDiscovery() {
       updated_at?: string;
       url?: string | null;
       workspace_name?: string | null;
+      built_on?: DashboardSourceRef[];
     }> = [];
     const aList: Array<{
       id: string;
@@ -536,6 +553,7 @@ export function DataDiscovery() {
       updated_at?: string;
       url?: string | null;
       thumbnail_url?: string | null;
+      owner?: string | null;
     }> = [];
 
     // Harvest from datasets: workspace dashboards and apps in the selected
@@ -543,7 +561,16 @@ export function DataDiscovery() {
     // `builtOn` records which metric views each one uses, so searching for a
     // metric view also finds what's built on it.
     const builtOn = new Map<string, string[]>();
-    const noteBuiltOn = (id: string, mv: DataAsset) => builtOn.set(id, [...(builtOn.get(id) ?? []), mv.table_name]);
+    // The same, as chips for a dashboard's card: the sync's lineage plus the metric views seen here.
+    const builtOnRefs = new Map<string, DashboardSourceRef[]>();
+    const addRefs = (id: string, refs: DashboardSourceRef[]) => {
+      const cur = builtOnRefs.get(id) ?? [];
+      builtOnRefs.set(id, [...cur, ...refs.filter((r) => !cur.some((c) => c.id === r.id))]);
+    };
+    const noteBuiltOn = (id: string, mv: DataAsset) => {
+      builtOn.set(id, [...(builtOn.get(id) ?? []), mv.table_name]);
+      addRefs(id, [{ id: mv.id, name: mv.table_name, type: 'metric_view' }]);
+    };
     for (const ds of datasets) {
       if (ds.type === 'dashboard') {
         if (inSelectedScope(ds)) {
@@ -555,6 +582,7 @@ export function DataDiscovery() {
             updated_at: ds.updated_at ?? undefined,
             url: dashboardUrl(databricksWorkspaceUrl, ds.id),
           });
+          addRefs(ds.id, ds.built_on ?? []);
         }
       } else if (ds.type === 'app') {
         if (inSelectedScope(ds)) {
@@ -567,6 +595,7 @@ export function DataDiscovery() {
             // The running app, not its settings page; fall back to the workspace page.
             url: ds.url || appUrl(databricksWorkspaceUrl, ds.id),
             thumbnail_url: ds.thumbnail_url ?? null,
+            owner: ds.owner,
           });
         }
       }
@@ -619,6 +648,12 @@ export function DataDiscovery() {
           }
         }
       }
+    }
+
+    for (const d of dList) {
+      const refs = builtOnRefs.get(d.id);
+      // Metric views first, then tables.
+      if (refs?.length) d.built_on = [...refs].sort((a, b) => Number(a.type !== 'metric_view') - Number(b.type !== 'metric_view'));
     }
 
     const fieldsOf = (item: { id: string; name: string; description: string }): SearchFields => ({
@@ -879,6 +914,8 @@ export function DataDiscovery() {
             selectedMetricView={selectedMetricView}
             onSelectMetricView={(mv) => (mv ? openAsset(mv.id) : closeAsset())}
             onSelectTable={(tbl) => openAsset(tbl.id)}
+            onOpenAssetById={openAsset}
+            hasDetails={(id) => workspaceItemIds.has(id)}
             selectedTableId={selectedDataset?.id ?? null}
             onRequestAccess={handleRequestAccess}
             workspaceUrl={databricksWorkspaceUrl}
@@ -898,8 +935,21 @@ export function DataDiscovery() {
 
       </div>
 
+      {/* Dashboards and apps: their own panel in the shared layout. */}
+      {selectedDataset && isWorkspaceItem(selectedDataset) && (
+        <SidePanel label={`${selectedDataset.table_name} details`} onClose={closeAsset}>
+          <WorkspaceItemPanel
+            asset={selectedDataset}
+            workspaceUrl={databricksWorkspaceUrl}
+            shareLink={absoluteDiscoverLink({ domain: selectedDomain, subdomain: selectedSubdomain, asset: selectedDataset.id })}
+            onClose={closeAsset}
+            onOpenAsset={openAsset}
+          />
+        </SidePanel>
+      )}
+
       {/* Full Details Modal */}
-      {selectedDataset && (
+      {selectedDataset && !isWorkspaceItem(selectedDataset) && (
         <DetailsModal
           asset={selectedDataset}
           contract={selectedContract}
@@ -913,6 +963,7 @@ export function DataDiscovery() {
           onClose={closeAsset}
           canRequestAccess={canRequestAccess(selectedDataset.type)}
           onRequestAccess={() => handleRequestAccess(selectedDataset)}
+          onOpenAsset={openAsset}
         />
       )}
     </div>
@@ -932,6 +983,8 @@ interface DetailsModalProps {
   onClose: () => void;
   canRequestAccess: boolean;
   onRequestAccess: () => void;
+  /** Open another catalog asset (e.g. a metric view built on this table) in Discover. */
+  onOpenAsset?: (id: string) => void;
 }
 
 function DetailsModal({
@@ -947,6 +1000,7 @@ function DetailsModal({
   onClose,
   canRequestAccess,
   onRequestAccess,
+  onOpenAsset,
 }: DetailsModalProps) {
   const isDataset = asset.type === 'dataset' || asset.type === 'data_product';
   const isTableLike = ['managed', 'external', 'view'].includes(String(asset.type).toLowerCase());
@@ -1069,400 +1123,264 @@ function DetailsModal({
     [tableDetails],
   );
 
-  type TabId = 'overview' | 'schema' | 'preview' | 'lineage' | 'quality' | 'team';
-  const tabs: { id: TabId; label: string; icon: ReactNode; count?: number }[] = [
-    { id: 'overview', label: 'Overview', icon: <BookOpen className="w-4 h-4" /> },
-    ...(hasSchema
-      ? [{
-          id: 'schema' as TabId,
-          label: isDataset ? 'Schema' : 'Columns',
-          icon: <TableIcon className="w-4 h-4" />,
-          ...(schemaTabCount > 0 ? { count: schemaTabCount } : {}),
-        }]
-      : []),
-    ...(previewFqn
-      ? [{ id: 'preview' as TabId, label: 'Data preview', icon: <Eye className="w-4 h-4" /> }]
-      : []),
-    ...(hasLineage
-      ? [{ id: 'lineage' as TabId, label: 'Lineage', icon: <Network className="w-4 h-4" /> }]
-      : []),
-    ...(hasQuality
-      ? [{ id: 'quality' as TabId, label: 'Quality', icon: <Activity className="w-4 h-4" /> }]
-      : []),
-    ...(hasTeam
-      ? [{ id: 'team' as TabId, label: 'Team & Support', icon: <Users className="w-4 h-4" /> }]
-      : []),
-  ];
+  const tableFqn = previewFqn;
+  // Read as the user: size, when the data last changed, keys and column tags (cached per table).
+  const { data: tableSummary } = useTableSummary(tableFqn);
+  const claim = useClaimOptions(asset.id);
+  const liveTags = tableDetails?.tags;
+  const displayTags: string[] = liveTags && Object.keys(liveTags).length > 0
+    ? Object.entries(liveTags).map(([k, v]) => (v ? `${k}=${v}` : k))
+    : (asset.tags ?? []);
+  const usedByCount = asset.downstream_dashboards?.length || undefined;
+
+  type TabId = 'overview' | 'schema' | 'preview' | 'lineage' | 'usedby' | 'quality' | 'team';
   const [activeTab, setActiveTab] = useState<TabId>('overview');
-  // If contract loads asynchronously and adds new tabs, current tab may have
-  // become unavailable (e.g., user opened a non-contract asset, then tab list
-  // changed). Reset to overview if that happens.
-  useEffect(() => {
-    if (!tabs.some((t) => t.id === activeTab)) setActiveTab('overview');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tabs.length]);
-
-  return (
-    <SidePanel label={`${asset.table_name} details`} onClose={onClose}>
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm flex flex-col">
-
-        {/* Header */}
-        <div className="p-6 pb-4 flex justify-between items-start bg-white">
-          <div className="min-w-0">
-            <div className="flex items-center gap-3 mb-1 flex-wrap">
-              <h2 className="text-xl font-bold text-gray-900 truncate">
-                {parsed?.dataProduct || asset.table_name}
-              </h2>
-              {asset.certified && (
-                <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-green-100 text-green-800 border border-green-200">
-                  <ShieldCheck className="w-3 h-3 mr-1" /> Certified
-                </span>
-              )}
-              {parsed?.version && (
-                <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-gray-100 text-gray-700 border border-gray-200">
-                  <GitBranch className="w-3 h-3 mr-1" /> v{parsed.version}
-                </span>
-              )}
-              {parsed?.status && (
-                <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-blue-50 text-blue-700 border border-blue-100 capitalize">
-                  {parsed.status}
-                </span>
-              )}
-            </div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <p className="text-sm text-gray-500 font-mono bg-gray-50 px-2 py-1 rounded inline-block border border-gray-100 truncate max-w-full">
-                {`${asset.catalog}.${asset.schema_name}${asset.table_name && !isDataset ? `.${asset.table_name}` : ''}`}
-              </p>
-              {headerHref && (
-                <a
-                  href={headerHref}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
-                  title={headerLinkLabel}
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  {headerLinkLabel}
-                </a>
-              )}
-              <CopyLinkButton
-                url={shareLink}
-                title="Copy a link to this asset"
-                className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline cursor-pointer"
-              />
-              <PinButton asset={pinInputFromAsset(asset)} variant="labeled" />
-              {canReportIssue && (
-                <button
-                  type="button"
-                  onClick={() => setReportOpen(true)}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline cursor-pointer"
-                  title="Tell the team something is wrong with this data"
-                >
-                  <Flag className="w-3.5 h-3.5" /> Report data issue
-                </button>
-              )}
-            </div>
-          </div>
-          <button
-            onClick={onClose}
-            className="p-2 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-gray-600 transition-colors focus:outline-none focus:ring-2 focus:ring-primary/50 shrink-0 ml-3"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        {/* Tab Bar */}
-        {/* Baseline is an inset shadow, not a border: the active underline paints over it
-            without a negative margin, which would overflow the scroll strip vertically. */}
-        <div className="bg-white px-3 sm:px-6 shadow-[inset_0_-1px_0_rgb(229,231,235)]">
-          <nav className="flex gap-1 overflow-x-auto overflow-y-hidden hide-scrollbar" aria-label="Asset detail tabs">
-            {tabs.map((tab) => {
-              const isActive = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`flex items-center gap-2 px-3 py-2.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
-                    isActive
-                      ? 'border-primary text-primary'
-                      : 'border-transparent text-gray-500 hover:text-gray-900 hover:border-gray-300'
-                  }`}
-                  aria-current={isActive ? 'page' : undefined}
-                >
-                  <span className={isActive ? 'text-primary' : 'text-gray-400'}>{tab.icon}</span>
-                  {tab.label}
-                  {typeof tab.count === 'number' && (
-                    <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold ${
-                      isActive ? 'bg-primary/10 text-primary' : 'bg-gray-100 text-gray-600'
-                    }`}>
-                      {tab.count}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-
-        {/* Scrollable Content */}
-        <div className="p-4 sm:p-6 space-y-6">
-
-          {/* Contract loading / error states (visible regardless of tab so users get feedback) */}
-          {isDataset && isLoadingContract && (
-            <div className="flex items-center gap-2 text-sm text-gray-500 bg-gray-50 border border-gray-100 rounded-lg p-4">
-              <Loader2 className="w-4 h-4 animate-spin" /> Loading data contract…
-            </div>
-          )}
-          {isDataset && !isLoadingContract && contractError && (
-            <div className="flex items-start gap-2 text-sm text-amber-800 bg-amber-50 border border-amber-100 rounded-lg p-3">
-              <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-amber-600" />
-              <span>{contractError}</span>
-            </div>
-          )}
-
-          {/* ============== Overview tab ============== */}
-          {activeTab === 'overview' && (
-            <>
-              {/* Description */}
-              <section>
-                <SectionHeading icon={<BookOpen className="w-4 h-4" />} title="Description" action={editLink} />
-                {(purpose || limitations || usage) ? (
-                  <div className="space-y-3">
-                    {purpose && (
-                      <div className="bg-gray-50 p-4 rounded-lg border border-gray-100">
-                        <div className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 mb-1">Purpose</div>
-                        <p className="text-sm text-gray-700 leading-relaxed">{purpose}</p>
-                      </div>
-                    )}
-                    {usage && (
-                      <div className="bg-gray-50 p-4 rounded-lg border border-gray-100">
-                        <div className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 mb-1">Usage</div>
-                        <p className="text-sm text-gray-700 leading-relaxed">{usage}</p>
-                      </div>
-                    )}
-                    {limitations && (
-                      <div className="bg-amber-50 p-4 rounded-lg border border-amber-100">
-                        <div className="text-[11px] font-semibold uppercase tracking-wider text-amber-700 mb-1">Limitations</div>
-                        <p className="text-sm text-amber-900 leading-relaxed">{limitations}</p>
-                      </div>
-                    )}
+  const tabs: AssetDetailTab[] = [
+    {
+      id: 'overview',
+      label: 'Overview',
+      icon: BookOpen,
+      render: () => (
+        <div className="space-y-6">
+          {/* Description */}
+          <section>
+            <SectionHeading icon={<BookOpen className="w-4 h-4" />} title="Description" action={editLink} />
+            {(purpose || limitations || usage) ? (
+              <div className="space-y-3">
+                {purpose && (
+                  <div className="bg-gray-50 p-4 rounded-lg border border-gray-100">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 mb-1">Purpose</div>
+                    <p className="text-sm text-gray-700 leading-relaxed">{purpose}</p>
                   </div>
-                ) : (
-                  <p className="text-sm text-gray-600 leading-relaxed bg-gray-50 p-4 rounded-lg border border-gray-100">
-                    {asset.description || 'No description provided.'}
-                  </p>
                 )}
-              </section>
-
-              {/* Governance */}
-              <section>
-                <SectionHeading icon={<ShieldCheck className="w-4 h-4" />} title="Governance" />
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <MetaRow label="Domain" value={parsed?.domain || domainPaths(asset).join(', ') || null} />
-                  <MetaRow label="Owner" value={asset.owner} />
-                  <MetaRow label="Type">
-                    <span className="text-sm font-medium text-gray-900 bg-gray-100 px-2 py-0.5 rounded capitalize">{displayType}</span>
-                  </MetaRow>
-                  {datasetClassifications.length > 0 && (
-                    <MetaRow label="Classification">
-                      <div className="flex flex-wrap gap-1 justify-end">
-                        {datasetClassifications.map((c) => (
-                          <span key={c} className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-100 uppercase">
-                            <Lock className="w-3 h-3 mr-1" /> {c}
-                          </span>
-                        ))}
-                      </div>
-                    </MetaRow>
-                  )}
-                  {parsed?.id && <MetaRow label="Contract ID" value={parsed.id} mono />}
-                  {asset.last_synced_at && <MetaRow label="Last Synced" value={formatDate(asset.last_synced_at)} />}
-                  {asset.created_at && <MetaRow label="Created" value={formatDate(asset.created_at)} />}
-                </div>
-              </section>
-
-              {/* Servers (datasets only) */}
-              {isDataset && servers.length > 0 && (
-                <section>
-                  <SectionHeading icon={<Server className="w-4 h-4" />} title="Servers" count={servers.length} />
-                  <div className="space-y-2">
-                    {servers.map((s, i) => {
-                      const serverHref = catalogExplorerUrl(workspaceUrl, s.catalog, s.schema);
-                      return (
-                        <div key={s.id || i} className="border border-gray-200 rounded-lg p-3 bg-white">
-                          <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
-                            <div className="flex flex-wrap items-center gap-2 min-w-0">
-                              <span className="text-sm font-semibold text-gray-900 capitalize truncate">{s.id || s.environment || `Server ${i + 1}`}</span>
-                              {s.type && (
-                                <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-blue-50 text-blue-700 border border-blue-100">
-                                  {s.type}
-                                </span>
-                              )}
-                            </div>
-                            {serverHref && (
-                              <a
-                                href={serverHref}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline shrink-0"
-                                title="Open schema in Catalog Explorer"
-                              >
-                                <ExternalLink className="w-3 h-3" /> Open
-                              </a>
-                            )}
-                          </div>
-                          <div className="font-mono text-xs text-gray-600 truncate" title={`${s.catalog || ''}.${s.schema || ''}`}>
-                            {[s.catalog, s.schema].filter(Boolean).join('.') || s.host || '—'}
-                          </div>
-                          {s.host && <div className="text-[11px] text-gray-400 mt-0.5">{s.host}</div>}
-                        </div>
-                      );
-                    })}
+                {usage && (
+                  <div className="bg-gray-50 p-4 rounded-lg border border-gray-100">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 mb-1">Usage</div>
+                    <p className="text-sm text-gray-700 leading-relaxed">{usage}</p>
                   </div>
-                </section>
-              )}
+                )}
+                {limitations && (
+                  <div className="bg-amber-50 p-4 rounded-lg border border-amber-100">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-amber-700 mb-1">Limitations</div>
+                    <p className="text-sm text-amber-900 leading-relaxed">{limitations}</p>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="text-sm text-gray-600 leading-relaxed bg-gray-50 p-4 rounded-lg border border-gray-100">
+                {asset.description || 'No description provided.'}
+              </p>
+            )}
+          </section>
 
-              {/* Tags */}
-              {((Array.isArray(asset.tags) && asset.tags.length > 0) || editLink) && (
-                <section>
-                  <SectionHeading icon={<Tag className="w-4 h-4" />} title="Tags" count={asset.tags?.length || undefined} action={editLink} />
-                  <div className="flex flex-wrap gap-2">
-                    {(asset.tags ?? []).length === 0 && <p className="text-sm text-gray-500">No tags yet.</p>}
-                    {(asset.tags ?? []).map((tag: string) => (
-                      <span key={tag} className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-medium bg-blue-50 text-blue-700 border border-blue-100 font-mono">
-                        {tag}
+          {/* Governance */}
+          <section>
+            <SectionHeading icon={<ShieldCheck className="w-4 h-4" />} title="Governance" />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <MetaRow label="Domain" value={parsed?.domain || domainPaths(asset).join(', ') || null} />
+              <MetaRow label="Owner" value={asset.owner} />
+              <MetaRow label="Type">
+                <span className="text-sm font-medium text-gray-900 bg-gray-100 px-2 py-0.5 rounded capitalize">{displayType}</span>
+              </MetaRow>
+              {datasetClassifications.length > 0 && (
+                <MetaRow label="Classification">
+                  <div className="flex flex-wrap gap-1 justify-end">
+                    {datasetClassifications.map((c) => (
+                      <span key={c} className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-100 uppercase">
+                        <Lock className="w-3 h-3 mr-1" /> {c}
                       </span>
                     ))}
                   </div>
-                </section>
+                </MetaRow>
               )}
+              {parsed?.id && <MetaRow label="Contract ID" value={parsed.id} mono />}
+              {asset.last_synced_at && <MetaRow label="Last Synced" value={formatDate(asset.last_synced_at)} />}
+              {asset.created_at && <MetaRow label="Created" value={formatDate(asset.created_at)} />}
+            </div>
+          </section>
 
-              {/* Empty-state hint for sparse table-likes */}
-              {isTableLike && !asset.description && (!asset.tags || asset.tags.length === 0) && !asset.data_quality && (
-                <div className="bg-gray-50 border border-gray-200 border-dashed rounded-lg p-4 text-center">
-                  <p className="text-sm text-gray-500">No additional metadata available for this {String(asset.type).toLowerCase()}.</p>
-                </div>
-              )}
-            </>
-          )}
-
-          {/* ============== Schema tab ============== */}
-          {activeTab === 'schema' && hasSchema && (
-            <>
-              {/* Dataset (contract YAML) view */}
-              {isDataset && schema.length > 0 && (
-                <section>
-                  <SectionHeading
-                    icon={<TableIcon className="w-4 h-4" />}
-                    title="Tables & Columns"
-                    count={schema.length}
-                  />
-                  <p className="text-xs text-gray-500 mb-3">
-                    Click a table to see its columns, access groups, and tags. View the data flow visually in the Lineage tab.
-                  </p>
-                  <div className="space-y-2">
-                    {schema.map((tbl, i) => (
-                      <SchemaTableEntry
-                        key={tbl.id || i}
-                        tbl={tbl}
-                        expandedByDefault={schema.length === 1}
-                        workspaceUrl={workspaceUrl}
-                        catalog={primaryServer?.catalog}
-                        schema={primaryServer?.schema}
-                      />
-                    ))}
-                  </div>
-                </section>
-              )}
-
-              {/* UC table (live columns) view */}
-              {!isDataset && isTableLike && (
-                <section>
-                  <SectionHeading
-                    icon={<Columns3 className="w-4 h-4" />}
-                    title="Columns"
-                    {...(tableColumns.length > 0 ? { count: tableColumns.length } : {})}
-                  />
-                  {isLoadingTableDetails && (
-                    <div className="flex items-center gap-2 text-sm text-gray-500 bg-gray-50 border border-gray-100 rounded-lg p-4">
-                      <Loader2 className="w-4 h-4 animate-spin" /> Loading table schema…
-                    </div>
-                  )}
-                  {!isLoadingTableDetails && tableDetailsError && (
-                    <div className="flex items-start gap-2 text-sm text-amber-800 bg-amber-50 border border-amber-100 rounded-lg p-3">
-                      <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-amber-600" />
-                      <span>{tableDetailsError}</span>
-                    </div>
-                  )}
-                  {!isLoadingTableDetails && !tableDetailsError && tableColumns.length === 0 && (
-                    <div className="bg-gray-50 border border-gray-200 border-dashed rounded-lg p-4 text-center">
-                      <p className="text-sm text-gray-500">No columns reported for this table.</p>
-                    </div>
-                  )}
-                  {tableColumns.length > 0 && (
-                    <div className="rounded-md border border-gray-200 overflow-hidden">
-                      <div className="bg-gray-50 px-3 py-2 border-b border-gray-200 text-[11px] font-semibold uppercase tracking-wide text-gray-500 flex items-center justify-between">
-                        <span className="flex items-center gap-1.5">
-                          <Columns3 className="w-3 h-3" /> {tableColumns.length} column{tableColumns.length === 1 ? '' : 's'}
-                        </span>
-                        {tableDetails?.owner && (
-                          <span className="normal-case font-normal text-gray-500">
-                            Owner: <span className="font-medium text-gray-700">{tableDetails.owner}</span>
-                          </span>
+          {/* Servers (datasets only) */}
+          {isDataset && servers.length > 0 && (
+            <section>
+              <SectionHeading icon={<Server className="w-4 h-4" />} title="Servers" count={servers.length} />
+              <div className="space-y-2">
+                {servers.map((s, i) => {
+                  const serverHref = catalogExplorerUrl(workspaceUrl, s.catalog, s.schema);
+                  return (
+                    <div key={s.id || i} className="border border-gray-200 rounded-lg p-3 bg-white">
+                      <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                        <div className="flex flex-wrap items-center gap-2 min-w-0">
+                          <span className="text-sm font-semibold text-gray-900 capitalize truncate">{s.id || s.environment || `Server ${i + 1}`}</span>
+                          {s.type && (
+                            <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-blue-50 text-blue-700 border border-blue-100">
+                              {s.type}
+                            </span>
+                          )}
+                        </div>
+                        {serverHref && (
+                          <a
+                            href={serverHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline shrink-0"
+                            title="Open schema in Catalog Explorer"
+                          >
+                            <ExternalLink className="w-3 h-3" /> Open
+                          </a>
                         )}
                       </div>
-                      <table className="w-full text-xs">
-                        <thead className="bg-white text-gray-500 border-b border-gray-100">
-                          <tr>
-                            <th className="text-left font-medium px-3 py-1.5">Name</th>
-                            <th className="text-left font-medium px-3 py-1.5">Type</th>
-                            <th className="text-left font-medium px-3 py-1.5">Description</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-gray-100">
-                          {[...tableColumns]
-                            .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
-                            .map((c, i) => (
-                              <tr key={`${c.name}-${i}`} className="hover:bg-gray-50/60">
-                                <td className="px-3 py-1.5 align-top font-mono text-gray-900 break-all">
-                                  {c.name}
-                                </td>
-                                <td className="px-3 py-1.5 align-top text-gray-600 font-mono whitespace-nowrap">
-                                  {c.type || '—'}
-                                  {c.nullable === false && (
-                                    <span className="ml-1 text-rose-500" title="Required (NOT NULL)">*</span>
-                                  )}
-                                </td>
-                                <td className="px-3 py-1.5 align-top text-gray-600 leading-snug">
-                                  {c.comment || <span className="text-gray-400 italic">—</span>}
-                                </td>
-                              </tr>
-                            ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                  {tableDetails?.tags && Object.keys(tableDetails.tags).length > 0 && (
-                    <div className="mt-4">
-                      <SectionHeading icon={<Tag className="w-4 h-4" />} title="UC Tags" count={Object.keys(tableDetails.tags).length} />
-                      <div className="flex flex-wrap gap-2">
-                        {Object.entries(tableDetails.tags).map(([k, v]) => (
-                          <span key={k} className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-blue-50 text-blue-700 border border-blue-100 font-mono">
-                            {k}{v ? `=${v}` : ''}
-                          </span>
-                        ))}
+                      <div className="font-mono text-xs text-gray-600 truncate" title={`${s.catalog || ''}.${s.schema || ''}`}>
+                        {[s.catalog, s.schema].filter(Boolean).join('.') || s.host || '—'}
                       </div>
+                      {s.host && <div className="text-[11px] text-gray-400 mt-0.5">{s.host}</div>}
                     </div>
-                  )}
-                </section>
-              )}
-            </>
+                  );
+                })}
+              </div>
+            </section>
           )}
 
-          {/* ============== Data preview tab ============== */}
-          {/* Stays mounted (hidden) once opened so search, sort and filters survive tab switches. */}
-          {previewFqn && (
-            <section hidden={activeTab !== 'preview'}>
+          {/* Tags: live from Unity Catalog once loaded, else what the catalog sync cached. */}
+          {(displayTags.length > 0 || editLink) && (
+            <section>
+              <SectionHeading icon={<Tag className="w-4 h-4" />} title="Tags" count={displayTags.length || undefined} action={editLink} />
+              <div className="flex flex-wrap gap-2">
+                {displayTags.length === 0 && <p className="text-sm text-gray-500">No tags yet.</p>}
+                {displayTags.map((tag) => (
+                  <span key={tag} className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-medium bg-blue-50 text-blue-700 border border-blue-100 font-mono">
+                    {tag}
+                  </span>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Empty-state hint for sparse table-likes */}
+          {isTableLike && !asset.description && (!asset.tags || asset.tags.length === 0) && !asset.data_quality && (
+            <div className="bg-gray-50 border border-gray-200 border-dashed rounded-lg p-4 text-center">
+              <p className="text-sm text-gray-500">No additional metadata available for this {String(asset.type).toLowerCase()}.</p>
+            </div>
+          )}
+        </div>
+      ),
+    },
+    ...(hasSchema
+      ? [{
+          id: 'schema',
+          label: isDataset ? 'Schema' : 'Columns',
+          icon: TableIcon,
+          ...(schemaTabCount > 0 ? { count: schemaTabCount } : {}),
+          render: () => (
+            <div className="space-y-6">
+            {/* Dataset (contract YAML) view */}
+            {isDataset && schema.length > 0 && (
+              <section>
+                <SectionHeading
+                  icon={<TableIcon className="w-4 h-4" />}
+                  title="Tables & Columns"
+                  count={schema.length}
+                />
+                <p className="text-xs text-gray-500 mb-3">
+                  Click a table to see its columns, access groups, and tags. View the data flow visually in the Lineage tab.
+                </p>
+                <div className="space-y-2">
+                  {schema.map((tbl, i) => (
+                    <SchemaTableEntry
+                      key={tbl.id || i}
+                      tbl={tbl}
+                      expandedByDefault={schema.length === 1}
+                      workspaceUrl={workspaceUrl}
+                      catalog={primaryServer?.catalog}
+                      schema={primaryServer?.schema}
+                    />
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* UC table (live columns) view */}
+            {!isDataset && isTableLike && (
+              <section>
+                <SectionHeading
+                  icon={<Columns3 className="w-4 h-4" />}
+                  title="Columns"
+                  {...(tableColumns.length > 0 ? { count: tableColumns.length } : {})}
+                />
+                {isLoadingTableDetails && (
+                  <div className="flex items-center gap-2 text-sm text-gray-500 bg-gray-50 border border-gray-100 rounded-lg p-4">
+                    <Loader2 className="w-4 h-4 animate-spin" /> Loading table schema…
+                  </div>
+                )}
+                {!isLoadingTableDetails && tableDetailsError && (
+                  <div className="flex items-start gap-2 text-sm text-amber-800 bg-amber-50 border border-amber-100 rounded-lg p-3">
+                    <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-amber-600" />
+                    <span>{tableDetailsError}</span>
+                  </div>
+                )}
+                {!isLoadingTableDetails && !tableDetailsError && tableColumns.length === 0 && (
+                  <div className="bg-gray-50 border border-gray-200 border-dashed rounded-lg p-4 text-center">
+                    <p className="text-sm text-gray-500">No columns reported for this table.</p>
+                  </div>
+                )}
+                {tableColumns.length > 0 && (
+                  <div className="rounded-md border border-gray-200 overflow-hidden">
+                    <div className="bg-gray-50 px-3 py-2 border-b border-gray-200 text-[11px] font-semibold uppercase tracking-wide text-gray-500 flex items-center justify-between">
+                      <span className="flex items-center gap-1.5">
+                        <Columns3 className="w-3 h-3" /> {tableColumns.length} column{tableColumns.length === 1 ? '' : 's'}
+                      </span>
+                      {tableDetails?.owner && (
+                        <span className="normal-case font-normal text-gray-500">
+                          Owner: <span className="font-medium text-gray-700">{tableDetails.owner}</span>
+                        </span>
+                      )}
+                    </div>
+                    <table className="w-full text-xs">
+                      <thead className="bg-white text-gray-500 border-b border-gray-100">
+                        <tr>
+                          <th className="text-left font-medium px-3 py-1.5">Name</th>
+                          <th className="text-left font-medium px-3 py-1.5">Type</th>
+                          <th className="text-left font-medium px-3 py-1.5">Description</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-100">
+                        {[...tableColumns]
+                          .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+                          .map((c, i) => (
+                            <tr key={`${c.name}-${i}`} className="hover:bg-gray-50/60">
+                              <td className="px-3 py-1.5 align-top font-mono text-gray-900 break-all">
+                                {c.name}
+                                <ColumnKeyTags summary={tableSummary} column={c.name} />
+                              </td>
+                              <td className="px-3 py-1.5 align-top text-gray-600 font-mono whitespace-nowrap">
+                                {c.type || '—'}
+                                {c.nullable === false && (
+                                  <span className="ml-1 text-rose-500" title="Required (NOT NULL)">*</span>
+                                )}
+                              </td>
+                              <td className="px-3 py-1.5 align-top text-gray-600 leading-snug">
+                                {c.comment || <span className="text-gray-400 italic">—</span>}
+                              </td>
+                            </tr>
+                          ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+            )}
+            </div>
+          ),
+        }]
+      : []),
+    ...(previewFqn
+      ? [{
+          id: 'preview',
+          label: 'Data preview',
+          icon: Eye,
+          // Stays mounted once opened so search, sort and filters survive tab switches.
+          keepMounted: true,
+          render: () => (
+            <section>
               <SectionHeading icon={<Eye className="w-4 h-4" />} title="Data preview" />
               <DataPreview
                 key={previewFqn}
@@ -1472,10 +1390,15 @@ function DetailsModal({
                 onRequestAccess={canRequestAccess ? onRequestAccess : undefined}
               />
             </section>
-          )}
-
-          {/* ============== Lineage tab ============== */}
-          {activeTab === 'lineage' && hasLineage && (
+          ),
+        }]
+      : []),
+    ...(hasLineage
+      ? [{
+          id: 'lineage',
+          label: 'Lineage',
+          icon: Network,
+          render: () => (
             <section>
               <div className="mb-3">
                 <SectionHeading icon={<Network className="w-4 h-4" />} title="Lineage" />
@@ -1491,170 +1414,282 @@ function DetailsModal({
                 <LineageGraph seedTables={lineageSeeds} workspaceUrl={workspaceUrl} height="100%" />
               </div>
             </section>
-          )}
-
-          {/* ============== Quality tab ============== */}
-          {activeTab === 'quality' && hasQuality && (
-            <>
-              {(slaProperties.length > 0 || asset.sla) && (
-                <section>
-                  <SectionHeading icon={<Calendar className="w-4 h-4" />} title="Service Level" />
-                  {slaProperties.length > 0 ? (
-                    <div className="bg-white border border-gray-200 rounded-lg overflow-hidden">
-                      {slaProperties.map((sp, i) => (
-                        <div key={i} className="flex justify-between text-sm p-3 border-b border-gray-100 last:border-b-0">
-                          <span className="text-gray-500 capitalize">{String(sp.property || '').replace(/([A-Z])/g, ' $1').trim()}</span>
-                          <span className="font-medium text-gray-900">
-                            {sp.value} {sp.unit ? <span className="text-gray-500">{sp.unit}</span> : null}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-sm text-gray-700 bg-amber-50 text-amber-900 border border-amber-100 p-3 rounded-lg flex items-center">
-                      <Info className="w-4 h-4 mr-2 shrink-0 text-amber-600" />
-                      {asset.sla}
-                    </p>
-                  )}
-                </section>
-              )}
-              {asset.data_quality && Object.keys(asset.data_quality).length > 0 && (
-                <section>
-                  <SectionHeading icon={<Activity className="w-4 h-4" />} title="Data Quality" />
+          ),
+        }]
+      : []),
+    ...(tableFqn
+      ? [{
+          id: 'usedby',
+          label: 'Used by',
+          icon: LayoutDashboard,
+          ...(usedByCount ? { count: usedByCount } : {}),
+          render: () => <TableUsedBy fqn={tableFqn} onOpenAsset={onOpenAsset} />,
+        }]
+      : []),
+    ...(hasQuality
+      ? [{
+          id: 'quality',
+          label: 'Quality',
+          icon: Activity,
+          render: () => (
+            <div className="space-y-6">
+            {(slaProperties.length > 0 || asset.sla) && (
+              <section>
+                <SectionHeading icon={<Calendar className="w-4 h-4" />} title="Service Level" />
+                {slaProperties.length > 0 ? (
                   <div className="bg-white border border-gray-200 rounded-lg overflow-hidden">
-                    {Object.entries(asset.data_quality).map(([k, v], i, arr) => (
-                      <div key={k} className={`flex justify-between text-sm p-3 ${i === arr.length - 1 ? '' : 'border-b border-gray-100'}`}>
-                        <span className="text-gray-500 capitalize">{k.replace(/_/g, ' ')}</span>
-                        <span className="font-medium text-gray-900">{String(v)}</span>
+                    {slaProperties.map((sp, i) => (
+                      <div key={i} className="flex justify-between text-sm p-3 border-b border-gray-100 last:border-b-0">
+                        <span className="text-gray-500 capitalize">{String(sp.property || '').replace(/([A-Z])/g, ' $1').trim()}</span>
+                        <span className="font-medium text-gray-900">
+                          {sp.value} {sp.unit ? <span className="text-gray-500">{sp.unit}</span> : null}
+                        </span>
                       </div>
                     ))}
                   </div>
-                </section>
-              )}
-            </>
-          )}
+                ) : (
+                  <p className="text-sm text-gray-700 bg-amber-50 text-amber-900 border border-amber-100 p-3 rounded-lg flex items-center">
+                    <Info className="w-4 h-4 mr-2 shrink-0 text-amber-600" />
+                    {asset.sla}
+                  </p>
+                )}
+              </section>
+            )}
+            {asset.data_quality && Object.keys(asset.data_quality).length > 0 && (
+              <section>
+                <SectionHeading icon={<Activity className="w-4 h-4" />} title="Data Quality" />
+                <div className="bg-white border border-gray-200 rounded-lg overflow-hidden">
+                  {Object.entries(asset.data_quality).map(([k, v], i, arr) => (
+                    <div key={k} className={`flex justify-between text-sm p-3 ${i === arr.length - 1 ? '' : 'border-b border-gray-100'}`}>
+                      <span className="text-gray-500 capitalize">{k.replace(/_/g, ' ')}</span>
+                      <span className="font-medium text-gray-900">{String(v)}</span>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+            </div>
+          ),
+        }]
+      : []),
+    ...(hasTeam
+      ? [{
+          id: 'team',
+          label: 'Team & Support',
+          icon: Users,
+          render: () => (
+            <div className="space-y-6">
+            {team.length > 0 && (
+              <section>
+                <SectionHeading icon={<Users className="w-4 h-4" />} title="Team" count={team.length} />
+                <div className="border border-gray-200 rounded-lg overflow-hidden">
+                  {team.map((t, i) => (
+                    <div key={i} className="flex flex-wrap items-center justify-between gap-2 p-3 border-b border-gray-100 last:border-b-0 text-sm">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="font-medium text-gray-900 truncate">{t.username || t.name || '—'}</span>
+                        {t.role && (
+                          <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-gray-100 text-gray-700 border border-gray-200 capitalize">{t.role}</span>
+                        )}
+                      </div>
+                      {t.dateIn && <span className="text-xs text-gray-400">since {t.dateIn}</span>}
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+            {support.length > 0 && (
+              <section>
+                <SectionHeading title="Support" />
+                <div className="space-y-1.5">
+                  {support.map((s, i) => (
+                    <div key={i} className="text-sm flex items-center gap-2">
+                      {s.channel && <span className="font-medium text-gray-700 capitalize">{s.channel}:</span>}
+                      {s.url ? (
+                        <a href={s.url} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline truncate">{s.url}</a>
+                      ) : (
+                        <span className="text-gray-600">{s.tool || s.description || '—'}</span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+            {hasSupportContact && (
+              <section>
+                <SectionHeading title="Day-to-day support" />
+                <div className="text-sm space-y-1">
+                  {supportContact.name && <div className="font-medium text-gray-900">{supportContact.name}</div>}
+                  {supportContact.email && (
+                    <a href={`mailto:${supportContact.email}`} className="text-primary hover:underline">{supportContact.email}</a>
+                  )}
+                  {supportContact.notes && <p className="text-gray-600 whitespace-pre-line">{supportContact.notes}</p>}
+                </div>
+              </section>
+            )}
+            {authoritativeDefinitions.length > 0 && (
+              <section>
+                <SectionHeading icon={<LinkIcon className="w-4 h-4" />} title="References" count={authoritativeDefinitions.length} />
+                <div className="space-y-1.5 text-sm">
+                  {authoritativeDefinitions.map((d, i) => (
+                    <div key={i} className="flex flex-wrap items-center gap-2">
+                      {d.type && (
+                        <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-gray-100 text-gray-700 border border-gray-200 capitalize">
+                          {d.type}
+                        </span>
+                      )}
+                      {d.url ? (
+                        <a href={d.url} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline truncate">
+                          {d.url}
+                        </a>
+                      ) : (
+                        <span className="text-gray-700">{d.description || '—'}</span>
+                      )}
+                      {d.url && d.description && (
+                        <span className="text-xs text-gray-500 truncate basis-full sm:basis-auto">{d.description}</span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+            </div>
+          ),
+        }]
+      : []),
+  ];
+  // If contract loads asynchronously and adds new tabs, current tab may have
+  // become unavailable (e.g., user opened a non-contract asset, then tab list
+  // changed). Reset to overview if that happens.
+  useEffect(() => {
+    if (!tabs.some((t) => t.id === activeTab)) setActiveTab('overview');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tabs.length]);
 
-          {/* ============== Team & Support tab ============== */}
-          {activeTab === 'team' && hasTeam && (
-            <>
-              {team.length > 0 && (
-                <section>
-                  <SectionHeading icon={<Users className="w-4 h-4" />} title="Team" count={team.length} />
-                  <div className="border border-gray-200 rounded-lg overflow-hidden">
-                    {team.map((t, i) => (
-                      <div key={i} className="flex flex-wrap items-center justify-between gap-2 p-3 border-b border-gray-100 last:border-b-0 text-sm">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="font-medium text-gray-900 truncate">{t.username || t.name || '—'}</span>
-                          {t.role && (
-                            <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-gray-100 text-gray-700 border border-gray-200 capitalize">{t.role}</span>
-                          )}
-                        </div>
-                        {t.dateIn && <span className="text-xs text-gray-400">since {t.dateIn}</span>}
-                      </div>
-                    ))}
-                  </div>
-                </section>
-              )}
-              {support.length > 0 && (
-                <section>
-                  <SectionHeading title="Support" />
-                  <div className="space-y-1.5">
-                    {support.map((s, i) => (
-                      <div key={i} className="text-sm flex items-center gap-2">
-                        {s.channel && <span className="font-medium text-gray-700 capitalize">{s.channel}:</span>}
-                        {s.url ? (
-                          <a href={s.url} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline truncate">{s.url}</a>
-                        ) : (
-                          <span className="text-gray-600">{s.tool || s.description || '—'}</span>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </section>
-              )}
-              {hasSupportContact && (
-                <section>
-                  <SectionHeading title="Day-to-day support" />
-                  <div className="text-sm space-y-1">
-                    {supportContact.name && <div className="font-medium text-gray-900">{supportContact.name}</div>}
-                    {supportContact.email && (
-                      <a href={`mailto:${supportContact.email}`} className="text-primary hover:underline">{supportContact.email}</a>
-                    )}
-                    {supportContact.notes && <p className="text-gray-600 whitespace-pre-line">{supportContact.notes}</p>}
-                  </div>
-                </section>
-              )}
-              {authoritativeDefinitions.length > 0 && (
-                <section>
-                  <SectionHeading icon={<LinkIcon className="w-4 h-4" />} title="References" count={authoritativeDefinitions.length} />
-                  <div className="space-y-1.5 text-sm">
-                    {authoritativeDefinitions.map((d, i) => (
-                      <div key={i} className="flex flex-wrap items-center gap-2">
-                        {d.type && (
-                          <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-gray-100 text-gray-700 border border-gray-200 capitalize">
-                            {d.type}
-                          </span>
-                        )}
-                        {d.url ? (
-                          <a href={d.url} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline truncate">
-                            {d.url}
-                          </a>
-                        ) : (
-                          <span className="text-gray-700">{d.description || '—'}</span>
-                        )}
-                        {d.url && d.description && (
-                          <span className="text-xs text-gray-500 truncate basis-full sm:basis-auto">{d.description}</span>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </section>
-              )}
-            </>
-          )}
-        </div>
+  const contractFooter = (
+    <>
+    {isDataset && contract?.yaml_content && (
+      <button
+        onClick={() => {
+          const blob = new Blob([contract.yaml_content], { type: 'text/yaml' });
+          const url = URL.createObjectURL(blob);
+          window.open(url, '_blank');
+          setTimeout(() => URL.revokeObjectURL(url), 30_000);
+        }}
+        className="px-4 py-2 border border-gray-300 bg-white rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors flex items-center gap-2"
+      >
+        <FileText className="w-4 h-4" /> View Contract YAML
+      </button>
+    )}
+    {!isDataset && asset.certified && asset.contract_url && (
+      <a
+        href={asset.contract_url}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="px-4 py-2 border border-gray-300 bg-white rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors"
+      >
+        View Contract
+      </a>
+    )}
+    </>
+  );
+  const hasContractFooter = (isDataset && !!contract?.yaml_content) || (!isDataset && asset.certified && !!asset.contract_url);
 
-        {/* Footer */}
-        <div className="p-4 border-t border-gray-100 bg-gray-50 flex flex-wrap justify-end gap-3 shrink-0">
-          <button
-            onClick={onClose}
-            className="px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-100 transition-colors"
-          >
-            Close
-          </button>
-          {isDataset && contract?.yaml_content && (
-            <button
-              onClick={() => {
-                const blob = new Blob([contract.yaml_content], { type: 'text/yaml' });
-                const url = URL.createObjectURL(blob);
-                window.open(url, '_blank');
-                setTimeout(() => URL.revokeObjectURL(url), 30_000);
-              }}
-              className="px-4 py-2 border border-gray-300 bg-white rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors flex items-center gap-2"
-            >
-              <FileText className="w-4 h-4" /> View Contract YAML
-            </button>
+  return (
+    <SidePanel label={`${asset.table_name} details`} onClose={onClose}>
+      <AssetDetailShell
+        kindLabel={kindLabel(asset.type, displayType, isDataset)}
+        title={parsed?.dataProduct || asset.table_name}
+        subtitle={`${asset.catalog}.${asset.schema_name}${asset.table_name && !isDataset ? `.${asset.table_name}` : ''}`}
+        certified={asset.certified}
+        badges={
+          <>
+            {parsed?.version && (
+              <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-gray-100 text-gray-700 border border-gray-200">
+                <GitBranch className="w-3 h-3 mr-1" /> v{parsed.version}
+              </span>
+            )}
+            {parsed?.status && (
+              <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-blue-50 text-blue-700 border border-blue-100 capitalize">
+                {parsed.status}
+              </span>
+            )}
+            <ClaimStatus claim={claim} />
+          </>
+        }
+        domains={asset.domains ?? []}
+        subdomains={asset.subdomains ?? []}
+        info={[
+          { key: 'owner', icon: User, label: <>Owner: <strong className="text-slate-700">{asset.owner || 'Unknown'}</strong></> },
+          ...(asset.sla
+            ? [{ key: 'sla', icon: Clock, label: <>SLA: <strong className="text-slate-700">{asset.sla}</strong></> }]
+            : []),
+        ]}
+        infoExtra={tableFqn ? <TableSummaryStrip fqn={tableFqn} /> : null}
+        headerExtra={tableFqn ? <ModeledInMetricViews fqn={tableFqn} onSelect={onOpenAsset} variant="compact" /> : null}
+        actions={
+          <>
+            <PinButton asset={pinInputFromAsset(asset)} variant="labeled" className={`${ACTION_BUTTON_CLASS} gap-1.5`} />
+            {headerHref && (
+              <a href={headerHref} target="_blank" rel="noopener noreferrer" className={ACTION_BUTTON_CLASS} title={headerLinkLabel}>
+                <ExternalLink className={ACTION_ICON_CLASS} />
+                <span>{isDataset ? 'Open schema' : 'Open in Databricks'}</span>
+              </a>
+            )}
+            <CopyLinkButton
+              url={shareLink}
+              title="Copy a link to this asset"
+              className={ACTION_BUTTON_CLASS}
+              iconClassName={ACTION_ICON_CLASS}
+            />
+            {metadataEditPath && (
+              <Link to={metadataEditPath} className={ACTION_BUTTON_CLASS} title="Edit the description and tags in the Metadata Manager">
+                <Pencil className={ACTION_ICON_CLASS} /> <span>Edit</span>
+              </Link>
+            )}
+            {canReportIssue && (
+              <button
+                type="button"
+                onClick={() => setReportOpen(true)}
+                className={ACTION_BUTTON_CLASS}
+                title="Tell the team something is wrong with this data"
+              >
+                <Flag className={ACTION_ICON_CLASS} /> <span>Report issue</span>
+              </button>
+            )}
+            {/* Claim / release needs a Unity Catalog object to tag; the backend says what applies. */}
+            {(isTableLike || isMetricView) && (
+              <ClaimAction claim={claim} className={ACTION_BUTTON_CLASS} iconClassName={ACTION_ICON_CLASS} />
+            )}
+            <CommandCenterWidgetButton asset={asset} className={ACTION_BUTTON_CLASS} iconClassName={ACTION_ICON_CLASS} />
+            {canRequestAccess && (
+              <button type="button" onClick={onRequestAccess} className={PRIMARY_ACTION_CLASS}>
+                <Lock className="w-3.5 h-3.5" /> <span>Request Access</span>
+              </button>
+            )}
+          </>
+        }
+        onClose={onClose}
+        closeTitle="Close details"
+        tabs={tabs}
+        activeTab={activeTab}
+        onTabChange={(id) => setActiveTab(id as TabId)}
+        banner={
+          <>
+          {isDataset && isLoadingContract && (
+            <div className="flex items-center gap-2 text-sm text-gray-500 bg-gray-50 border border-gray-100 rounded-lg p-4">
+              <Loader2 className="w-4 h-4 animate-spin" /> Loading data contract…
+            </div>
           )}
-          {!isDataset && asset.certified && asset.contract_url && (
-            <a
-              href={asset.contract_url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="px-4 py-2 border border-gray-300 bg-white rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors"
-            >
-              View Contract
-            </a>
+          {isDataset && !isLoadingContract && contractError && (
+            <div className="flex items-start gap-2 text-sm text-amber-800 bg-amber-50 border border-amber-100 rounded-lg p-3">
+              <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-amber-600" />
+              <span>{contractError}</span>
+            </div>
           )}
-          {canRequestAccess && (
-            <button
-              onClick={onRequestAccess}
-              className="px-6 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary/90 transition-colors shadow-sm"
-            >
-              Request Access
-            </button>
-          )}
-        </div>
-      </div>
+          </>
+        }
+        footer={hasContractFooter ? contractFooter : null}
+      />
       {reportOpen && (
         <ReportIssueModal
           asset={{ id: asset.id, name: isDataset ? (parsed?.dataProduct || asset.table_name) : `${asset.catalog}.${asset.schema_name}.${asset.table_name}` }}
@@ -1662,6 +1697,92 @@ function DetailsModal({
         />
       )}
     </SidePanel>
+  );
+}
+
+/** A dashboard or app: opens in its own panel rather than the table one. */
+function isWorkspaceItem(asset: Pick<DataAsset, 'type'>): boolean {
+  return asset.type === 'dashboard' || asset.type === 'app';
+}
+
+/** "Table", "View", "Metric view"... for the badge row of a detail panel. */
+function kindLabel(type: string, displayType: string, isDataset: boolean): string {
+  if (isDataset) return displayType;
+  const t = String(type || '').toLowerCase();
+  if (t === 'metric_view') return 'Metric view';
+  if (t === 'view') return 'View';
+  if (t === 'materialized_view') return 'Materialized view';
+  if (t === 'streaming_table') return 'Streaming table';
+  return 'Table';
+}
+
+/** Primary / foreign key and column tags under a column's name, from the table summary. */
+function ColumnKeyTags({ summary, column }: { summary: TableSummaryResponse | null; column: string }) {
+  const { primaryKey, foreignKey, tags } = columnBadges(summary, column);
+  if (!primaryKey && !foreignKey && tags.length === 0) return null;
+  return (
+    <div className="mt-1 flex flex-wrap gap-1 font-sans">
+      {primaryKey && (
+        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+          <Key className="w-2.5 h-2.5" /> PK
+        </span>
+      )}
+      {foreignKey && (
+        <span
+          className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-indigo-50 text-indigo-800 border border-indigo-200"
+          title={foreignKey.references ? `References ${foreignKey.references}` : 'Foreign key'}
+        >
+          <LinkIcon className="w-2.5 h-2.5" /> FK{foreignKey.references ? ` → ${foreignKey.references.split('.').pop()}` : ''}
+        </span>
+      )}
+      {tags.map(({ key, value }) => (
+        <span key={key} className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-blue-50 text-blue-700 border border-blue-100 font-mono">
+          {value ? `${key}=${value}` : key}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** A table's "Used by" tab: the metric views built on it, then what reads it (dashboards, notebooks, jobs). */
+function TableUsedBy({ fqn, onOpenAsset }: { fqn: string; onOpenAsset?: (id: string) => void }) {
+  const { data, loading, error } = useTableLineage(fqn);
+  const items = usedByFromConsumers(data?.consumers);
+  const partial = !!data?.error && data.source !== 'system_table';
+  return (
+    <div className="space-y-6">
+      <section>
+        <SectionHeading icon={<TrendingUp className="w-4 h-4" />} title="Metric views built on this table" />
+        <ModeledInMetricViews fqn={fqn} onSelect={onOpenAsset} />
+      </section>
+      <section>
+        <SectionHeading
+          icon={<LayoutDashboard className="w-4 h-4" />}
+          title="Dashboards, notebooks and jobs"
+          count={items.length || undefined}
+        />
+        {loading && (
+          <div className="flex items-center gap-2 text-sm text-gray-500 bg-gray-50 border border-gray-100 rounded-lg p-4">
+            <Loader2 className="w-4 h-4 animate-spin" /> Reading lineage with your permissions…
+          </div>
+        )}
+        {!loading && error && <p className="text-sm text-amber-800">Couldn’t read what uses this table: {error}</p>}
+        {!loading && !error && (
+          <>
+            {partial && (
+              <p className="text-xs text-gray-500 mb-3">
+                Live lineage isn’t available for you here, so this lists only the dashboards the catalog sync
+                found reading this table directly.
+              </p>
+            )}
+            <UsedByList
+              items={items}
+              emptyText="Nothing recorded in lineage reads this table directly. Dashboards that reach it through a metric view are listed on that metric view."
+            />
+          </>
+        )}
+      </section>
+    </div>
   );
 }
 

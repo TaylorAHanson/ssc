@@ -498,11 +498,30 @@ export interface DriftEntry {
   exempt: boolean;
 }
 
+/** A tag a table or schema gets from its schema or catalog; Unity Catalog won't remove it from the child. */
+export interface InheritedTag {
+  key: string;
+  value?: string | null;
+  /** The catalog or schema name it comes from. */
+  source: string;
+  source_type: 'catalog' | 'schema';
+}
+
+/** A Databricks Discover domain or subdomain and its key-only tag (`Supply Chain`, `Supply Chain/Procurement`). */
+export interface DomainTag {
+  key: string;
+  kind: 'domain' | 'subdomain';
+  name: string;
+  parent_key?: string | null;
+}
+
 export interface ObjectDetail {
   key: ObjectKey;
   fqn_key: string;
   desired?: DesiredState | null;
   observed?: ObservedState | null;
+  /** Tags from the schema or catalog, read only here; empty for catalogs and columns. Absent from older servers. */
+  inherited_tags?: InheritedTag[];
   drift: DriftEntry[];
   columns: ObjectSummary[];
   owner_groups: string[];

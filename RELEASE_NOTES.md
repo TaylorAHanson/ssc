@@ -13,6 +13,28 @@ Format rules (the app parses this file, so keep to them):
   before), and what the reader will notice or should do now.
 - Anything above the first `##` heading (this preamble) is not shown in the app.
 
+## 3.8.0 — 2026-12-01
+
+### Discover
+
+- **Tables now get the same detail panel as metric views.** A table's panel used to leave out what made a metric view's useful: its domain in the header, who uses it, and which metric views are built on it. Tables, metric views, dashboards and apps now share one layout, with the same header and one row of actions (Pin, Open, Copy link, Edit, Report issue, Claim, Request access). A table's header also shows when its data last changed, its size and its key, all read with your own permissions. That date is separate from "Last synced", which only says when the catalog's listing refreshed.
+- **New "Used by" tab on tables.** It was hard to tell whether a table mattered to anyone before changing or retiring it. The tab lists the metric views built on the table, then the dashboards, notebooks and jobs that read it, each with a link. Table cards also show how many dashboards use them, and the lineage graph now ends at the dashboards and jobs that read the data. Dashboards that reach a table only through a metric view are listed on that metric view, and a domain's dashboard count still counts only those.
+- **Metric views gain tags, Edit and Report issue.** These used to be available only when a metric view happened to open in the table panel, such as from a search. The new **Tags & governance** tab shows its tags, quality checks and service level, and **Edit** and **Report issue** are in its action bar.
+- **The Columns tab shows keys and column tags.** Primary and foreign keys and each column's tags now appear under the column name, so you no longer need to open the table in Databricks to find how it joins. The table's own tags are shown once, on the **Overview** tab, instead of twice.
+- **Dashboards show what they're built on, and open in a panel.** Dashboard cards now list the metric views and tables they read, and selecting one opens it. Select **Details** for a panel you can pin or copy a link to; before, dashboards and apps could only be opened in Databricks. App cards also show who created the app.
+- **Claim data that has no subdomain.** Data tagged straight into a domain, or in **Other**, had nobody below the domain owner answering for it, and the only fix was tagging it by hand in Databricks. Tables, views and metric views not in a subdomain now show **Claim this data**. Choose a subdomain you own, or one nobody owns yet, and the domain's owners get an approval request. Once approved, the data gets that subdomain's tag and its owners become the data's owners; claiming into a subdomain nobody owned also makes you its business owner. The data moves on the Discover page after the next catalog refresh, and until then its header shows the claim's status.
+- **Release a claim.** Subdomain owners can select **Release claim** to send data back to its domain, for example when another team takes it over. It needs no approval when you own the subdomain, and the subdomain's owners don't change. Data that's in a subdomain because of its schema's or catalog's tag has to be released on that schema or catalog instead.
+- **New "Create widget in Command Center" button.** Turning a table or metric view you found here into a Command Center widget used to mean copying its name across and describing it from scratch. Tables, views and metric views can now have **Create widget in Command Center**, which opens the Command Center's Widget Studio in a new tab with a request about that data ready to send. Only the asset's name and a link back here are passed, never data, and nothing runs until you send the request yourself. It's off until an Application Admin turns it on and sets the Command Center link.
+
+### Metadata Manager
+
+- **Discover domain tags now show up in the Metadata Manager.** A table that's in a domain because its schema or catalog carries the domain tag used to show no tags here, because Unity Catalog lists a tag only where it was set. Table and schema pages now show an **Inherited** row with those tags and a link to the schema or catalog they come from. They're read-only here because Unity Catalog won't remove an inherited tag from one table; change them on the schema or catalog. Domain and subdomain tags are also marked with a domain icon, and hovering one shows which domain it belongs to.
+- **You can now add tags whose keys contain spaces, such as Discover domain tags.** The editor used to reject any key with a space, even though Unity Catalog allows them and most domain names have one. **Add tag** now also suggests your Discover domains and subdomains and reminds you that domain tags are key-only, so you leave the value blank. Spaces at the start or end of a key are still trimmed.
+
+### Admin
+
+- **New settings for the Discover changes above.** Under **Data Catalog**, **Find dashboards for tables and views** (on by default) lets the catalog refresh record the dashboards that read each table; turn it off to skip that extra lineage query. **Metric views checked per table** (default 100) caps how many metric view definitions are read to find the ones built on a table, and 0 turns that lookup off. **Claim approver group (fallback)** decides who approves a claim when the domain has no owner; left blank, the metadata governance group does. The **Create widget in Command Center** switch is under **Features & Navigation**, and **Command Center link** is under **Links & Embedded Apps**.
+
 ## 3.7.0 — 2026-12-01
 
 ### Context Catalog

@@ -56,6 +56,11 @@ from app.workflows.tools.code_review import (
     ReviewAppCodeInput,
     review_databricks_app_code,
 )
+from app.workflows.tools.discover_claims import (
+    prepare_data_claim,
+    record_data_claim,
+    set_subdomain_owner,
+)
 from app.workflows.tools.github import (
     GithubAccessInput,
     GithubAddTeamMembersInput,
@@ -178,6 +183,10 @@ __all__ = [
     # Metadata change requests
     "prepare_metadata_change",
     "record_metadata_change",
+    # Discover data claims
+    "prepare_data_claim",
+    "record_data_claim",
+    "set_subdomain_owner",
     # Former tool names (old -> current), resolved by the tool registry
     "RENAMED_TOOLS",
     # Sentinel

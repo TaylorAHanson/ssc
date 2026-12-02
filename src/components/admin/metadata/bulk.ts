@@ -54,7 +54,7 @@ export function parseTagList(text: string): { tags: Tags; error: string | null }
     const eq = part.indexOf('=');
     const key = (eq < 0 ? part : part.slice(0, eq)).trim();
     if (!key) return { tags: {}, error: `“${part}” has no key.` };
-    if (/\s/.test(key)) return { tags: {}, error: `Tag keys can’t contain spaces (“${key}”).` };
+    if (/[\t\r]/.test(key)) return { tags: {}, error: `Tag keys can’t contain tabs (“${key}”).` };
     tags[key] = eq < 0 ? null : part.slice(eq + 1).trim();
   }
   return { tags, error: null };
@@ -139,7 +139,9 @@ export function parseSheet(text: string): SheetParse | null {
     .filter(({ key, i }) => key && ![nameAt, columnAt, commentAt, tagsAt].includes(i));
   const badKey = tagCols.find(({ key }) => /\s/.test(key));
   if (badKey) {
-    result.errors.push(`Header “${badKey.key}” has a space. Tag keys can’t contain spaces.`);
+    result.errors.push(
+      `Header “${badKey.key}” has a space. Tag columns need a key without spaces; for a key with spaces, such as a Discover domain, put it in the tags column (e.g. “Supply Chain; tier=gold”).`,
+    );
     return result;
   }
   result.tagKeys = tagCols.map((c) => c.key);

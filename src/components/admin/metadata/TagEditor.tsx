@@ -4,8 +4,8 @@ import type { SecurableType } from '../../../types/metadata';
 import { cn } from '../../../lib/utils';
 import { Button } from '../../ui/button';
 import { Input } from '../../ui/input';
-import { useMetadata } from './context';
-import { policyApplies, policyFor, settableKeys, tagProblem } from './format';
+import { useDomainTag, useMetadata } from './context';
+import { domainTagTitle, policyApplies, policyFor, settableKeys, tagProblem } from './format';
 
 const SELECT_CLASS =
   'rounded-md border border-gray-300 bg-white px-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
@@ -21,7 +21,7 @@ export function AddTagForm({ onAdd, submitLabel = 'Add', compact, securableTypes
   /** The kinds of object the tag goes on; narrows the key dropdown. Empty = any. */
   securableTypes?: SecurableType[];
 }) {
-  const { config, keys } = useMetadata();
+  const { config, keys, domains } = useMetadata();
   const [key, setKey] = useState('');
   const [value, setValue] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -31,11 +31,15 @@ export function AddTagForm({ onAdd, submitLabel = 'Add', compact, securableTypes
   const choices = knownOnly ? settableKeys(config, securableTypes) : [];
   const policy = policyFor(config, k);
   const info = keys.find((i) => i.key === k);
+  const domain = useDomainTag(k);
+  // Discover domain keys nobody has set here yet, so they can be picked like any other key.
+  const domainChoices = Object.values(domains).filter((d) => !keys.some((i) => i.key.toLowerCase() === d.key.toLowerCase()));
   const valueOptions = policy?.allowed_values.length ? policy.allowed_values : info?.values.map((v) => v.value) ?? [];
   const valueRequired = !!policy?.value_required;
   const valueMissing = valueRequired && !value.trim();
   const requiredHere = !!policy?.required && (!securableTypes.length || securableTypes.some((t) => policyApplies(policy, t)));
   const notes = [
+    domain && `${domainTagTitle(domain)} Domain tags are key only, so leave the value blank.`,
     policy?.description,
     policy?.sensitive && 'Changing this key needs approval unless you’re an owner allowed to set it.',
     requiredHere && 'This is a required tag: once added, it can’t be removed.',
@@ -92,6 +96,11 @@ export function AddTagForm({ onAdd, submitLabel = 'Add', compact, securableTypes
               {keys.filter((i) => !i.exempt).map((i) => (
                 <option key={i.key} value={i.key}>
                   {i.policy?.description ?? `${i.count} objects`}
+                </option>
+              ))}
+              {domainChoices.map((d) => (
+                <option key={d.key} value={d.key}>
+                  {d.kind === 'subdomain' ? 'Discover subdomain' : 'Discover domain'}
                 </option>
               ))}
             </datalist>

@@ -1,4 +1,4 @@
-import { ShieldCheck, ExternalLink, ChevronRight, User } from 'lucide-react';
+import { ShieldCheck, ExternalLink, ChevronRight, User, LayoutDashboard } from 'lucide-react';
 import type { DataAsset } from '../../services/api';
 import { assetWorkspaceUrl } from '../../lib/databricksLinks';
 import { AssetTypeBadge } from '../../lib/assetTypes';
@@ -17,6 +17,8 @@ interface AssetCardProps {
 /** Card for a table or view — the same shape as MetricViewCard so both sections read alike. */
 export function AssetCard({ asset, workspaceUrl, isSelected = false, onSelect, context }: AssetCardProps) {
   const href = assetWorkspaceUrl(workspaceUrl, asset);
+  // Dashboards that read this table directly, from the catalog sync's lineage.
+  const dashboards = asset.downstream_dashboards?.length ?? 0;
 
   return (
     <div
@@ -63,6 +65,12 @@ export function AssetCard({ asset, workspaceUrl, isSelected = false, onSelect, c
           <p className="text-xs text-slate-600 line-clamp-3 mb-4 leading-relaxed">{asset.description}</p>
         ) : (
           <p className="mb-4 text-[11px] text-slate-400 italic">No description.</p>
+        )}
+        {dashboards > 0 && (
+          <div className="mb-3 inline-flex items-center gap-1 text-[11px] text-slate-500" title="Dashboards that read this table directly">
+            <LayoutDashboard className="w-3 h-3 text-slate-400" />
+            Used by {dashboards} {dashboards === 1 ? 'dashboard' : 'dashboards'}
+          </div>
         )}
       </div>
 

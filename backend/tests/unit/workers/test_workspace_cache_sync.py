@@ -99,7 +99,27 @@ def test_one_sync_run_writes_assets_and_workspaces(session_factory, monkeypatch)
 
     assert _assets(session_factory) == ["main.sales.orders"]
     assert _workspace_ids() == ["42"]
-    assert len(_non_scope_tag_queries(provider)) == 2
+    # The asset listing, one lineage query for the tables' dashboards, and the
+    # workspace list: once to warm the empty cache before lineage, once to refresh it.
+    queries = _non_scope_tag_queries(provider)
+    assert len(queries) == 4
+    assert sum("table_lineage" in q for q in queries) == 1
+    assert sum("workspaces_latest" in q for q in queries) == 2
+
+
+def test_table_dashboard_lineage_can_be_switched_off(session_factory, monkeypatch):
+    provider = _provider(monkeypatch)
+    monkeypatch.setattr(settings, "DATA_ASSET_TABLE_DASHBOARD_LINEAGE", False)
+
+    asyncio.run(sync_data_assets.sync_data_assets_task(force=True))
+
+    queries = _non_scope_tag_queries(provider)
+    assert len(queries) == 2 and not any("table_lineage" in q for q in queries)
+    db = session_factory()
+    try:
+        assert db.query(DataAssetModel).one().downstream_dashboards is None
+    finally:
+        db.close()
 
 
 def test_empty_workspace_cache_is_filled_before_dashboard_lineage(session_factory, monkeypatch):
@@ -139,7 +159,9 @@ def test_switched_off_cache_is_not_refreshed(session_factory, monkeypatch):
     asyncio.run(sync_data_assets.sync_data_assets_task(force=True))
 
     assert _workspace_ids() == []
-    assert len(_non_scope_tag_queries(provider)) == 1
+    # The asset listing and the tables' dashboard lineage; no workspace reads.
+    queries = _non_scope_tag_queries(provider)
+    assert len(queries) == 2 and not any("workspaces_latest" in q for q in queries)
 
 
 def test_boot_with_fresh_assets_still_warms_an_empty_workspace_cache(session_factory, monkeypatch):

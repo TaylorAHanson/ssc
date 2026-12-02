@@ -4,7 +4,7 @@ from typing import Any, Dict, List
 from fastapi import APIRouter
 from app.core.config import settings, _yaml_config, dev_features_allowed
 from app.core.settings_store import effective_ui_tabs
-from app.core.links import genie_one_url
+from app.core.links import command_center_url, genie_one_url
 from app.core.support import get_support_contact
 from app.api.v1.client_events import client_events_enabled
 
@@ -115,6 +115,9 @@ async def get_branding():
         "embedded_apps": _embedded_apps(),
         # Account-level Genie One (the sidebar's Genie One link); "" hides it.
         "genie_one_url": genie_one_url(),
+        # Command Center base address for Discover's "Create widget" handoff;
+        # the button also needs features.command_center_widgets. "" hides it.
+        "command_center_url": command_center_url(),
         "features": _yaml_config.get("features", {}),
         "tools": _yaml_config.get("tools", {}),
         # Tabs owned by a capability whose feature flag is off are reported

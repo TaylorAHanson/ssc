@@ -11,15 +11,21 @@ import ReactFlow, {
 } from 'reactflow';
 import 'reactflow/dist/style.css';
 import {
+    AppWindow,
     ChevronLeft,
     ChevronRight,
+    Code2,
     ExternalLink,
+    LayoutDashboard,
     Loader2,
     Lock,
+    NotebookPen,
     Star,
     TableIcon,
+    Workflow,
+    type LucideIcon,
 } from 'lucide-react';
-import { api, type TableLineageResponse } from '../../services/api';
+import { api, type LineageConsumer, type TableLineageResponse } from '../../services/api';
 import { catalogExplorerUrl } from '../../lib/databricksLinks';
 import { errorMessage } from '../../lib/errors';
 
@@ -53,6 +59,8 @@ export interface LineageSeedTable {
     upstreams?: string[];
     /** Optional pre-known downstream neighbors (FQNs) from the contract YAML. */
     downstreams?: string[];
+    /** Optional pre-known readers that aren't tables (e.g. a metric view's dashboards). */
+    consumers?: LineageConsumer[];
 }
 
 export interface LineageGraphProps {
@@ -207,7 +215,69 @@ function LineageNode({ data }: NodeProps<LineageNodeData>) {
     );
 }
 
-const nodeTypes = { lineage: LineageNode };
+const CONSUMER_ICONS: Record<string, LucideIcon> = {
+    dashboard: LayoutDashboard,
+    legacy_dashboard: LayoutDashboard,
+    app: AppWindow,
+    notebook: NotebookPen,
+    job: Workflow,
+    pipeline: Workflow,
+    query: Code2,
+};
+
+const CONSUMER_LABELS: Record<string, string> = {
+    dashboard: 'Dashboard',
+    legacy_dashboard: 'Legacy dashboard',
+    app: 'App',
+    notebook: 'Notebook',
+    job: 'Job',
+    pipeline: 'Pipeline',
+    query: 'Query',
+};
+
+interface ConsumerNodeData {
+    label: string;
+    kind: string;
+    url: string | null;
+}
+
+/** An end point of the graph: a dashboard, notebook, job or query that reads a table. */
+function ConsumerNode({ data }: NodeProps<ConsumerNodeData>) {
+    const Icon = CONSUMER_ICONS[data.kind] ?? Code2;
+    return (
+        <div className="rounded-lg border border-dashed border-amber-300 bg-amber-50/40 shadow-sm w-[240px] text-left">
+            <Handle type="target" position={Position.Left} style={{ background: '#d97706', width: 8, height: 8 }} />
+            <div className="px-3 py-2 flex items-start gap-2">
+                <Icon className="w-4 h-4 mt-0.5 shrink-0 text-amber-600" />
+                <div className="min-w-0 flex-1">
+                    <div className="text-sm font-semibold text-gray-900 truncate" title={data.label}>{data.label}</div>
+                    <div className="text-[10px] uppercase tracking-wide text-amber-700">
+                        {CONSUMER_LABELS[data.kind] ?? data.kind}
+                    </div>
+                </div>
+                {data.url && (
+                    <a
+                        href={data.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        className="inline-flex items-center px-1.5 py-0.5 rounded text-gray-500 hover:text-primary hover:bg-white"
+                        title={`Open this ${(CONSUMER_LABELS[data.kind] ?? 'item').toLowerCase()}`}
+                        aria-label="Open"
+                    >
+                        <ExternalLink className="w-3 h-3" />
+                    </a>
+                )}
+            </div>
+        </div>
+    );
+}
+
+const nodeTypes = { lineage: LineageNode, consumer: ConsumerNode };
+
+function consumerNodeId(c: LineageConsumer): string {
+    return `consumer:${c.type}:${c.id}`;
+}
 
 // ---------------------------------------------------------------------------
 // Internal model: track column placement so layout works as we expand
@@ -220,6 +290,8 @@ interface InternalNode {
     classification?: string | null;
     upstreamLoaded: boolean;
     downstreamLoaded: boolean;
+    /** Set for a dashboard / notebook / job end point rather than a table. */
+    consumer?: LineageConsumer;
 }
 
 function layoutNodes(
@@ -227,7 +299,7 @@ function layoutNodes(
     isLoadingFqn: string | null,
     workspaceUrl: string,
     onExpand: (fqn: string, dir: 'upstream' | 'downstream') => void,
-): Node<LineageNodeData>[] {
+): Node<LineageNodeData | ConsumerNodeData>[] {
     // Group by column to compute Y positions.
     const byColumn = new Map<number, InternalNode[]>();
     for (const n of internal.values()) {
@@ -236,14 +308,25 @@ function layoutNodes(
         byColumn.set(n.column, list);
     }
 
-    const nodes: Node<LineageNodeData>[] = [];
+    const nodes: Node<LineageNodeData | ConsumerNodeData>[] = [];
     for (const [col, list] of byColumn.entries()) {
-        list.sort((a, b) => a.fqn.localeCompare(b.fqn));
+        // Tables first, then the dashboards / notebooks / jobs that read them.
+        list.sort((a, b) => Number(!!a.consumer) - Number(!!b.consumer) || a.fqn.localeCompare(b.fqn));
         const colHeight = list.length * ROW_HEIGHT;
         list.forEach((n, idx) => {
             const { catalog, schema, table } = splitFqn(n.fqn);
             const y = idx * ROW_HEIGHT - colHeight / 2;
             const x = col * COL_WIDTH;
+            if (n.consumer) {
+                nodes.push({
+                    id: n.fqn,
+                    type: 'consumer',
+                    position: { x, y },
+                    draggable: true,
+                    data: { label: n.consumer.name, kind: n.consumer.type, url: n.consumer.url },
+                });
+                return;
+            }
             nodes.push({
                 id: n.fqn,
                 type: 'lineage',
@@ -341,6 +424,15 @@ export function LineageGraph({ seedTables, workspaceUrl, height = '100%' }: Line
                     animated: false,
                 });
             });
+            (s.consumers ?? []).forEach((c) => {
+                const id = consumerNodeId(c);
+                if (!next.has(id)) {
+                    next.set(id, { fqn: id, column: 1, role: 'neighbor', upstreamLoaded: true,
+                        downstreamLoaded: true, consumer: c });
+                }
+                seedEdges.push({ id: `${s.fqn}->${id}`, source: s.fqn, target: id, animated: false,
+                    style: { strokeDasharray: '4 3' } });
+            });
             // If user provided arrays, mark seed as loaded for that side so
             // we don't double-fetch the same hop.
             if (s.upstreams) {
@@ -399,6 +491,16 @@ export function LineageGraph({ seedTables, workspaceUrl, height = '100%' }: Line
                             });
                         }
                     });
+                    // Readers that aren't tables end the graph on the consumer side.
+                    if (direction === 'downstream') {
+                        (resp.consumers ?? []).forEach((c) => {
+                            const id = consumerNodeId(c);
+                            if (!next.has(id)) {
+                                next.set(id, { fqn: id, column: targetColumn, role: 'neighbor',
+                                    upstreamLoaded: true, downstreamLoaded: true, consumer: c });
+                            }
+                        });
+                    }
 
                     const updated = { ...center };
                     if (direction === 'upstream') updated.upstreamLoaded = true;
@@ -421,6 +523,16 @@ export function LineageGraph({ seedTables, workspaceUrl, height = '100%' }: Line
                             animated: false,
                         });
                     });
+                    if (direction === 'downstream') {
+                        (resp.consumers ?? []).forEach((c) => {
+                            const target = consumerNodeId(c);
+                            const id = `${fqn}->${target}`;
+                            if (ids.has(id)) return;
+                            ids.add(id);
+                            additions.push({ id, source: fqn, target, animated: false,
+                                style: { strokeDasharray: '4 3' } });
+                        });
+                    }
                     return [...prev, ...additions];
                 });
             } catch (e) {

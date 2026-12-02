@@ -78,24 +78,41 @@ one to see what it does.
 
 ## Asset details
 
-Click an asset to open its details. Depending on the asset, you'll see some of
-these tabs:
+Click an asset to open its details. Tables, views, metric views, dashboards
+and apps all open in the same layout:
+
+- **The header** shows the asset's domain and subdomain, its owner and its
+  service level. For a table it also shows when the data last changed, its
+  size and its key, read with your own permissions (this is separate from
+  **Last synced**, which says when the catalog's listing refreshed), and the
+  metric views built on it.
+- **The action bar** has **Pin**, **Open in Databricks**, **Copy link**,
+  **Edit** (if you can use the [Metadata Manager](admin/metadata-manager.md)),
+  **Report issue**, **Claim this data** or **Release claim** where it applies
+  (see [Claim data](#claim-data)), and **Request Access**.
+
+Below that, you'll see some of these tabs, depending on the asset:
 
 - **Overview**: the description, owner and tags. The owner is the business
   owner of the asset's subdomain, or of its domain if the subdomain has none.
   When Databricks has neither, it shows the owner recorded on the asset
-  itself, which is often a service principal's ID. If you can use the
-  [Metadata Manager](admin/metadata-manager.md), **Edit** beside the
-  description and tags opens the table, view or metric view there so you can
-  change them.
-- **Columns** (or **Schema** for a dataset): the fields it contains.
+  itself, which is often a service principal's ID.
+- **Columns** (or **Schema** for a dataset): the fields it contains. Primary
+  keys (PK), foreign keys (FK) and column tags appear under each column's
+  name.
+- **Used by** (tables, views and metric views): the metric views built on a
+  table, then the dashboards, notebooks and jobs that read it directly. If
+  the list of metric views may be incomplete it says "At least", and metric
+  views you can't read aren't listed. If live lineage isn't available to
+  you, it lists only the dashboards the last catalog refresh recorded.
 - **Lineage**: where the data comes from and what uses it. Click **Sources**
   on a table to see what feeds it, or **Consumers** to see what depends on it.
-  If Databricks doesn't let {{brand_name}} read live lineage on your behalf,
-  the tab reads Databricks' lineage records with your own permissions
-  instead. If that isn't possible either, it shows what the last catalog
-  refresh recorded and says so. A note on the tab tells you which one you're
-  seeing. None of this means you lack access to the table: if
+  Dashboards, notebooks, jobs and queries that read the data end the graph,
+  each with a link. If Databricks doesn't let {{brand_name}} read live lineage
+  on your behalf, the tab reads Databricks' lineage records with your own
+  permissions instead. If that isn't possible either, it shows what the last
+  catalog refresh recorded and says so. A note on the tab tells you which one
+  you're seeing. None of this means you lack access to the table: if
   **Data preview** shows rows, you can query it.
 - **Data preview** (tables and views): a sample of the rows, read with your
   own permissions, so you only see data you're allowed to query. Search
@@ -108,18 +125,22 @@ these tabs:
   type, the view's stored definition no longer matches its source, and every
   query of it fails until it's recreated. Ask its owner (on the **Overview**
   tab) to recreate it.
+- **Tags & governance** (metric views): its tags, quality checks, service
+  level and when the catalog last refreshed.
 - **Quality**: service levels and data quality checks, where they're defined.
 - **Team & Support**: the people responsible for a dataset and how to get
   help, plus the day-to-day support contact your administrator has set.
 
-The **Open in Catalog Explorer** link beside the asset's name opens it in
-Databricks.
+Dashboard cards show what each dashboard is built on: select a chip to open
+that metric view or table. App cards show who created the app. Select
+**Details** on a card for a panel you can pin or copy a link to, or **Open
+dashboard** / **Launch app** to go to Databricks.
 
 ### Report a data issue
 
 If something is wrong with a table, view, metric view or data set, such as
-stale rows, wrong numbers or missing data, select **Report data issue** next
-to **Pin**. Say what's wrong in a few words and add detail if you can. The
+stale rows, wrong numbers or missing data, select **Report issue** in the
+action bar. Say what's wrong in a few words and add detail if you can. The
 team is emailed and given a task to look into it; you can follow it under
 **Requests**. The request names the data's owner so the team knows who to
 contact.
@@ -135,6 +156,35 @@ to open it, or its **×** to unpin it. Pins stay on one line: if they don't
 all fit, the rest appear under **+N**. Your pins follow you between browsers
 and devices. If a pinned asset is removed from the catalog, it's shown
 crossed out until you unpin it.
+
+## Claim data
+
+Data in a domain but not in a subdomain, or in **Other**, has no subdomain
+owner answering for it. Open it and select **Claim this data**, then choose
+the subdomain it belongs to. Subdomains you own are listed first. A subdomain
+with no owner can be chosen too, and approving the claim makes you its
+business owner. Subdomains other people own are shown but can't be chosen.
+
+The domain's business owners approve the request; if you're one of them, it
+goes straight through. Follow it under **Requests**. After approval the asset
+gets the subdomain's tag, and Discover shows the move after the next catalog
+refresh. Until then the asset's header says **Claim pending** or **Claim
+approved**. If Unity Catalog refuses the tag, it shows **Claim not applied**
+with the reason.
+
+To undo a claim, a subdomain owner selects **Release claim**. The asset goes
+back to its domain, and the subdomain's owners don't change. If the asset is
+in the subdomain because its schema or catalog carries the tag, release it
+there instead.
+
+## Build a Command Center widget
+
+If your admin has turned it on, a table's, view's or metric view's action bar
+has **Create widget in Command Center**. It opens the Command Center's Widget
+Studio in a new tab with a request about that asset already written. Read it,
+change it if you like, and send it there; the studio reads the data as you,
+so it sees only what you can. Only the asset's name and a link back to
+{{brand_name}} are passed.
 
 ## Assets you won't see here
 

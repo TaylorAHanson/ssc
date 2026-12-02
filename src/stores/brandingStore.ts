@@ -38,6 +38,8 @@ interface BrandingState {
     embeddedApps: EmbeddedApp[];
     /** Account-level Genie One, set in Admin → Settings; '' hides the sidebar link. */
     genieOneUrl: string;
+    /** Command Center base address (Admin → Settings); '' hides Create widget in Command Center. */
+    commandCenterUrl: string;
     features: Record<string, boolean>;
     tools: Record<string, boolean>;
     uiTabs: Record<string, boolean>;
@@ -68,6 +70,7 @@ export const useBrandingStore = create<BrandingState>((set) => ({
     supportContact: { name: '', email: '', notes: '' },
     embeddedApps: [],
     genieOneUrl: '',
+    commandCenterUrl: '',
     features: {},
     tools: {},
     uiTabs: {},
@@ -113,6 +116,7 @@ export const useBrandingStore = create<BrandingState>((set) => ({
                             : undefined,
                     })),
                 genieOneUrl: branding.genie_one_url || '',
+                commandCenterUrl: branding.command_center_url || '',
                 features: branding.features || {},
                 tools: branding.tools || {},
                 uiTabs: branding.ui?.tabs || {},

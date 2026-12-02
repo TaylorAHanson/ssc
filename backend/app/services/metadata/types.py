@@ -752,11 +752,41 @@ class DriftEntry(BaseModel):
     exempt: bool = False
 
 
+class InheritedTag(BaseModel):
+    """A tag a table or schema carries because its schema or catalog does.
+
+    Unity Catalog applies a catalog's or schema's tags to everything in it, but
+    ``information_schema`` lists them only on the object they were set on, and an
+    inherited tag can't be removed from the child. The nearest level wins; a key the
+    object has itself isn't inherited.
+    """
+
+    key: str
+    value: Optional[str] = None
+    source: str  # the catalog or schema name it comes from
+    source_type: Literal["catalog", "schema"]
+
+
+class DomainTag(BaseModel):
+    """A Databricks Discover domain or subdomain and the key-only tag that puts assets in it.
+
+    A domain's tag key is its name, e.g. ``Supply Chain``; a subdomain's is
+    ``{parent tag key}/{name}``, e.g. ``Supply Chain/Procurement``.
+    """
+
+    key: str
+    kind: Literal["domain", "subdomain"]
+    name: str
+    parent_key: Optional[str] = None
+
+
 class ObjectDetail(BaseModel):
     key: ObjectKey
     fqn_key: str
     desired: Optional[DesiredState] = None
     observed: Optional[ObservedState] = None
+    # Tags that apply from the schema or catalog (read only here); empty for catalogs and columns.
+    inherited_tags: List[InheritedTag] = Field(default_factory=list)
     drift: List[DriftEntry] = Field(default_factory=list)
     # A relation's columns: desired rows joined with observed columns, in column order.
     columns: List[ObjectSummary] = Field(default_factory=list)
