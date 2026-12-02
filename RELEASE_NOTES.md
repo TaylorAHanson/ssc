@@ -13,6 +13,12 @@ Format rules (the app parses this file, so keep to them):
   before), and what the reader will notice or should do now.
 - Anything above the first `##` heading (this preamble) is not shown in the app.
 
+## 3.8.1 — 2026-12-02
+
+### Discover
+
+- **Command Center requests name the domain the way you see it.** A widget request started from **Create widget in Command Center** used to give the domain as its web address form, such as "plant-reliability", which reads oddly in a request you're meant to check before sending. The request now uses the domain's name, such as "Plant Reliability". Nothing else changes: only names and a link back are passed, and nothing runs until you send the request.
+
 ## 3.8.0 — 2026-12-01
 
 ### Discover

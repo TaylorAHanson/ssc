@@ -6,10 +6,14 @@
  * token — and it carries names only, never data:
  *
  *   <cc>/?studio=new&src=<brand slug>&src_name=<brand name>&asset=<uc full name>
- *        &kind=<asset kind>&domain=<domain slug>&back=<absolute Discover link>
+ *        &kind=<asset kind>&domain=<domain slug>&domain_name=<domain name>
+ *        &back=<absolute Discover link>
  *
  * `src`/`src_name` come from the live branding, so the Command Center can say
- * "View in <brand>" without either app hardcoding this app's name.
+ * "View in <brand>" without either app hardcoding this app's name. `domain_name`
+ * lets its request say "Plant Reliability" rather than "plant-reliability"; the
+ * Command Center takes up to 60 characters of plain text and otherwise falls
+ * back to the slug.
  *
  * The Command Center checks every value again, fills in its first prompt and
  * waits for the person to send it; the studio then reads the asset as that
@@ -51,6 +55,8 @@ export interface CommandCenterWidgetTarget {
   kind: CommandCenterAssetKind;
   /** Discover domain the person is browsing, if any. */
   domain?: string | null;
+  /** That domain's display name, when known. */
+  domainName?: string | null;
   subdomain?: string | null;
 }
 
@@ -75,6 +81,8 @@ export function buildCommandCenterWidgetLink(
   params.set('asset', asset);
   params.set('kind', target.kind);
   if (target.domain) params.set('domain', discoverSlug(target.domain));
+  const domainName = (target.domainName || '').trim();
+  if (target.domain && domainName) params.set('domain_name', domainName.slice(0, 60));
   params.set('back', absoluteDiscoverLink({ domain: target.domain, subdomain: target.subdomain, asset }));
   return `${base}/?${params.toString()}`;
 }

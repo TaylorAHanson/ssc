@@ -2,7 +2,7 @@ import { LayoutGrid } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import type { DataAsset } from '../../services/api';
 import { useBrandingStore } from '../../stores/brandingStore';
-import { readDiscoverParams } from '../../lib/discoverLinks';
+import { discoverSlug, readDiscoverParams } from '../../lib/discoverLinks';
 import { buildCommandCenterWidgetLink, commandCenterKind } from '../../lib/commandCenterLinks';
 
 interface CommandCenterWidgetButtonProps {
@@ -29,10 +29,12 @@ export function CommandCenterWidgetButton({ asset, className = '', iconClassName
   if (!kind || !asset.catalog || !asset.schema_name || !asset.table_name) return null;
 
   const { domain, subdomain } = readDiscoverParams(searchParams);
+  // The address holds the domain's slug; the asset knows its domains by name.
+  const domainName = domain ? (asset.domains || []).find((d) => discoverSlug(d) === discoverSlug(domain)) ?? null : null;
   const href = buildCommandCenterWidgetLink(
     baseUrl,
     { shortName: brandShortName, name: brandName },
-    { asset: `${asset.catalog}.${asset.schema_name}.${asset.table_name}`, kind, domain, subdomain },
+    { asset: `${asset.catalog}.${asset.schema_name}.${asset.table_name}`, kind, domain, domainName, subdomain },
   );
   if (!href) return null;
 

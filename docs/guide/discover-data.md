@@ -183,8 +183,8 @@ If your admin has turned it on, a table's, view's or metric view's action bar
 has **Create widget in Command Center**. It opens the Command Center's Widget
 Studio in a new tab with a request about that asset already written. Read it,
 change it if you like, and send it there; the studio reads the data as you,
-so it sees only what you can. Only the asset's name and a link back to
-{{brand_name}} are passed.
+so it sees only what you can. Only the asset's name, the name of the domain
+you're browsing and a link back to {{brand_name}} are passed.
 
 ## Assets you won't see here
 
