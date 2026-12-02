@@ -39,6 +39,31 @@ _TOKEN_TTL_SECONDS = 1800
 # raise "future attached to a different loop".
 _shared_clients: Dict[int, "ModelServingClient"] = {}
 
+# Endpoints (or gateway models) that have refused a ``temperature`` parameter, such
+# as Claude Sonnet 5.5. Callers pass one on almost every call, so once a model
+# refuses it we stop sending it to that model for the life of the process,
+# instead of paying for a refused request and a retry every time.
+_NO_TEMPERATURE: set = set()
+
+
+def _strip_temperature(payload: Any) -> bool:
+    """Drop ``temperature`` from a request payload (either shape). True if one was there."""
+    had = False
+    if isinstance(payload, dict):
+        if "temperature" in payload:
+            payload.pop("temperature", None)
+            had = True
+        inner = payload.get("inputs")
+        if isinstance(inner, dict) and "temperature" in inner:
+            inner.pop("temperature", None)
+            had = True
+    return had
+
+
+def _refuses_temperature(status_code: int, error_message: str) -> bool:
+    msg = (error_message or "").lower()
+    return status_code == 400 and "temperature" in msg and ("not support" in msg or "unsupported" in msg)
+
 
 def get_model_serving_client() -> "ModelServingClient":
     """Return the shared :class:`ModelServingClient` for the current event loop.
@@ -233,6 +258,8 @@ class ModelServingClient:
                 payload = inputs
             else:
                 payload = {"inputs": inputs}
+            if endpoint_name in _NO_TEMPERATURE:
+                _strip_temperature(payload)
             
             # Log request details for debugging
             logger.debug(f"Invoking endpoint: {endpoint_name}")
@@ -264,15 +291,12 @@ class ModelServingClient:
             # Handle different response formats
             return self._format_endpoint_result(result)
         except httpx.HTTPStatusError as e:
-            # Log the error response body for debugging
             error_body = None
             error_text = None
             try:
                 error_body = e.response.json()
-                logger.error(f"Endpoint error response (JSON): {error_body}")
-            except:
+            except Exception:
                 error_text = e.response.text
-                logger.error(f"Endpoint error response (text): {error_text}")
             
             # Extract error message from response
             error_message = str(e)
@@ -291,31 +315,28 @@ class ModelServingClient:
             elif error_text:
                 error_message = error_text[:500]  # Limit length
 
-            # If the model does not support the temperature parameter, retry once without it
-            if e.response.status_code == 400 and "temperature" in error_message.lower() and (
-                "not support" in error_message.lower() or "unsupported" in error_message.lower()
-            ):
-                had_temp = False
-                if isinstance(payload, dict) and "temperature" in payload:
-                    payload.pop("temperature", None)
-                    had_temp = True
-                if isinstance(payload, dict) and isinstance(payload.get("inputs"), dict) and "temperature" in payload["inputs"]:
-                    payload["inputs"].pop("temperature", None)
-                    had_temp = True
-                if isinstance(inputs, dict) and "temperature" in inputs:
-                    inputs.pop("temperature", None)
-                if had_temp:
-                    logger.warning(
-                        f"Endpoint '{endpoint_name}' rejected temperature parameter. Retrying without temperature."
-                    )
-                    try:
-                        retry_resp = await self.client.post(url, json=payload)
-                        retry_resp.raise_for_status()
-                        result = retry_resp.json()
-                        return self._format_endpoint_result(result)
-                    except Exception as retry_err:
-                        logger.error(f"Retry without temperature failed for '{endpoint_name}': {retry_err}")
-            
+            # A model that refuses the temperature parameter: remember that, and retry
+            # once without it. Expected, so it's a warning (once per model), not an error.
+            if _refuses_temperature(e.response.status_code, error_message) and _strip_temperature(payload):
+                _NO_TEMPERATURE.add(endpoint_name)
+                logger.warning(
+                    "Model '%s' doesn't accept a temperature parameter; sending its requests without one from now on.",
+                    endpoint_name,
+                )
+                try:
+                    retry_resp = await self.client.post(url, json=payload)
+                    retry_resp.raise_for_status()
+                    return self._format_endpoint_result(retry_resp.json())
+                except Exception as retry_err:
+                    logger.error(f"Retry without temperature failed for '{endpoint_name}': {retry_err}")
+                    raise RetryableError(f"Model serving error after dropping temperature: {retry_err}")
+
+            # Log the error response body for debugging
+            if error_body is not None:
+                logger.error(f"Endpoint error response (JSON): {error_body}")
+            else:
+                logger.error(f"Endpoint error response (text): {error_text}")
+
             if e.response.status_code >= 500:
                 raise RetryableError(f"Model serving error: {error_message}")
             elif e.response.status_code == 429:

@@ -170,6 +170,49 @@ async def test_model_serving_client_retries_on_unsupported_temperature():
     assert res == {"message": {"role": "assistant", "content": "Hello!"}}
 
 
+@pytest.mark.asyncio
+async def test_a_model_that_refuses_temperature_is_not_sent_it_again(monkeypatch, caplog):
+    """Claude Sonnet 5.5 refuses temperature, and the agent sends one on every call. After the
+    first refusal the client stops sending it to that model, and an expected refusal is a
+    single warning, not an ERROR line per call."""
+    import logging
+
+    import httpx
+    from app.model_serving import client as client_mod
+
+    monkeypatch.setattr(client_mod, "_NO_TEMPERATURE", set())
+    sent: List[Dict[str, Any]] = []
+
+    class MockAsyncClient:
+        async def post(self, url, json=None):
+            sent.append(dict(json))
+            req = httpx.Request("POST", "http://test" + url)
+            if "temperature" in json:
+                resp = httpx.Response(400, request=req, json={
+                    "error_code": "BAD_REQUEST",
+                    "message": "BAD_REQUEST: Model us.anthropic.claude-sonnet-5-5 does not support the temperature parameter.",
+                })
+                raise httpx.HTTPStatusError("Bad Request", request=req, response=resp)
+            return httpx.Response(200, request=req, json={"choices": [{"message": {"role": "assistant", "content": "ok"}}]})
+
+    client = client_mod.ModelServingClient()
+    client.base_url = "http://test"
+    client.client = MockAsyncClient()  # type: ignore[assignment]
+    client._token_is_stale = lambda: False  # type: ignore[assignment]
+
+    def call():
+        inputs = {"messages": [{"role": "user", "content": "hi"}], "temperature": 0.0}
+        return client.invoke_endpoint("claude-sonnet-5-5", inputs, use_foundation_model_format=True)
+
+    with caplog.at_level(logging.WARNING, logger=client_mod.logger.name):
+        await call()
+        await call()
+
+    assert ["temperature" in body for body in sent] == [True, False, False]
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+    assert len([r for r in caplog.records if r.levelno == logging.WARNING]) == 1
+
+
 def test_no_llm_caller_resolves_the_endpoint_by_hand():
     """Guard the pattern, not just today's four bugs: resolving the endpoint name
     and POSTing it yourself silently breaks the moment a gateway model is set."""
