@@ -25,6 +25,7 @@ from app.core.config import settings
 from app.models.user import User
 from app.services.approval_scope import in_group, is_unassigned_task
 from app.services.state_summary import summarize_state_context
+from app.services.request_checkout import visible_conversation
 
 logger = logging.getLogger(__name__)
 
@@ -141,7 +142,8 @@ def _format_request(
         requester_email=req.requester_email,
         lastError=req.last_error,
         metadata=_summary_metadata(req) if summary else (req.state_context or {}),
-        conversation=None if summary else req.conversation,
+        conversation=None if summary else visible_conversation(req),
+        requestSummary=None if summary else req.request_summary,
         approvals=approvals
     )
 
@@ -255,7 +257,11 @@ def get_paginated_requests(
     # or conversation columns — the list reads the compact state_summary instead.
     # This is what makes the list fast regardless of run size.
     if summary:
-        query = query.options(defer(RequestModel.state_context), defer(RequestModel.conversation))
+        query = query.options(
+            defer(RequestModel.state_context),
+            defer(RequestModel.conversation),
+            defer(RequestModel.request_summary),
+        )
 
     # OmniGuard viewers list every OmniGuard run (most are scheduled, filed by the app).
     sentinel_list = type == RequestType.ENFORCEMENT_SENTINEL.value and current_user.can("sentinel.view")

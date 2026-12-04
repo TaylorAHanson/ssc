@@ -112,6 +112,9 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         # Account-level Genie One, shown as "Talk to Your Data" in the sidebar and where the
         # agent sends data-analysis questions. Blank hides the link.
         "genie_one_url": "",
+        # Whether the chat's "Ask in Genie One" link pre-fills the agent's suggested
+        # question (Genie One's undocumented `q` parameter). Off shows Copy only.
+        "genie_one_prefill": True,
         # Command Center app address for the Discover "Create widget in Command
         # Center" button (features.command_center_widgets). Blank falls back to
         # the embedded app with id "command_center"; no address hides the button.
@@ -289,6 +292,8 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "submit_feedback": True,
         "render_chart": True,
         "run_sql": True,
+        # "Can I read it?" as the user, answered as granted / denied / not found.
+        "check_my_access": True,
         "draft_odcs_contract": True,
         "draft_odps_document": True,
         "list_workflow_building_blocks": True,

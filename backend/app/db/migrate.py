@@ -557,6 +557,8 @@ def run_startup_migrations(engine: Engine) -> None:
         _add_column(engine, "data_assets", "legacy_mappings", _json_ddl)
         # Discover hide-by-tag: catalog/schema/column tag keys per asset.
         _add_column(engine, "data_assets", "scope_tag_keys", _json_ddl)
+        # Discover star rating: per-asset signals from the catalog sync.
+        _add_column(engine, "data_assets", "rating_signals", _json_ddl)
         # Enforcement Sentinel: marks the scheduled run that emitted the daily
         # governance digest (anchored once-per-local-day dispatch).
         _add_column(engine, "requests", "digest_emitted_at", "TIMESTAMP")
@@ -565,6 +567,9 @@ def run_startup_migrations(engine: Engine) -> None:
         # index the paginated list query needs (filter by type, sort by created_at).
         _req_json_ddl = "JSONB" if engine.dialect.name == "postgresql" else "TEXT"
         _add_column(engine, "requests", "state_summary", _req_json_ddl)
+        # What the requester confirmed (and whether they shared the chat), shown
+        # to approvers in place of the full conversation.
+        _add_column(engine, "requests", "request_summary", _req_json_ddl)
         _add_index(engine, "ix_requests_type", "requests", ["type"])
         _add_index(engine, "ix_requests_type_created_at", "requests", ["type", "created_at"])
         _backfill_request_state_summary(engine)

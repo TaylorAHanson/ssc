@@ -71,6 +71,11 @@ class DataAssetModel(Base):
     # per-table red/green breakdown in the certification detail view.
     certification_assets = Column(JSONType, nullable=True)
     sla = Column(String, nullable=True)
+    # Star-rating signals stamped by the catalog sync (app/services/asset_signals.py):
+    # {readers, dashboards, popularity, last_altered, quality, lookback_days, computed_at}.
+    # The rating itself is computed when assets are served, so admin weight
+    # changes apply without a re-sync (app/services/asset_rating.py).
+    rating_signals = Column(JSONType, nullable=True)
     created_at = Column(DateTime, nullable=True)
     last_synced_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 

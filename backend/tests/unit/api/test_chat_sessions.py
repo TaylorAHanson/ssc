@@ -58,6 +58,31 @@ def test_title_comes_from_the_first_user_message(db_session):
     assert session.title == "How do I request table access?"
 
 
+def test_a_later_save_keeps_the_existing_title(db_session):
+    """Re-deriving on every save would undo a rename made from Recent chats."""
+    svc.upsert_session(db_session, ALICE, "s1", messages=_messages("first question"))
+    svc.rename_session(db_session, ALICE, "s1", "Quarterly sales access")
+    session = svc.upsert_session(db_session, ALICE, "s1", messages=_messages("first question", "more"))
+    assert session.title == "Quarterly sales access"
+
+
+def test_rename_does_not_reorder_history(db_session):
+    old = svc.upsert_session(db_session, ALICE, "old", messages=_messages("older chat"))
+    stamp = old.updated_at
+    svc.upsert_session(db_session, ALICE, "new", messages=_messages("newer chat"))
+
+    renamed = svc.rename_session(db_session, ALICE, "old", "  Renamed  ")
+    assert renamed.title == "Renamed"
+    assert renamed.updated_at == stamp
+    assert [s.id for s in svc.list_sessions(db_session, ALICE)] == ["new", "old"]
+
+
+def test_one_user_cannot_rename_anothers_transcript(db_session):
+    svc.upsert_session(db_session, ALICE, "s1", messages=_messages("mine"))
+    assert svc.rename_session(db_session, BOB, "s1", "hijacked") is None
+    assert svc.get_session(db_session, ALICE, "s1").title == "mine"
+
+
 def test_unknown_surface_falls_back_to_the_default(db_session):
     session = svc.upsert_session(db_session, ALICE, "s1", messages=[], surface="not-a-surface")
     assert session.surface == svc.DEFAULT_SURFACE

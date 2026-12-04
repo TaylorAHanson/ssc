@@ -23,6 +23,18 @@ these tabs:
 
 Requests start as a conversation. Tell the assistant what you need; it asks
 for anything it's missing, shows you its plan, and waits for you to confirm.
+
+When the plan is ready, two buttons appear under it:
+
+- **Submit request** sends the request. Approvers see the plan you confirmed
+  and the request's details, but not your chat.
+- **Submit and share this chat** sends the request along with your chat, so
+  approvers have more context. Only the messages between you and the
+  assistant are shared, not the results of its lookups.
+
+Typing "yes" submits without sharing your chat. To change something instead,
+type the change. Asking in words to share the chat doesn't share it; use the
+button.
 You can also start from **New request** at the top of **My requests**, or from
 **Request Access** on an asset in Discover. See
 [Using the assistant](using-the-assistant.md#make-a-request).
@@ -63,7 +75,11 @@ The details window has three tabs:
   what went wrong.
 - **Workflow** shows the request's workflow as a diagram, with each step
   marked as done, in progress, pending or rejected.
-- **Conversation History** shows the chat that created the request.
+- **Request summary** shows the plan the requester confirmed and how they
+  replied. If they chose **Submit and share this chat**, their chat follows,
+  marked as shared by the requester. Requests made before sharing became a
+  choice show this tab as **Conversation History**, with the chat as it was
+  saved.
 
 Press Escape or click outside the window to close it. Each request has its own
 web address, so you can share a link straight to its details.
@@ -97,6 +113,9 @@ task** marks a step that a person completes by hand.
 Click a row to expand it. The expanded row shows:
 
 - Who made the request, the approver, when it was requested and when it's due.
+- **What the requester confirmed**: the plan they agreed to before
+  submitting, and whether they shared their chat. If they did, **Read the chat
+  shared by the requester** opens it.
 - **Workflow Parameters**: the exact values the request will use.
 - **What to do**: instructions, when the step is a task for a person.
 - Reports from earlier steps, so you can see what has already been checked.

@@ -21,6 +21,7 @@ from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 
 from app.agents.suggestions import with_suggestions_block
 from app.core.config import settings
@@ -120,8 +121,31 @@ def upsert_session(
 
     session.messages = messages
     session.message_count = len(messages)
-    session.title = title or derive_title(messages) or session.title
+    # A title the user chose (or one already derived) survives later saves; only
+    # an untitled session gets one from its first message. Otherwise every save
+    # would re-derive the title and silently undo a rename.
+    session.title = title or session.title or derive_title(messages)
     session.updated_at = datetime.utcnow()
+    db.commit()
+    db.refresh(session)
+    return session
+
+
+def rename_session(
+    db: Session, user_email: str, session_id: str, title: str
+) -> Optional[ChatSessionModel]:
+    """Set only a session's title.
+
+    Leaves ``updated_at`` alone so renaming an old conversation doesn't move it
+    to the top of the user's history.
+    """
+    session = get_session(db, user_email, session_id)
+    if session is None:
+        return None
+    session.title = title.strip()[:_TITLE_MAX] or session.title
+    # The column has onupdate=utcnow. Putting the current value in the UPDATE's
+    # SET clause stops SQLAlchemy from applying that default.
+    flag_modified(session, "updated_at")
     db.commit()
     db.refresh(session)
     return session

@@ -68,6 +68,19 @@ export interface MessageEvent {
     content: string;
     /** Short replies in the user's voice, rendered as clickable next steps. */
     suggestions?: string[];
+    /** Set when the reply asks to confirm submitting a request: render the submit buttons. */
+    confirmation?: RequestConfirmation | null;
+}
+
+/**
+ * The submit buttons under a request's confirm step. Labels come from the
+ * backend (app/services/request_checkout.py), which reads the clicked label
+ * back to decide whether the chat is shared with approvers.
+ */
+export interface RequestConfirmation {
+    submit_label: string;
+    share_label: string;
+    hint?: string;
 }
 
 export interface RouteEvent {

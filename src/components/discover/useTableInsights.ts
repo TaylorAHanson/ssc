@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../services/api';
-import type { LineageConsumer, TableLineageResponse, TableModeledInResponse, TableSummaryResponse } from '../../services/api';
+import type { AssetAccessResponse, AssetGrant, TableLineageResponse, TableModeledInResponse, TableSummaryResponse } from '../../services/api';
 import { errorMessage } from '../../lib/errors';
 
 // Table insights are read as the user on the SQL warehouse. Each table's result is
@@ -32,6 +32,7 @@ function keyedLoader<T>(load: (fqn: string) => Promise<T>) {
 const loadSummary = keyedLoader(api.getTableSummary);
 const loadModeledIn = keyedLoader(api.getTableModeledIn);
 const loadLineage = keyedLoader(api.getTableLineage);
+const loadAccess = keyedLoader(api.getAssetAccess);
 
 export interface Loaded<T> {
   data: T | null;
@@ -98,35 +99,30 @@ export function columnBadges(summary: TableSummaryResponse | null, column: strin
   return { primaryKey: pk, foreignKey: fk ? { references: fk.references } : null, tags };
 }
 
-/** One entry in a "Used by" list: a dashboard, app, notebook, job, query or pipeline. */
-export interface UsedByItem {
-  id: string;
-  name: string;
-  /** `dashboard`, `app`, `notebook`, `job`, `query`, `pipeline`, `legacy_dashboard`... */
-  type: string;
-  description?: string | null;
-  owner?: string | null;
-  views?: number | null;
-  updated_at?: string | null;
-  url?: string | null;
-  workspace_name?: string | null;
+/** Whether the viewer can read an asset, and why. Shared by "Request access" and the "Who can access" tab. */
+export interface AssetAccess extends Loaded<AssetAccessResponse> {
+  /** True only when something says the viewer can read it; false also means "can't tell". */
+  hasAccess: boolean;
+  /** The viewer's own grants (theirs or a group's) that let them read the asset. */
+  via: AssetGrant[];
+  /** The "accessible to me" scan found the asset for the viewer. */
+  listedForYou: boolean;
 }
 
-/** A table's lineage consumers as "Used by" entries, dashboards first. */
-export function usedByFromConsumers(consumers: LineageConsumer[] | null | undefined): UsedByItem[] {
-  const order = ['dashboard', 'legacy_dashboard', 'query', 'notebook', 'job', 'pipeline'];
-  const rank = (t: string) => {
-    const i = order.indexOf(t);
-    return i === -1 ? order.length : i;
+/**
+ * The viewer's access to one asset, combining the catalog-wide "accessible to me"
+ * scan (`listedForYou`) with the asset's grants, so the "Request access" button
+ * and the "Who can access" tab always agree. Read access counts when the scan
+ * lists the asset, the viewer owns it, or one of their grants holds SELECT or ALL
+ * PRIVILEGES (directly or inherited from the catalog or schema).
+ */
+export function useAssetAccess(fqn: string | null | undefined, listedForYou: boolean): AssetAccess {
+  const loaded = useKeyed(fqn, loadAccess);
+  const via = (loaded.data?.grants ?? []).filter((g) => g.yours && g.can_read);
+  return {
+    ...loaded,
+    hasAccess: listedForYou || Boolean(loaded.data?.you_own_it) || via.length > 0,
+    via,
+    listedForYou,
   };
-  return [...(consumers ?? [])]
-    .sort((a, b) => rank(a.type) - rank(b.type))
-    .map((c) => ({
-      id: `${c.type}:${c.id}`,
-      name: c.name,
-      type: c.type,
-      updated_at: c.last_seen ?? null,
-      url: c.url,
-      workspace_name: c.workspace_name ?? null,
-    }));
 }

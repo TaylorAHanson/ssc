@@ -86,8 +86,9 @@ def _workspace_ids():
 
 
 def _non_scope_tag_queries(provider):
-    """Queries run, minus the catalog/schema/column tag reads behind the Discover hide-by-tag filter."""
-    scope = ("catalog_tags", "schema_tags", "column_tags")
+    """Queries run, minus the catalog/schema/column tag reads behind the Discover hide-by-tag filter
+    and the star-rating readers count (covered by ``test_sync_stores_rating_signals``)."""
+    scope = ("catalog_tags", "schema_tags", "column_tags", "COUNT(DISTINCT created_by)")
     return [c.args[0] for c in provider.execute_sql.await_args_list
             if not any(s in c.args[0] for s in scope)]
 
@@ -184,3 +185,23 @@ def test_boot_with_both_caches_filled_runs_nothing(session_factory, monkeypatch)
     asyncio.run(sync_data_assets.sync_data_assets_task())
 
     provider.execute_sql.assert_not_awaited()
+
+
+def test_sync_stores_rating_signals(session_factory, monkeypatch):
+    """One readers query per sync; no ADOC query while the ADOC schema is blank."""
+    provider = _provider(monkeypatch)
+    monkeypatch.setattr(settings, "DATA_QUALITY_ADOC_SCHEMA", "", raising=False)
+
+    asyncio.run(sync_data_assets.sync_data_assets_task(force=True))
+
+    queries = [c.args[0] for c in provider.execute_sql.await_args_list]
+    assert sum("COUNT(DISTINCT created_by)" in q for q in queries) == 1
+    assert not any("adoc_dq_history" in q for q in queries)
+    assert "t.last_altered as last_altered" in queries[0]
+    db = session_factory()
+    try:
+        signals = db.query(DataAssetModel).one().rating_signals
+    finally:
+        db.close()
+    assert signals["readers"] == 0 and signals["quality"] is None
+    assert signals["lookback_days"] == settings.DISCOVER_RATING_LOOKBACK_DAYS

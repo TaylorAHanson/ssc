@@ -85,7 +85,8 @@ def test_access_rules_section_answers_do_i_have_access_from_the_users_groups():
     text = prompts.ACCESS_RULES_INSTRUCTIONS
     assert "`held_by_you`" in text and "`mine=true`" in text
     assert 'never say the user is\n  "denied"' in text
-    assert "run_sql" in text  # the one-row SELECT is the certain check
+    assert "check_my_access" in text  # a read as the user is the certain check
+    assert "run_sql" in text  # its fallback when the check isn't available
 
 
 def test_data_tools_combine_into_a_table_details_answer():
@@ -134,6 +135,16 @@ def test_do_i_have_access_is_settled_with_a_probe_not_a_question():
     assert "SELECT 1 FROM catalog.schema.table LIMIT 1" in text
     # Only a real permission error counts as "no access"; other failures are "couldn't check".
     assert "Any other error" in text and "don't claim either way" in text
+    # The privilege Databricks names is the one quoted, and a result not in front of
+    # the agent is re-checked, not recalled (focus group, December 2026).
+    assert "`missing_privilege`" in text and "not SELECT on the table" in text
+    assert "run it again rather than recalling it" in text
+
+
+def test_an_access_change_is_offered_as_a_request_not_a_preview():
+    text = prompts.ACCESS_RULES_INSTRUCTIONS
+    assert 'never "I can preview that request"' in text
+    assert "how you prepare the request, not something to\n  offer" in text
 
 
 def test_a_hand_off_is_quick_and_does_not_surface_plumbing():

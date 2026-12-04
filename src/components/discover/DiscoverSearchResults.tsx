@@ -6,6 +6,8 @@ import { CertifiedOnlyToggle } from './CertifiedOnlyToggle';
 import { Pagination } from './Pagination';
 import { usePagination } from './usePagination';
 import { domainPaths } from '../../lib/discoverDomains';
+import { sortAssets, useDiscoverSort } from './useDiscoverSort';
+import { SortControl } from './SortControl';
 
 interface DiscoverSearchResultsProps {
   term: string;
@@ -46,8 +48,12 @@ export function DiscoverSearchResults({
   showCertifiedOnly = false,
   onToggleCertifiedOnly,
 }: DiscoverSearchResultsProps) {
-  const mvPages = usePagination(metricViews, PAGE_SIZE, `metrics|${term}|${metricViews.length}`);
-  const assetPages = usePagination(assets, PAGE_SIZE, `assets|${term}|${assets.length}`);
+  // Relevance (the search's own order) by default; rating, name or recency on request.
+  const [sort, setSort, sortOptions] = useDiscoverSort(true);
+  const sortedMetricViews = sortAssets(metricViews, sort);
+  const sortedAssets = sortAssets(assets, sort);
+  const mvPages = usePagination(sortedMetricViews, PAGE_SIZE, `metrics|${term}|${sort}|${metricViews.length}`);
+  const assetPages = usePagination(sortedAssets, PAGE_SIZE, `assets|${term}|${sort}|${assets.length}`);
   const total = metricViews.length + assets.length;
 
   return (
@@ -57,6 +63,7 @@ export function DiscoverSearchResults({
           {plural(total, 'result')} for <span className="font-semibold text-slate-900">“{term}”</span>
         </p>
         <div className="flex items-center gap-3">
+          {total > 1 && <SortControl sort={sort} options={sortOptions} onChange={setSort} />}
           {onToggleCertifiedOnly && <CertifiedOnlyToggle active={showCertifiedOnly} onToggle={onToggleCertifiedOnly} />}
           <button
             type="button"

@@ -21,7 +21,10 @@ and the frontend render is derived from here.
 """
 from __future__ import annotations
 
+import base64
+import binascii
 import logging
+import re
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
@@ -56,8 +59,12 @@ EDITABLE_FIELDS: List[Dict[str, Any]] = [
      "type": "string", "help": "Display name shown in the header, page title, and emails."},
     {"group": "Appearance", "section": "Brand", "key": "BRAND_SHORT_NAME", "label": "Short name",
      "type": "string", "help": "Compact identifier used for the header logo label and generated slugs."},
-    {"group": "Appearance", "section": "Brand", "key": "BRAND_LOGO_URL", "label": "Logo URL",
-     "type": "string", "help": "URL of your wordmark/logo. Leave blank to show the name only."},
+    {"group": "Appearance", "section": "Brand", "key": "BRAND_LOGO_URL", "label": "Logo",
+     "type": "image",
+     "help": "Upload an SVG (or PNG, JPEG, WebP) up to 256 KB, or paste the URL of a hosted image. "
+             "An uploaded file is stored with the settings, so it survives redeploys. Also used as the "
+             "browser tab icon. Emails show the logo only when it is a hosted URL. Leave blank to show "
+             "the name only."},
     {"group": "Appearance", "section": "Colors", "key": "BRAND_COLOR_PRIMARY", "label": "Primary color", "type": "color"},
     {"group": "Appearance", "section": "Colors", "key": "BRAND_COLOR_SECONDARY", "label": "Secondary color", "type": "color"},
     {"group": "Appearance", "section": "Colors", "key": "BRAND_COLOR_NAV", "label": "Sidebar color", "type": "color",
@@ -248,6 +255,48 @@ EDITABLE_FIELDS: List[Dict[str, Any]] = [
              "table through a metric view are shown on that metric view instead. Costs one more "
              "lineage query per sync. Domain dashboard counts still only count dashboards built on "
              "metric views. Applies on the next sync."},
+    {"group": "Data Catalog", "section": "Star rating", "key": "DISCOVER_RATING_WEIGHT_CERTIFIED",
+     "label": "Weight: certified", "type": "int", "min": 0, "max": 100,
+     "requires": ["features.data_discovery"],
+     "help": "How much being certified counts toward an asset's star rating on the catalog page. Weights are "
+             "relative: each signal's share is its weight over the total. 0 leaves the signal out. Applies immediately."},
+    {"group": "Data Catalog", "section": "Star rating", "key": "DISCOVER_RATING_WEIGHT_QUALITY",
+     "label": "Weight: data quality", "type": "int", "min": 0, "max": 100,
+     "requires": ["features.data_discovery"],
+     "help": "How much the ADOC data-quality pass rate counts toward the star rating. Needs the ADOC history "
+             "schema set; an asset with no ADOC rules in the window is rated on its other signals, not as zero. "
+             "0 leaves it out. Applies immediately."},
+    {"group": "Data Catalog", "section": "Star rating", "key": "DISCOVER_RATING_WEIGHT_POPULARITY",
+     "label": "Weight: popularity", "type": "int", "min": 0, "max": 100,
+     "requires": ["features.data_discovery"],
+     "help": "How much use counts toward the star rating: distinct people who read the asset in the rating "
+             "window, plus the dashboards built on it, ranked across the catalog. 0 leaves it out. Applies immediately."},
+    {"group": "Data Catalog", "section": "Star rating", "key": "DISCOVER_RATING_WEIGHT_FRESHNESS",
+     "label": "Weight: freshness", "type": "int", "min": 0, "max": 100,
+     "requires": ["features.data_discovery"],
+     "help": "How much recent data changes count toward the star rating. Scored from when the table's data "
+             "last changed, halving every freshness half-life. Not used for views and metric views. 0 leaves it out. "
+             "Applies immediately."},
+    {"group": "Data Catalog", "section": "Star rating", "key": "DISCOVER_RATING_WEIGHT_DOCUMENTED",
+     "label": "Weight: documented", "type": "int", "min": 0, "max": 100,
+     "requires": ["features.data_discovery"],
+     "help": "How much having a description and tags counts toward the star rating. Off (0) by default. "
+             "Applies immediately."},
+    {"group": "Data Catalog", "section": "Star rating", "key": "DISCOVER_RATING_WEIGHT_OWNER",
+     "label": "Weight: has owner", "type": "int", "min": 0, "max": 100,
+     "requires": ["features.data_discovery"],
+     "help": "How much a named owner (a domain business owner or the data owner tag) counts toward the star "
+             "rating; only a Unity Catalog object owner counts half. Off (0) by default. Applies immediately."},
+    {"group": "Data Catalog", "section": "Star rating", "key": "DISCOVER_RATING_LOOKBACK_DAYS",
+     "label": "Rating window (days)", "type": "int", "min": 1, "max": 365,
+     "requires": ["features.data_discovery"],
+     "help": "How many days of reads (system.access.table_lineage) and ADOC rule results the data-asset "
+             "sync uses for popularity and quality. Applies on the next sync."},
+    {"group": "Data Catalog", "section": "Star rating", "key": "DISCOVER_RATING_FRESHNESS_HALF_LIFE_DAYS",
+     "label": "Freshness half-life (days)", "type": "int", "min": 1, "max": 365,
+     "requires": ["features.data_discovery"],
+     "help": "Days after which a table's freshness score halves: data changed today scores full marks, "
+             "one half-life ago half, two half-lives ago a quarter. Applies immediately."},
     {"group": "Data Catalog", "key": "DISCOVER_MODELED_IN_SCAN_LIMIT",
      "label": "Metric views checked per table", "type": "int", "min": 0, "max": 1000,
      "requires": ["features.data_discovery"],
@@ -420,6 +469,12 @@ EDITABLE_FIELDS: List[Dict[str, Any]] = [
              "they can use. Open Genie One at the account level and copy the address from the browser. "
              "Shown as Talk to Your Data in the sidebar, and the assistant sends data-analysis questions there. "
              "Blank hides the link."},
+    {"group": "Links & Embedded Apps", "key": "yaml:links.genie_one_prefill",
+     "label": "Pre-fill the question in Genie One links", "type": "bool",
+     "help": "When the assistant suggests a question to ask in Genie One, its Ask in Genie One button opens "
+             "Genie One with that question already asked. This uses a Genie One link format Databricks "
+             "hasn't documented, so it could stop working. If the button opens Genie One without the question, or a page that won't load, "
+             "turn this off to show only a Copy button next to the question. Needs the Genie One link above."},
     {"group": "Links & Embedded Apps", "key": "yaml:links.command_center_url", "label": "Command Center link",
      "type": "string", "placeholder": "https://...", "requires": ["features.command_center_widgets"],
      "help": "The address of the Command Center app. Discover's Create widget in Command Center button "
@@ -1900,8 +1955,46 @@ def _coerce(field: Dict[str, Any], value: Any, batch: Optional[Dict[str, Any]] =
                     "(expected 5 fields, e.g. '*/30 * * * *'). Leave blank to disable."
                 )
         return sval
+    if ftype == "image":
+        return _coerce_image(field, value)
     # string / color / textarea
     return "" if value is None else str(value)
+
+
+# Uploaded images are stored inline as a base64 data URL, so the bytes live in
+# app_settings (the app's files are replaced on every deploy) and ride along in
+# GET /branding. Keep them small: that payload loads on every page.
+IMAGE_MAX_BYTES = 256 * 1024
+_IMAGE_DATA_URL_RE = re.compile(
+    r"^data:(image/(?:svg\+xml|png|jpeg|webp));base64,([A-Za-z0-9+/=\s]+)$"
+)
+
+
+def _coerce_image(field: Dict[str, Any], value: Any) -> str:
+    """A hosted image URL (kept as typed) or an uploaded image as a base64 data URL.
+
+    A data URL must be a base64 SVG/PNG/JPEG/WebP within ``IMAGE_MAX_BYTES``.
+    The app only ever renders it through ``<img>`` / the favicon, where an SVG's
+    scripts don't run, so the markup itself isn't sanitized.
+    """
+    sval = "" if value is None else str(value).strip()
+    if not sval.lower().startswith("data:"):
+        return sval
+    label = field.get("label", field["key"])
+    match = _IMAGE_DATA_URL_RE.match(sval)
+    if not match:
+        raise ValueError(f"{label} must be an SVG, PNG, JPEG or WebP image")
+    try:
+        raw = base64.b64decode(match.group(2), validate=False)
+    except (binascii.Error, ValueError):
+        raise ValueError(f"{label} is not a readable image file")
+    if not raw:
+        raise ValueError(f"{label} is empty")
+    if len(raw) > IMAGE_MAX_BYTES:
+        raise ValueError(f"{label} must be {IMAGE_MAX_BYTES // 1024} KB or smaller")
+    if match.group(1) == "image/svg+xml" and b"<svg" not in raw.lower():
+        raise ValueError(f"{label} is not an SVG file")
+    return sval
 
 
 def _validate_key(key: str) -> Dict[str, Any]:

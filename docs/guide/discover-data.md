@@ -23,6 +23,10 @@ elsewhere, a note above the results offers **Search the whole catalog**. Your
 search stays in place as you move between a domain and its subdomains, and
 it's part of the page's link, so a copied link or a reload keeps it.
 
+If you leave Discover for another page and come back from the sidebar, it
+opens where you left it: the same search, filters, domain and open details
+panel. To start over, select **All Domains** or clear the search.
+
 Pressing Enter only searches. To describe what you need instead, select
 **Ask the assistant** next to the search box. An **Assistant** panel opens on
 the page. It knows which domain, subdomain and asset you have open and what's
@@ -54,8 +58,10 @@ domain's assets directly.
 
 The domain view lists everything in that area by type: **Metric Views**,
 **Tables & Views**, **Dashboards** and **Apps**. Some organizations also list
-**Legacy Dashboards** from older reporting tools. Click a type to show or hide
-it. Use **All Domains** and **All Subdomains** at the top to move back up.
+**Legacy Dashboards** from older reporting tools. These are filters: the
+chips in the **Show** row, each with a checkbox and a count, pick which types
+are listed. Click a chip to show or hide that type; at least one stays on.
+Use **All Domains** and **All Subdomains** at the top to move back up.
 
 **Dashboards** lists the dashboards built on the domain's metric views,
 including ones in other Databricks workspaces. A dashboard from another
@@ -64,7 +70,8 @@ Whether it loads depends on your access in that workspace. If
 {{brand_name}} can't read its name, the card is titled **Dashboard in**
 followed by the workspace name.
 
-Two switches narrow the list:
+Two switches narrow the list, and like the search they're kept in the page's
+link:
 
 - **Accessible to me** shows only the data you already have permission to
   query.
@@ -75,6 +82,40 @@ Two switches narrow the list:
 
 Unless your screen is very wide, these switches show only an icon. Hover over
 one to see what it does.
+
+### Star ratings and sorting
+
+Each table, view and metric view card shows a star rating from 0 to 5, so the
+data most people trust and use rises to the top. Hover over (or tab to) the
+stars to see what went into them, for example "Certified ✓", "Quality: 96% of
+25 checks pass (checked 2 hours ago)", "Popular: 42 readers in 30d" and
+"Updated 3 days ago". Cards with data-quality checks also show their pass rate
+as a small **DQ** chip.
+
+The rating combines these signals, each weighted by your administrator:
+
+- **Certified**: whether the asset is certified.
+- **Quality**: the share of the asset's data-quality checks that passed, using
+  the latest result of each check over a recent window.
+- **Popularity**: how many different people read the asset in that window,
+  plus the dashboards built on it, compared with the rest of the catalog.
+- **Freshness**: how recently a table's data changed. Views and metric views
+  don't have this signal, because their change time only moves when their
+  definition changes.
+
+Some organizations also count whether an asset has a description and tags, or
+a named owner.
+
+A signal that isn't known for an asset is left out rather than counted as
+zero. An asset nobody runs quality checks on is rated on its other signals, so
+it doesn't rank below one that fails half of them. If too little is known
+about an asset, its card says **Not enough data to rate** instead of showing
+stars that would mislead.
+
+The **Sort** menu beside the type chips orders the cards by **Rating** (the
+default), **Name** or **Recently updated**. While you're searching it also
+offers **Relevance**, the default there. Your choice is kept in the page's
+link.
 
 ## Asset details
 
@@ -89,7 +130,8 @@ and apps all open in the same layout:
 - **The action bar** has **Pin**, **Open in Databricks**, **Copy link**,
   **Edit** (if you can use the [Metadata Manager](admin/metadata-manager.md)),
   **Report issue**, **Claim this data** or **Release claim** where it applies
-  (see [Claim data](#claim-data)), and **Request Access**.
+  (see [Claim data](#claim-data)), and **Request Access**. If you can already
+  read the asset, **You have access** appears instead of **Request Access**.
 
 Below that, you'll see some of these tabs, depending on the asset:
 
@@ -100,11 +142,17 @@ Below that, you'll see some of these tabs, depending on the asset:
 - **Columns** (or **Schema** for a dataset): the fields it contains. Primary
   keys (PK), foreign keys (FK) and column tags appear under each column's
   name.
-- **Used by** (tables, views and metric views): the metric views built on a
-  table, then the dashboards, notebooks and jobs that read it directly. If
-  the list of metric views may be incomplete it says "At least", and metric
-  views you can't read aren't listed. If live lineage isn't available to
-  you, it lists only the dashboards the last catalog refresh recorded.
+- **Who can access** (tables, views and metric views): the groups, users and
+  service principals that hold a grant on the asset and each privilege they
+  hold, such as SELECT. A privilege granted on the asset's catalog or schema
+  says where it comes from. Your own grants and your groups' are listed
+  first and marked **You** or **Your group**, and a line at the top says
+  whether you can read the asset and through which group. Unity Catalog only
+  lets an asset's owner, someone who manages it, or a metastore admin list
+  every grant. Anyone else sees the grants made through the access rules,
+  with a note that ownership and grants made directly in Unity Catalog
+  aren't listed. The tab and **Request Access** use the same check, so they
+  always agree.
 - **Lineage**: where the data comes from and what uses it. Click **Sources**
   on a table to see what feeds it, or **Consumers** to see what depends on it.
   Dashboards, notebooks, jobs and queries that read the data end the graph,
@@ -125,9 +173,14 @@ Below that, you'll see some of these tabs, depending on the asset:
   type, the view's stored definition no longer matches its source, and every
   query of it fails until it's recreated. Ask its owner (on the **Overview**
   tab) to recreate it.
-- **Tags & governance** (metric views): its tags, quality checks, service
+- **Tags & governance** (metric views): its tags, data quality, service
   level and when the catalog last refreshed.
-- **Quality**: service levels and data quality checks, where they're defined.
+- **Quality**: service levels and data quality. Where your organization runs
+  data-quality checks, this shows the share of checks passing, when they last
+  ran and each failing check with its quality dimension, column, score and
+  threshold. For a table it also shows when the data last changed. A data
+  contract's own checks from its last certification scan are listed
+  separately.
 - **Team & Support**: the people responsible for a dataset and how to get
   help, plus the day-to-day support contact your administrator has set.
 
@@ -201,7 +254,11 @@ access to the asset, you can still open it in Databricks.
 
 ## Request access
 
-If you can't query an asset yet, select **Request Access** on it. This opens
+If you can't query an asset yet, select **Request Access** on it. {{brand_name}}
+hides the button when it can confirm you already have access: the asset is
+in your **Accessible to me** list, you own it, or you or one of your groups
+holds SELECT on it or on its schema or catalog. **Who can access** shows
+which. This opens
 the assistant with an access request already written for you. Check it,
 answer any questions, and confirm. Your request then appears under **My
 Requests**. See [Requests and approvals](requests-and-approvals.md).

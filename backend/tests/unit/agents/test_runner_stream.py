@@ -523,3 +523,41 @@ async def test_run_stream_logs_one_turn_summary(caplog):
     assert turn.data["question_chars"] == len("hi there")
     (tool,) = turn.data["tools"]
     assert tool["name"] == "echo" and tool["ok"] is True and tool["ms"] >= 0
+
+
+def _one_call(name: str) -> List[_FakeLLMResponse]:
+    return [
+        _FakeLLMResponse(tool_calls=[
+            {"id": "tc-1", "type": "function", "function": {"name": name, "arguments": {}}}
+        ]),
+        _FakeLLMResponse(content="Done."),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_an_error_payload_carries_its_reason_in_error_not_only_the_label():
+    """The chat replays ``error`` into later turns' history. With only the label set,
+    every failed call came back as "Tool error: unknown error", and the agent then
+    retracted what the real error had told it (focus group, December 2026)."""
+    reason = "SQL failed: [INSUFFICIENT_PERMISSIONS] Principal 'x' does not have USE SCHEMA on Schema 'c.s'."
+    runner = _make_runner(tools=[_FakeTool(name="run_sql", result={"error": reason})], scripted=_one_call("run_sql"))
+
+    events = [ev async for ev in runner.run_stream(query="hi")]
+    (result,) = [ev for ev in events if isinstance(ev, ToolResultEvent)]
+    assert result.ok is False
+    assert reason in (result.error or "")
+    # The reason isn't also stuffed into the label, which would show it twice.
+    assert result.summary and reason not in result.summary
+
+
+@pytest.mark.asyncio
+async def test_a_result_can_name_its_own_completion_label():
+    runner = _make_runner(
+        tools=[_FakeTool(name="check_my_access", result={"ok": True, "access": "denied", "summary_label": "No access yet"})],
+        scripted=_one_call("check_my_access"),
+    )
+
+    events = [ev async for ev in runner.run_stream(query="hi")]
+    (result,) = [ev for ev in events if isinstance(ev, ToolResultEvent)]
+    assert result.ok is True and result.error is None
+    assert result.summary == "No access yet"

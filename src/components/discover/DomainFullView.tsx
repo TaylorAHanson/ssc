@@ -9,6 +9,7 @@ import {
   UserCheck,
   ExternalLink,
   Layers,
+  SlidersHorizontal,
   X,
 } from 'lucide-react';
 import type { DashboardSourceRef, DomainHierarchy, DataAsset, LegacyMapping, SubdomainMeta } from '../../services/api';
@@ -26,6 +27,8 @@ import { CopyLinkButton } from './CopyLinkButton';
 import { CONTENT_KINDS, type ContentKind } from './contentKinds';
 import { DISCOVER_CONTENT_KINDS } from '../../lib/discoverLinks';
 import { PinButton } from './PinButton';
+import { sortAssets, useDiscoverSort } from './useDiscoverSort';
+import { SortControl } from './SortControl';
 
 const KINDS_STORAGE_KEY = 'discover_content_kinds';
 // Cards per page: 4 rows of the 3-column grid.
@@ -223,6 +226,8 @@ interface DomainFullViewProps {
   /** Id of the table currently open in the details panel, to highlight its card. */
   selectedTableId?: string | null;
   onRequestAccess?: (asset: DataAsset) => void;
+  /** Whether the "accessible to me" scan lists an asset for the viewer (see useAssetAccess). */
+  listedForYou?: (asset: DataAsset) => boolean;
   workspaceUrl: string;
   searchTerm: string;
   onSearchChange: (value: string) => void;
@@ -269,6 +274,7 @@ export function DomainFullView({
   onSelectTable,
   selectedTableId = null,
   onRequestAccess,
+  listedForYou,
   workspaceUrl,
   searchTerm,
   onSearchChange,
@@ -341,15 +347,19 @@ export function DomainFullView({
     if (linkedKinds) onClearLinkedKinds?.();
   };
 
-  // Views with readable KPIs first; the rest keep their order.
-  const sortedMetricViews = [...metricViews].sort(
-    (a, b) => Number((b.kpis?.length ?? 0) > 0) - Number((a.kpis?.length ?? 0) > 0),
-  );
+  // Star rating by default; relevance (the filtered order) while searching.
+  const [sort, setSort, sortOptions] = useDiscoverSort(searchTerm.trim().length > 0);
+  const sortedMetricViews =
+    sort === 'relevance'
+      ? // Views with readable KPIs first; the rest keep their order.
+        [...metricViews].sort((a, b) => Number((b.kpis?.length ?? 0) > 0) - Number((a.kpis?.length ?? 0) > 0))
+      : sortAssets(metricViews, sort);
+  const sortedTables = sortAssets(tables, sort);
 
-  // Every section pages the same way; each resets when the scope or its contents change.
-  const pageKey = (kind: ContentKind, n: number) => `${kind}|${domain}|${subdomain}|${n}`;
+  // Every section pages the same way; each resets when the scope, order or contents change.
+  const pageKey = (kind: ContentKind, n: number) => `${kind}|${domain}|${subdomain}|${sort}|${n}`;
   const mvPages = usePagination(sortedMetricViews, PAGE_SIZE, pageKey('metrics', sortedMetricViews.length));
-  const tablePages = usePagination(tables, PAGE_SIZE, pageKey('tables', tables.length));
+  const tablePages = usePagination(sortedTables, PAGE_SIZE, pageKey('tables', sortedTables.length));
   const dashboardPages = usePagination(dashboardsList, PAGE_SIZE, pageKey('dashboards', dashboardsList.length));
   const appPages = usePagination(appsList, PAGE_SIZE, pageKey('apps', appsList.length));
 
@@ -595,32 +605,53 @@ export function DomainFullView({
 
       {/* Content switcher (multi-select): Metric Views | Tables & Views | Dashboards | Apps */}
       <div className="space-y-4">
-        <div
-          role="group"
-          aria-label="Show asset types"
-          className={`grid grid-cols-2 gap-3 ${offeredKinds.length > 4 ? 'sm:grid-cols-3 lg:grid-cols-5' : 'sm:grid-cols-4'}`}
-        >
-          {offeredKinds.map(({ key, label, Icon, on, off }) => {
+        {/* Filter chips, not stat tiles: a "Show" label, a checkbox in each chip and
+            pill shapes say "click to include", and the count rides along as a badge. */}
+        <div role="group" aria-label="Show asset types" className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 mr-1">
+            <SlidersHorizontal className="w-3.5 h-3.5" /> Show
+          </span>
+          {offeredKinds.map(({ key, label, Icon, on }) => {
             const active = isShown(key);
+            const onlyOne = active && shownKinds.length === 1;
             return (
               <button
                 key={key}
                 type="button"
                 aria-pressed={active}
                 onClick={() => toggleKind(key)}
-                className={`relative flex items-center gap-3 rounded-2xl border-2 px-4 py-3 text-left transition-all cursor-pointer ${
-                  active ? on : `bg-white border-slate-200 hover:border-slate-300 ${off}`
+                title={onlyOne ? `Showing ${label}. Pick another type to add it.` : `${active ? 'Hide' : 'Show'} ${label}`}
+                className={`group inline-flex items-center gap-2 rounded-full border pl-2.5 pr-2 py-1.5 text-sm font-semibold transition-all cursor-pointer select-none active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+                  active
+                    ? `${on} shadow-xs`
+                    : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-50 hover:border-slate-400 hover:text-slate-800'
                 } ${counts[key] === 0 && !active ? 'opacity-60' : ''}`}
               >
-                <Icon className="w-5 h-5 shrink-0" />
-                <div className="min-w-0">
-                  <div className="text-xl font-black leading-none">{counts[key]}</div>
-                  <div className="text-xs font-semibold mt-1 truncate">{label}</div>
-                </div>
-                {active && <Check className="absolute top-2 right-2 w-3.5 h-3.5" />}
+                <span
+                  aria-hidden
+                  className={`flex items-center justify-center w-4 h-4 rounded-[5px] border transition-colors ${
+                    active ? 'bg-current border-transparent' : 'bg-white border-slate-300 group-hover:border-slate-500'
+                  }`}
+                >
+                  {active && <Check className="w-3 h-3 text-white" strokeWidth={3} />}
+                </span>
+                <Icon className="w-4 h-4 shrink-0" />
+                <span>{label}</span>
+                <span
+                  className={`min-w-[1.5rem] px-1.5 py-0.5 rounded-full text-[11px] font-bold tabular-nums text-center ${
+                    active ? 'bg-white/80' : 'bg-slate-100 text-slate-500'
+                  }`}
+                >
+                  {counts[key]}
+                </span>
               </button>
             );
           })}
+          {(isShown('metrics') || isShown('tables')) && (
+            <div className="ml-auto">
+              <SortControl sort={sort} options={sortOptions} onChange={setSort} />
+            </div>
+          )}
         </div>
 
         {/* METRIC VIEWS */}
@@ -760,6 +791,7 @@ export function DomainFullView({
             asset={selectedMetricView}
             onClose={() => onSelectMetricView(null)}
             onRequestAccess={onRequestAccess}
+            listedForYou={listedForYou?.(selectedMetricView) ?? false}
             onSelectTable={(tableName) => {
               const found = tables.find((t) => t.table_name === tableName || t.id === tableName);
               if (found) onSelectTable(found);

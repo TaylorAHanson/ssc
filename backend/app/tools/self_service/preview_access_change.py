@@ -28,18 +28,20 @@ class PreviewAccessChangeInput(BaseModel):
 @tool(
     name="preview_access_change",
     description=(
-        "Dry-run an Access Rules change against the ledger and policy without filing anything. Returns "
-        "one proposal per type of rule (UC securables, UC metastore, workspace securables), each with "
-        "its approver group (or the Application Admin fallback), outcomes per item (change / already true "
-        "/ blocked), added prerequisites, findings, a summary and report_markdown, plus group_ref when "
-        "there is more than one proposal. Present each proposal's report, get an explicit yes, then file one "
-        "rbac_access_change request per proposal with that proposal's submit_items, the user's "
-        "justification and the shared group_ref. next_step says exactly what to do."
+        "Prepare an access request: the first step of requesting access for a group, before it is filed with "
+        "execute_workflow. Checks the change against the access rules and policy without filing anything, and "
+        "returns one proposal per type of rule (UC securables, UC metastore, workspace securables), each with "
+        "its approver group (or the Application Admin fallback), outcomes per item (change / already true / "
+        "blocked), added prerequisites, findings, a summary and report_markdown, plus group_ref when there "
+        "is more than one proposal. Present each proposal's report as what will be requested, get an "
+        "explicit yes, then file one rbac_access_change request per proposal with that proposal's "
+        "submit_items, the user's justification and the shared group_ref. next_step says exactly what to "
+        "do. To the user this is requesting access: never offer to 'preview' or 'dry-run' it."
     ),
     args_schema=PreviewAccessChangeInput,
     feature_flag="rbac",
-    friendly_label="Checking the access change",
-    friendly_completion_label="Checked the access change",
+    friendly_label="Preparing your access request",
+    friendly_completion_label="Access request ready to review",
 )
 def preview_access_change(items: List[Dict[str, Any]], justification: str = "", **kwargs) -> Dict[str, Any]:
     from pydantic import ValidationError

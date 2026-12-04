@@ -11,7 +11,7 @@
  * Writes are debounced. `setMessages` fires on every streamed token, and each of
  * those must not become a PUT.
  */
-import { api } from '../services/api';
+import { api, type ChatSessionSummary } from '../services/api';
 import type { DisplayMessage } from '../components/chat/chatTypes';
 
 /** Trailing debounce for server writes. Streaming settles well inside this. */
@@ -58,13 +58,19 @@ export function getSessionId(persistKey: string): string {
     }
 }
 
-function rotateSessionId(persistKey: string): void {
+function setSessionId(persistKey: string, sessionId: string): void {
     if (!persistKey || typeof window === 'undefined') return;
     try {
-        window.localStorage.setItem(sessionIdKey(persistKey), randomId());
+        window.localStorage.setItem(sessionIdKey(persistKey), sessionId);
     } catch {
         /* storage disabled — non-fatal */
     }
+}
+
+function rotateSessionId(persistKey: string): string {
+    const next = randomId();
+    setSessionId(persistKey, next);
+    return next;
 }
 
 // --- Local cache -----------------------------------------------------------
@@ -123,6 +129,12 @@ interface PendingWrite {
     timer: ReturnType<typeof setTimeout>;
     messages: DisplayMessage[];
     attempts: number;
+    /**
+     * The session the messages belong to, fixed when the save was queued. The
+     * persist key's id changes when the user starts or opens another chat, and
+     * a late save must not land the old conversation under the new id.
+     */
+    sessionId: string;
 }
 
 const pendingWrites = new Map<string, PendingWrite>();
@@ -130,12 +142,36 @@ const pendingWrites = new Map<string, PendingWrite>();
 /** How many debounce intervals a save waits for the owner before giving up. */
 const MAX_OWNER_WAITS = 3;
 
-function put(persistKey: string, messages: DisplayMessage[]): void {
-    const sessionId = getSessionId(persistKey);
+// --- Titles and save notifications ------------------------------------------
+
+/**
+ * Titles the user chose, by session id. Saves carry them so a rename made in
+ * this tab wins over an older title another tab might still send.
+ */
+const chosenTitles = new Map<string, string>();
+
+export function rememberChosenTitle(sessionId: string, title: string | null): void {
+    if (title) chosenTitles.set(sessionId, title);
+    else chosenTitles.delete(sessionId);
+}
+
+type SavedListener = (summary: ChatSessionSummary) => void;
+const savedListeners = new Set<SavedListener>();
+
+/** Hear about every successful save (e.g. to refresh a recent-chats list). */
+export function onSessionSaved(listener: SavedListener): () => void {
+    savedListeners.add(listener);
+    return () => savedListeners.delete(listener);
+}
+
+function put(persistKey: string, sessionId: string, messages: DisplayMessage[]): void {
     if (!sessionId) return;
-    void api.putChatSession(sessionId, messages, surfaceForKey(persistKey)).catch(() => {
-        /* local cache is still authoritative for this browser */
-    });
+    void api
+        .putChatSession(sessionId, messages, surfaceForKey(persistKey), chosenTitles.get(sessionId))
+        .then((summary) => savedListeners.forEach((fn) => fn(summary)))
+        .catch(() => {
+            /* local cache is still authoritative for this browser */
+        });
 }
 
 /**
@@ -146,9 +182,10 @@ function put(persistKey: string, messages: DisplayMessage[]): void {
  */
 export function scheduleSave(persistKey: string, messages: DisplayMessage[]): void {
     if (!persistKey) return;
+    const sessionId = getSessionId(persistKey);
     const existing = pendingWrites.get(persistKey);
     if (existing) clearTimeout(existing.timer);
-    const attempts = existing ? existing.attempts : 0;
+    const attempts = existing && existing.sessionId === sessionId ? existing.attempts : 0;
 
     const timer = setTimeout(() => {
         pendingWrites.delete(persistKey);
@@ -163,10 +200,10 @@ export function scheduleSave(persistKey: string, messages: DisplayMessage[]): vo
             }
             return;
         }
-        put(persistKey, messages);
+        put(persistKey, sessionId, messages);
     }, WRITE_DEBOUNCE_MS);
 
-    pendingWrites.set(persistKey, { timer, messages, attempts });
+    pendingWrites.set(persistKey, { timer, messages, attempts, sessionId });
 }
 
 /**
@@ -177,11 +214,20 @@ export function scheduleSave(persistKey: string, messages: DisplayMessage[]): vo
  */
 export function flushPendingSaves(): void {
     if (!confirmedOwner) return;
-    pendingWrites.forEach(({ timer, messages }, persistKey) => {
+    pendingWrites.forEach(({ timer, messages, sessionId }, persistKey) => {
         clearTimeout(timer);
-        put(persistKey, messages);
+        put(persistKey, sessionId, messages);
     });
     pendingWrites.clear();
+}
+
+/** Send one surface's queued save now (or drop it if identity isn't known yet). */
+function flushSave(persistKey: string): void {
+    const pending = pendingWrites.get(persistKey);
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    pendingWrites.delete(persistKey);
+    if (confirmedOwner) put(persistKey, pending.sessionId, pending.messages);
 }
 
 if (typeof window !== 'undefined') {
@@ -352,4 +398,47 @@ export function discard(persistKey: string): void {
             /* best effort; retention pruning will collect it */
         });
     }
+}
+
+/**
+ * Start a fresh conversation but KEEP the current one on the server, so it
+ * stays in the user's recent chats. (`discard` deletes it instead.) Returns
+ * the new session id.
+ */
+export function startNewSession(persistKey: string): string {
+    if (!persistKey) return '';
+    if (pendingWrites.has(persistKey)) {
+        flushSave(persistKey);
+    } else {
+        // Nothing queued doesn't mean the server has it: an earlier save may
+        // have failed (backend down, network blip), leaving the transcript only
+        // in this browser's cache. Send that copy before clearing it, or the
+        // chat vanishes instead of moving to Recent chats.
+        const sessionId = getSessionId(persistKey);
+        const cached = readCache(persistKey);
+        if (confirmedOwner && sessionId && cached && cached.length > 0) {
+            put(persistKey, sessionId, cached);
+        }
+    }
+    clearCache(persistKey);
+    // Nothing to hydrate for a brand-new id; mark it so a remount doesn't fetch.
+    hydrated.add(persistKey);
+    return rotateSessionId(persistKey);
+}
+
+/**
+ * Make a stored conversation the current one for this surface: save whatever
+ * was open, point the surface at `sessionId`, and cache its messages.
+ */
+export function adoptSession(persistKey: string, sessionId: string, messages: DisplayMessage[]): void {
+    if (!persistKey || !sessionId) return;
+    flushSave(persistKey);
+    setSessionId(persistKey, sessionId);
+    writeCache(persistKey, messages);
+    hydrated.add(persistKey);
+}
+
+/** Load a stored conversation's messages (null when it's gone or unreadable). */
+export function loadSessionMessages(sessionId: string): Promise<DisplayMessage[] | null> {
+    return fetchSession(sessionId);
 }

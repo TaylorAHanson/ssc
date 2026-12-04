@@ -28,7 +28,11 @@ next scheduled update.
   `object_name`, or `workspace_name` / `object_name`), `principal_type`,
   `principal_name`, `privileges`.
 
-## Preview, confirm, then submit
+## Prepare, confirm, then submit
+To the user this is requesting access: offer to request it ("Want me to request
+read access for <group>?"), never to "preview" it or run a dry run. The preview
+below is how you prepare the request; present its report as what will be requested.
+
 1. Call `preview_access_change` with the items and, if the user has already
    given a reason (in their first message, after "because", "so that", "for",
    or "Justification:"), that reason in `justification`, word for word. Follow

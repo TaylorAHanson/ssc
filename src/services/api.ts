@@ -452,6 +452,8 @@ export async function getBranding(): Promise<{
   support_contact?: { name?: string; email?: string; notes?: string };
   embedded_apps?: EmbeddedAppConfig[];
   genie_one_url?: string;
+  /** False when an admin turned off pre-filling the question in Genie One links. */
+  genie_one_prefill?: boolean;
   /** Command Center base address for Discover's Create widget button; '' hides it. */
   command_center_url?: string;
   features?: Record<string, boolean>;
@@ -536,7 +538,7 @@ export interface SettingField {
   group: string;
   key: string;
   label: string;
-  type: 'bool' | 'int' | 'string' | 'password' | 'color' | 'select' | 'textarea' | 'collection' | 'string_list' | 'catalog' | 'cron';
+  type: 'bool' | 'int' | 'string' | 'password' | 'color' | 'select' | 'textarea' | 'collection' | 'string_list' | 'catalog' | 'cron' | 'image';
   help?: string;
   min?: number;
   max?: number;
@@ -1568,6 +1570,47 @@ export interface DataQuality {
   [metric: string]: unknown;
 }
 
+/** One weighted signal behind an asset's star rating; `score` is 0..1, or null when unknown. */
+export interface AssetRatingSignal {
+  key: 'certified' | 'quality' | 'popularity' | 'freshness' | 'documented' | 'owner';
+  label: string;
+  weight: number;
+  score: number | null;
+}
+
+/** ADOC data-quality roll-up from the catalog sync: latest result per rule in the rating window. */
+export interface AssetQualitySummary {
+  pass_rate: number | null;
+  rules: number;
+  failed: number;
+  last_checked: string | null;
+  failing: DqFailedRule[];
+}
+
+/**
+ * Discover star rating, computed from admin-set weights when the list is served.
+ * `stars` (0–5, half steps) is null when the known signals carry too little of
+ * the weight (`enough_data` false) or every weight is zero.
+ */
+export interface AssetRating {
+  stars: number | null;
+  score: number | null;
+  enough_data: boolean;
+  known_weight_share: number;
+  signals: AssetRatingSignal[];
+  facts: {
+    certified: boolean;
+    quality: AssetQualitySummary | null;
+    /** Distinct people who read it in the window; null when lineage couldn't be read. */
+    readers: number | null;
+    dashboards: number | null;
+    lookback_days: number | null;
+    /** When the table's data last changed. */
+    last_altered: string | null;
+    computed_at: string | null;
+  };
+}
+
 /**
  * `GET /data-assets` row. The contract/quality/SLA/sync fields are always sent
  * for cached assets but optional here, because Discover maps workspace objects
@@ -1596,6 +1639,8 @@ export interface DataAsset {
   downstream_dashboards?: Array<{ id: string; name: string; type: string; description?: string; owner?: string; views?: number; updated_at?: string; url?: string | null; workspace_id?: string | null; workspace_name?: string | null }> | null;
   created_at?: string | null;
   last_synced_at?: string;
+  /** Star rating; absent on workspace objects (dashboards, apps) mapped onto this shape. */
+  rating?: AssetRating | null;
 }
 
 /** A Discover domain icon, as set in Databricks (Discover → Domains). */
@@ -2439,6 +2484,53 @@ export interface LineageConsumer {
   /** Link into the workspace it lives in; null when that isn't known. */
   url: string | null;
   last_seen?: string | null;
+}
+
+/** One privilege a principal holds on an asset; `inherited_from` names the catalog or schema it comes from. */
+export interface AssetPrivilege {
+  privilege: string;
+  inherited_from: string | null;
+}
+
+/** A group, user or service principal holding grants on an asset. */
+export interface AssetGrant {
+  principal: string;
+  principal_type: 'group' | 'user' | 'service_principal';
+  display_name: string;
+  privileges: AssetPrivilege[];
+  /** The principal is the viewer or one of their groups. */
+  yours: boolean;
+  /** Holds SELECT or ALL PRIVILEGES. */
+  can_read: boolean;
+}
+
+/**
+ * Who can access an asset. `unity_catalog` is complete (the viewer may list
+ * grants); `access_rules` lists only grants made through the access rules and
+ * `note` says why.
+ */
+export interface AssetAccessResponse {
+  table_name: string;
+  source: 'unity_catalog' | 'access_rules' | null;
+  complete: boolean;
+  note: string | null;
+  owner: string | null;
+  you_own_it: boolean;
+  grants: AssetGrant[];
+  error?: string | null;
+  error_kind?: string | null;
+}
+
+/** The grants on a table, view or metric view, and which of them are the viewer's. */
+export async function getAssetAccess(tableName: string): Promise<AssetAccessResponse> {
+  const response = await fetch(
+    `${API_BASE_URL}/data-assets/databricks/access?table_name=${encodeURIComponent(tableName)}`,
+    { headers: getHeaders() }
+  );
+  if (!response.ok) {
+    throw new Error(`Failed to fetch access for ${tableName}: ${response.status}`);
+  }
+  return response.json();
 }
 
 /**
@@ -3416,14 +3508,30 @@ export async function getChatSession(sessionId: string): Promise<ChatSessionDeta
 export async function putChatSession(
   sessionId: string,
   messages: unknown[],
-  surface?: string
+  surface?: string,
+  /**
+   * Explicit title. Without one the server keeps the session's current title,
+   * or derives one from the first message for a new session.
+   */
+  title?: string | null
 ): Promise<ChatSessionSummary> {
   const response = await fetch(`${API_BASE_URL}/agent/sessions/${encodeURIComponent(sessionId)}`, {
     method: 'PUT',
     headers: getHeaders(),
-    body: JSON.stringify({ messages, surface: surface ?? null }),
+    body: JSON.stringify({ messages, surface: surface ?? null, title: title || null }),
   });
   if (!response.ok) throw new Error(`Failed to save chat session: ${response.statusText}`);
+  return response.json();
+}
+
+/** Rename a transcript without re-sending it or moving it up the history list. */
+export async function renameChatSession(sessionId: string, title: string): Promise<ChatSessionSummary> {
+  const response = await fetch(`${API_BASE_URL}/agent/sessions/${encodeURIComponent(sessionId)}`, {
+    method: 'PATCH',
+    headers: getHeaders(),
+    body: JSON.stringify({ title }),
+  });
+  if (!response.ok) throw new Error(`Failed to rename chat session: ${response.statusText}`);
   return response.json();
 }
 
@@ -4841,6 +4949,7 @@ export const api = {
   getDatabricksApps,
   getDatabricksGenieSpaces,
   getTableLineage,
+  getAssetAccess,
   getTableDetails,
   getTablePreview,
   getTableSummary,
@@ -4878,6 +4987,7 @@ export const api = {
   listChatSessions,
   getChatSession,
   putChatSession,
+  renameChatSession,
   deleteChatSession,
   deleteChatSessions,
   listMyWorkspaces,

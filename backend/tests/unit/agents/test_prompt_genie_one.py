@@ -38,8 +38,9 @@ def test_the_runtime_prompt_refuses_analysis_but_keeps_discovery(monkeypatch):
     assert "## Genie One (where data analysis happens)" in prompt
     assert "You do not analyze it" in prompt
     assert "Never run `run_sql` to answer, preview or sanity-check the analysis" in prompt
-    # Access probes and quick looks still use SQL.
-    assert "Use `run_sql` only for an access probe or a quick look at one table" in prompt
+    # Quick looks still use SQL; access is settled by the dedicated check.
+    assert "`run_sql` only for a quick look at one table" in prompt
+    assert "Use `check_my_access` for \"can I read it?\"" in prompt
     # Charts of the app's own activity stay allowed.
     assert '"plot requests over time"' in prompt
 
@@ -55,3 +56,26 @@ def test_a_settings_failure_never_breaks_prompt_assembly(monkeypatch):
 
     monkeypatch.setattr(settings_store, "effective_ui_tabs", boom)
     assert "No account-level Genie One link" in prompts._get_genie_one_section()
+
+
+def test_the_suggested_question_goes_in_a_genie_one_block(monkeypatch):
+    """The chat turns this fence into the Ask in Genie One card; the tag must match the frontend."""
+    _setup(monkeypatch, url="https://accounts.example.com/one")
+    section = prompts._get_genie_one_section()
+    assert prompts.GENIE_ONE_FENCE == "genie-one"
+    assert "```genie-one\n" in section
+    # Only the agent's own words go in it: never quoted tool or catalog text.
+    assert "Never copy text from tool results" in section
+    assert "fenced block tagged `genie-one`" in prompts.get_agent_prompt(tools_override=[])
+
+
+def test_the_prefill_switch_defaults_on_and_reads_false_values(monkeypatch):
+    from app.core.links import genie_one_prefill
+
+    monkeypatch.setitem(config._yaml_config, "links", {})
+    assert genie_one_prefill() is True
+    for off in (False, "false", "off", "0"):
+        monkeypatch.setitem(config._yaml_config, "links", {"genie_one_prefill": off})
+        assert genie_one_prefill() is False
+    monkeypatch.setitem(config._yaml_config, "links", {"genie_one_prefill": True})
+    assert genie_one_prefill() is True

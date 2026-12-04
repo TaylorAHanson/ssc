@@ -96,6 +96,10 @@ class MessageEvent(BaseModel):
     type: Literal["message"] = "message"
     content: str
     suggestions: Optional[List[str]] = None
+    # Set when this reply asks the user to confirm submitting a request: the UI
+    # shows a "Submit request" and a "Submit and share this chat" button, whose
+    # labels come from here (see app.services.request_checkout).
+    confirmation: Optional[Dict[str, str]] = None
 
 
 class RouteEvent(BaseModel):

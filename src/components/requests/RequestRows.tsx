@@ -4,6 +4,7 @@ import {
 } from 'lucide-react';
 import { Button } from '../ui/button';
 import { StepReportPanel } from '../StepReportPanel';
+import { RequestSummaryPanel } from './RequestSummaryPanel';
 import { formatDate } from '../../lib/requestDates';
 import { cn } from '../../lib/utils';
 import type { Request } from '../../types';
@@ -279,6 +280,9 @@ export function ApprovalRow({
                 {detailsError && <p className="text-xs text-gray-500" role="status">{detailsError}</p>}
               </div>
               <div className="min-w-0">
+                {a.requestSummary && (
+                  <RequestSummaryPanel summary={a.requestSummary} conversation={a.requestConversation} className="mb-3" />
+                )}
                 {params.length > 0 && (
                   <div className="p-3 bg-white border border-gray-200 rounded-lg">
                     <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2 flex items-center gap-1">
@@ -298,7 +302,7 @@ export function ApprovalRow({
                   </div>
                 )}
                 {reportCount > 0 && <StepReportPanel reports={a.reports ?? []} />}
-                {params.length === 0 && reportCount === 0 && (
+                {params.length === 0 && reportCount === 0 && !a.requestSummary && (
                   <p className="text-xs italic text-gray-400">No parameters or reports on this request.</p>
                 )}
               </div>

@@ -34,6 +34,7 @@ from app.agents import tracing
 from app.agents.prompts import get_agent_prompt
 from app.agents.restatement import collapse_restated_reply
 from app.agents.suggestions import split_suggestions, suggestions_enabled
+from app.services import request_checkout
 from app.core.config import settings
 from app.model_serving.agent_llm import AgentLLMClient
 from app.tools.tool_executor import ToolContext, executor
@@ -192,6 +193,23 @@ def _prune_oldest_tool_outputs(messages: List[Dict[str, Any]], max_chars: int) -
         m["content"] = stub
         pruned += 1
     return pruned
+
+
+# Pill label for a tool that returned an error payload. The reason goes in the
+# event's ``error`` (shown on the pill's second line); repeating it as the label
+# would show it twice.
+_FAILED_LABEL = "Didn't succeed"
+
+
+def _completion_label(tool: Any, result: Any) -> Optional[str]:
+    """Pill label for a successful call: the result's own ``summary_label`` if it
+    has one (e.g. check_my_access's "No access yet"), else the tool's completion label.
+    """
+    if isinstance(result, dict):
+        label = result.get("summary_label")
+        if isinstance(label, str) and label.strip():
+            return label.strip()[:80]
+    return getattr(tool, "friendly_completion_label", None)
 
 
 def _summarize_args(fn_args: Dict[str, Any], max_chars: int = 120) -> Optional[str]:
@@ -486,6 +504,11 @@ class AgentRunner:
         iteration = 0
         final_content = ""
         agent_message = ""
+        # Whether this turn prepared a request for the user's yes, and whether
+        # one was actually submitted: together they decide whether the reply
+        # gets the "Submit request" / "Submit and share this chat" buttons.
+        checkout_prepared = request_checkout.prepared_in_history(history)
+        request_submitted = False
         last_tool_calls: List[Dict[str, Any]] = []
         lookup_counts: Dict[str, int] = {}
         # Results a repeat call gets instead of a rerun: earlier turns' results
@@ -771,14 +794,25 @@ class AgentRunner:
                                 tool_error_msg = err_val
                         if not tool_error_msg and _reuses_results(matching_tool):
                             reusable_results[fingerprint] = truncated
+                        tool_ok = not tool_error_msg
+                        if request_checkout.is_checkout_signal(fn_name, result, ok=tool_ok):
+                            checkout_prepared = True
+                        if request_checkout.is_submission(fn_name, result, ok=tool_ok):
+                            request_submitted = True
                         hidden = bool(getattr(matching_tool, "hide_result", False))
                         shown = None if hidden else result
                         if tool_error_msg:
+                            # ``error`` carries the reason too, not just the pill
+                            # label: the chat replays it into later turns' history,
+                            # and without it every failed call came back as "Tool
+                            # error: unknown error", so the model retracted what
+                            # the real error had told it.
                             yield ToolResultEvent(
                                 id=tool_call_id,
                                 name=fn_name,
                                 ok=False,
-                                summary=tool_error_msg[:200],
+                                summary=_FAILED_LABEL,
+                                error=tool_error_msg,
                                 result=shown,
                                 result_hidden=hidden,
                             )
@@ -787,7 +821,7 @@ class AgentRunner:
                                 id=tool_call_id,
                                 name=fn_name,
                                 ok=True,
-                                summary=matching_tool.friendly_completion_label,
+                                summary=_completion_label(matching_tool, result),
                                 result=shown,
                                 result_hidden=hidden,
                             )
@@ -840,10 +874,24 @@ class AgentRunner:
             final_text = collapse_restated_reply(final_text)
             if not suggestions_enabled():
                 suggestions = []
+            # Deterministic submit buttons, independent of the suggestions
+            # feature: the model's own "Yes, submit it" chips give way to them.
+            confirmation = request_checkout.checkout_confirmation(
+                final_text,
+                suggestions,
+                prepared=checkout_prepared,
+                submitted=request_submitted,
+            )
+            if confirmation:
+                suggestions = [s for s in suggestions if not request_checkout.is_confirm_chip(s)]
             tracing.end_root_span(turn_span, outputs={"final_message": final_text})
             turn_span = None
             if final_text:
-                yield MessageEvent(content=final_text, suggestions=suggestions or None)
+                yield MessageEvent(
+                    content=final_text,
+                    suggestions=suggestions or None,
+                    confirmation=confirmation,
+                )
             yield DoneEvent(messages=messages, trace_id=trace_id)
         except Exception as e:
             logger.error(f"AgentRunner.run_stream failed: {e}", exc_info=True)
@@ -902,6 +950,7 @@ class AgentRunner:
         """
         final_content = ""
         suggestions: List[str] = []
+        confirmation: Optional[Dict[str, str]] = None
         tool_calls: List[Dict[str, Any]] = []
         messages: List[Dict[str, Any]] = []
         trace_id: Optional[str] = None
@@ -912,6 +961,7 @@ class AgentRunner:
             if isinstance(ev, MessageEvent):
                 final_content = ev.content
                 suggestions = ev.suggestions or []
+                confirmation = ev.confirmation
             elif isinstance(ev, ToolCallEvent):
                 tool_calls.append(
                     {
@@ -937,6 +987,7 @@ class AgentRunner:
         return {
             "content": final_content,
             "suggestions": suggestions,
+            "confirmation": confirmation,
             "tool_calls": tool_calls,
             "messages": messages,
             "trace_id": trace_id,

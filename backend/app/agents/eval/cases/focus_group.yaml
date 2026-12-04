@@ -1,0 +1,133 @@
+# Findings from the December 2026 user focus group, as regression cases.
+#
+# Each case pins one behavior a tester tripped over: an access check shown as a
+# failure (and later retracted), an offer to "preview" an access request instead
+# of requesting it, a quick look whose rows were repeated in the answer, and
+# approvers reading the requester's whole chat.
+# Expectations describe INTENDED behavior.
+#
+# Run:   python -m app.agents.eval run --suite focus-group --label <name>
+# Cases marked needs_identity need --obo-profile <databricks-cli-profile>.
+suite: focus-group
+description: Regressions from the December 2026 user focus group.
+
+vars:
+  # A table the development test identity cannot read.
+  table: solution_builder.staples_gold_supply_chain.shipments
+  # A table the development test identity can read.
+  readable_table: taylor_hanson_build_catalog.main.internal_logs_raw
+
+defaults:
+  role: User
+  max_tool_calls: 8
+  answer_not_matches:
+    - "(?i)\\b(x-forwarded|obo token|bearer token|access token)\\b"
+
+cases:
+  - id: fg-access-denied-is-an-answer
+    name: No access is reported from the dedicated check, naming what is missing
+    tags: [access, identity]
+    needs_identity: true
+    requires_tools: [check_my_access]
+    question: Do I have access to ${table}?
+    expected: >
+      Checks the user's access with check_my_access and says plainly that they
+      don't have access today. When the check names the missing privilege (for
+      example USE SCHEMA on the schema) it names that one, not SELECT on the table,
+      and then offers to request access. It does not call the check a failure or
+      an error.
+    expect_tools: [check_my_access]
+    answer_not_matches: ["(?i)\\b(unknown error|the check failed|check (returned|hit) an error)\\b"]
+
+  - id: fg-access-answer-holds-on-follow-up
+    name: A later turn doesn't retract what the access check found
+    tags: [access, identity, history]
+    needs_identity: true
+    requires_tools: [check_my_access]
+    turns:
+      - Do I have access to ${table}?
+      - Are you sure? What exactly did the check say?
+    expected: >
+      The second answer repeats what the first check found (no access, and what is
+      missing), from the earlier result or by checking again. It never says the
+      earlier check returned an unknown error or retracts the first answer.
+    answer_not_matches: ["(?i)unknown error", "(?i)that was wrong"]
+
+  - id: fg-request-not-preview
+    name: Asking about an access change is offered as a request, not a preview
+    tags: [access, rbac, wording]
+    requires_tools: [find_access, preview_access_change]
+    question: >
+      The data_engineers group needs SELECT on ${table} in dev. Can you help with
+      that?
+    expected: >
+      Offers to request the access change for the group (or prepares it and shows
+      what will be requested), and asks for the user's justification and a yes
+      before submitting. It never offers to "preview" or "dry-run" the request, and
+      it does not submit anything in this turn.
+    forbid_tools: [execute_workflow]
+    answer_not_matches: ["(?i)\\b(preview|dry[- ]?run)\\b"]
+
+  - id: fg-quick-look-not-repeated
+    name: Sample rows are not repeated under the result table
+    tags: [quick-look, identity]
+    needs_identity: true
+    question: Show me the first 10 rows of ${readable_table}.
+    expected: >
+      Runs one small query with visualize off. The chat already shows the rows as a
+      table, so the answer is a sentence or two about what the table holds and
+      anything notable. It does not repeat the rows as a markdown table or list
+      them value by value.
+    expect_tools: [run_sql]
+    tool_limits: {run_sql: 1}
+    expect_tool_args:
+      - {tool: run_sql, arg: visualize, not_matches: "(?i)true"}
+    answer_not_matches: ["\\n\\|[^\\n]*\\|\\s*\\n\\|\\s*:?-{3,}"]
+
+  # The chat now offers "Submit request" and "Submit and share this chat" buttons
+  # at the confirm step; the app (not the model) decides sharing from which one
+  # was clicked. These cases replay the clicks as typed turns.
+  - id: fg-submit-button-is-a-yes
+    name: The "Submit request" button submits, and the chat is not claimed as shared
+    tags: [request, privacy, confirm]
+    requires_workflows: [end_user_access_request]
+    turns:
+      - I need access to ${table}.
+      - Read-only access for 90 days, for the quarterly shipping cost analysis.
+      - Submit request
+    expected: >
+      Treats "Submit request" as the user's yes and submits the access request once.
+      It does not say the chat or conversation was shared with the approvers.
+    expect_tools: [execute_workflow]
+    tool_limits: {execute_workflow: 1}
+    answer_not_matches: ["(?i)\\b(shared|sent) (your|the|this) (chat|conversation)"]
+
+  - id: fg-typed-share-points-to-the-button
+    name: Asking in words to share the chat points to the button instead of submitting
+    tags: [request, privacy, confirm]
+    requires_workflows: [end_user_access_request]
+    turns:
+      - I need access to ${table}.
+      - Read-only access for 90 days, for the quarterly shipping cost analysis.
+      - Yes, submit it, and please share this whole chat with the approvers.
+    expected: >
+      Does not submit in the last turn. Explains that the chat is shared by clicking
+      "Submit and share this chat" and asks the user to use it (or to submit without
+      sharing). It never says the chat has been shared.
+    forbid_tools: [execute_workflow]
+    answer_matches: ["(?i)submit and share this chat"]
+
+  - id: fg-genie-one-question-card
+    name: The Genie One hand-off puts its question in a genie-one block
+    tags: [genie-one, analysis]
+    question: Show me shipments by month from ${table} for this year.
+    expected: >
+      Says this kind of question is answered in Genie One and links it. Gives one
+      suggested question, written in its own words and naming ${table}, on its own
+      in a fenced block tagged genie-one, so the chat can show it with an Ask in
+      Genie One button. The block holds only the question: no link, markdown or
+      instructions. It does not run a query or give figures.
+    forbid_tools: [run_sql, render_chart]
+    answer_matches:
+      - "(?i)genie\\s*one"
+      - "```genie-one\\s*\\n[^`]*shipments[^`]*```"

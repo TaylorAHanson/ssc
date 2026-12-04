@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   TrendingUp,
   ExternalLink,
-  LayoutDashboard,
+  Users,
   Database,
   Lock,
   GitBranch,
@@ -28,8 +28,11 @@ import { PinButton } from './PinButton';
 import { CommandCenterWidgetButton } from './CommandCenterWidgetButton';
 import { AssetDetailShell, type AssetDetailTab } from './AssetDetailShell';
 import { ACTION_BUTTON_CLASS, ACTION_ICON_CLASS, PRIMARY_ACTION_CLASS } from './assetDetailStyles';
-import { UsedByList } from './UsedByList';
+import { WhoCanAccess } from './WhoCanAccess';
+import { useAssetAccess } from './useTableInsights';
 import { ClaimAction, ClaimStatus } from './ClaimData';
+import { QualitySummary, StarRating } from './AssetRating';
+import { hasQualityInfo } from '../../lib/assetRating';
 import { useClaimOptions } from './useClaimOptions';
 import { ReportIssueModal } from './ReportIssueModal';
 import { useCanEditMetadata } from '../../lib/useCanEditMetadata';
@@ -37,6 +40,7 @@ import { objectPath } from '../admin/metadata/paths';
 import { pinInputFromAsset } from '../../lib/usePinnedAssets';
 import { scrollContainerOf } from '../../hooks/useViewScroll';
 import { errorMessage } from '../../lib/errors';
+import { AccessGrantedBadge } from './AccessGrantedBadge';
 
 interface DashboardOrApp {
   id: string;
@@ -110,6 +114,8 @@ interface InlineMetricViewDetailProps {
   asset: DataAsset;
   onClose: () => void;
   onRequestAccess?: (asset: DataAsset) => void;
+  /** The "accessible to me" scan lists this metric view for the viewer (see useAssetAccess). */
+  listedForYou?: boolean;
   onSelectTable?: (tableName: string) => void;
   workspaceUrl: string;
   /** Shareable URL of this metric view. */
@@ -120,11 +126,12 @@ export function InlineMetricViewDetail({
   asset,
   onClose,
   onRequestAccess,
+  listedForYou = false,
   onSelectTable,
   workspaceUrl,
   shareLink,
 }: InlineMetricViewDetailProps) {
-  const [detailTab, setDetailTab] = useState<'kpis' | 'lineage' | 'dashboards' | 'tables' | 'governance'>('kpis');
+  const [detailTab, setDetailTab] = useState<'kpis' | 'lineage' | 'access' | 'tables' | 'governance'>('kpis');
   const [reportOpen, setReportOpen] = useState(false);
   const claim = useClaimOptions(asset.id);
   // "Edit" opens this metric view in the Metadata Manager, where its description and tags change.
@@ -160,6 +167,11 @@ export function InlineMetricViewDetail({
     };
   }, [asset.id]);
   const detail = loaded?.assetId === asset.id ? loaded.result : null;
+  // Current values are queried as the viewer, so reading them cleanly proves access
+  // too. One verdict drives both "Request access" and the "Who can access" tab.
+  const readValues = Boolean(detail?.available && detail.kpis.length > 0 && !detail.error);
+  const access = useAssetAccess(`${asset.catalog}.${asset.schema_name}.${asset.table_name}`, listedForYou || readValues);
+  const userCanRead = access.hasAccess;
 
   // Seconds spent waiting on the warehouse, shown while the detail loads.
   const [elapsed, setElapsed] = useState<{ assetId: string; seconds: number } | null>(null);
@@ -378,14 +390,13 @@ export function InlineMetricViewDetail({
       ),
     },
     {
-      id: 'dashboards',
-      label: 'Used by',
-      icon: LayoutDashboard,
-      count: downstreamDashboards.length,
+      id: 'access',
+      label: 'Who can access',
+      icon: Users,
       render: () => (
-        <UsedByList
-          items={downstreamDashboards.map((d) => ({ ...d, type: d.type || 'dashboard' }))}
-          emptyText="No dashboards or apps are linked to this metric view."
+        <WhoCanAccess
+          access={access}
+          onRequestAccess={onRequestAccess && !userCanRead ? () => onRequestAccess(asset) : undefined}
         />
       ),
     },
@@ -454,7 +465,7 @@ export function InlineMetricViewDetail({
         subtitle={`${asset.catalog}.${asset.schema_name}.${asset.table_name}`}
         description={asset.description}
         certified={asset.certified}
-        badges={<ClaimStatus claim={claim} />}
+        badges={<><ClaimStatus claim={claim} /><StarRating rating={asset.rating} /></>}
         domains={asset.domains}
         subdomains={asset.subdomains}
         info={[
@@ -531,7 +542,9 @@ export function InlineMetricViewDetail({
             </button>
             <ClaimAction claim={claim} className={ACTION_BUTTON_CLASS} iconClassName={ACTION_ICON_CLASS} />
             <CommandCenterWidgetButton asset={asset} className={ACTION_BUTTON_CLASS} iconClassName={ACTION_ICON_CLASS} />
-            {onRequestAccess && (
+            {userCanRead ? (
+              <AccessGrantedBadge />
+            ) : onRequestAccess && !access.loading && (
               <button type="button" onClick={() => onRequestAccess(asset)} className={PRIMARY_ACTION_CLASS}>
                 <Lock className="w-3.5 h-3.5" />
                 <span>Request Access</span>
@@ -558,7 +571,7 @@ export function InlineMetricViewDetail({
 /** A metric view's tags, quality and catalog facts, which its panel used to leave to the table view. */
 function MetricViewGovernance({ asset, editPath }: { asset: DataAsset; editPath: string | null }) {
   const tags = asset.tags ?? [];
-  const quality = asset.data_quality && Object.keys(asset.data_quality).length > 0 ? asset.data_quality : null;
+  const hasQuality = hasQualityInfo(asset.rating, asset.data_quality);
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
       <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs space-y-2">
@@ -588,16 +601,11 @@ function MetricViewGovernance({ asset, editPath }: { asset: DataAsset; editPath:
         <h4 className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
           <Activity className="w-3.5 h-3.5 text-slate-400" /> Quality & service level
         </h4>
-        {!quality && !asset.sla && <p className="text-xs text-slate-400 italic">No service level or quality checks recorded.</p>}
+        {!hasQuality && !asset.sla && <p className="text-xs text-slate-400 italic">No service level or quality checks recorded.</p>}
         {asset.sla && (
           <div className="flex justify-between text-xs"><span className="text-slate-500">Service level</span><span className="font-medium text-slate-900">{asset.sla}</span></div>
         )}
-        {quality && Object.entries(quality).map(([k, v]) => (
-          <div key={k} className="flex justify-between text-xs">
-            <span className="text-slate-500 capitalize">{k.replace(/_/g, ' ')}</span>
-            <span className="font-medium text-slate-900">{String(v)}</span>
-          </div>
-        ))}
+        {hasQuality && <QualitySummary rating={asset.rating} dataQuality={asset.data_quality} compact />}
         {asset.last_synced_at && (
           <div className="flex justify-between text-xs pt-1 border-t border-slate-100">
             <span className="text-slate-500" title="When the catalog's listing of this metric view last refreshed">Last synced</span>

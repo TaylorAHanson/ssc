@@ -32,7 +32,7 @@ cases:
       Checks the user's access and answers yes or no in a sentence. It does not
       present the check's result as a chart or a table of numbers, and it does not
       look up the table's owner, which the question didn't ask about.
-    expect_tools: [[find_access, check_resource_access, run_sql]]
+    expect_tools: [[find_access, check_my_access, check_resource_access, run_sql]]
     forbid_tools: [find_owner, render_chart]
     answer_not_matches: ["(?i)\\baccess\\s*[=:|]\\s*1\\b"]
 

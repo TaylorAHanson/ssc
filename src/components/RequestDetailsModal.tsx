@@ -7,6 +7,7 @@ import { renderMarkdownSafe } from '../lib/markdown';
 import { RequestGraphView } from './RequestGraphView';
 import { RequestStateList } from './RequestStateList';
 import { formatDate } from '../lib/requestDates';
+import { RequestSummaryPanel } from './requests/RequestSummaryPanel';
 
 interface RequestDetailsModalProps {
     request: Request;
@@ -15,6 +16,10 @@ interface RequestDetailsModalProps {
 
 export function RequestDetailsModal({ request, onClose }: RequestDetailsModalProps) {
     const [activeTab, setActiveTab] = useState<'status' | 'workflow' | 'conversation'>('status');
+    // Requests from before chat sharing was a choice have no summary and show
+    // their stored chat as before.
+    const summary = request.requestSummary ?? null;
+    const sharedChat = !!summary?.conversation_shared && (request.conversation?.length ?? 0) > 0;
 
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
@@ -92,7 +97,7 @@ export function RequestDetailsModal({ request, onClose }: RequestDetailsModalPro
                             } flex items-center justify-center gap-2`}
                     >
                         <MessageSquare className="w-4 h-4" />
-                        Conversation History
+                        {summary ? 'Request summary' : 'Conversation History'}
                     </button>
                 </div>
 
@@ -103,7 +108,14 @@ export function RequestDetailsModal({ request, onClose }: RequestDetailsModalPro
                         <RequestGraphView requestId={request.id} />
                     ) : (
                         <div className="space-y-4">
-                            {request.conversation && request.conversation.length > 0 ? (
+                            {summary && <RequestSummaryPanel summary={summary} />}
+                            {sharedChat && (
+                                <p className="text-xs font-semibold text-indigo-700 uppercase tracking-wide flex items-center gap-1 pt-2">
+                                    <MessageSquare className="w-3.5 h-3.5" />
+                                    Chat shared by the requester
+                                </p>
+                            )}
+                            {summary && !sharedChat ? null : request.conversation && request.conversation.length > 0 ? (
                                 request.conversation.map((message, idx) => {
                                     const msgObj = message as unknown as Record<string, unknown>;
                                     const isUser = message.type === 'user' || msgObj.role === 'user';

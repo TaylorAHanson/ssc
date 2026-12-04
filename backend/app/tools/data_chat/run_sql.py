@@ -35,6 +35,7 @@ from pydantic import BaseModel, Field
 from app.db.session import get_db
 from app.providers.databricks_mcp import GenieAuthUnavailableError, call_dbsql_tool
 from app.services import sql_provenance
+from app.tools.data_chat.sql_errors import classify_sql_error, missing_privilege
 from app.tools.mcp import tool
 
 logger = logging.getLogger(__name__)
@@ -48,6 +49,13 @@ _SAMPLE_ROWS = 15
 # Total wall-clock budget for polling a long-running statement before giving up.
 _POLL_TIMEOUT_SECONDS = 110
 _POLL_INTERVAL_SECONDS = 2.0
+
+_SHOWN_TO_USER = (
+    "The user already sees these rows as a table under this call. Don't list, restate or re-tabulate "
+    "them, in your reply or your reasoning: answer in one or two sentences (what the table holds, "
+    "anything notable such as empty columns or the date range), and quote a value only if the user "
+    "asked for that value."
+)
 
 _STATE_SUCCEEDED = "SUCCEEDED"
 _TERMINAL_BAD = {"FAILED", "CANCELED", "CANCELLED", "CLOSED"}
@@ -101,60 +109,11 @@ async def run_sql(sql: str, visualize: bool = False, **kwargs: Any) -> Dict[str,
     """
     obo_token: Optional[str] = kwargs.get("_obo_token")
 
-    try:
-        resp = await call_dbsql_tool(
-            "execute_sql_read_only", {"query": sql}, obo_token=obo_token
-        )
-    except GenieAuthUnavailableError as e:
-        return {"error": str(e)}
-    except Exception as e:  # network / MCP protocol / config errors
-        logger.warning("run_sql execute_sql_read_only failed: %s", e)
-        return {"error": f"SQL execution failed: {e}"}
-
-    if resp.get("is_error"):
-        # Server-side rejection (incl. a write attempt blocked by the read-only
-        # tool, or a SQL/permission error) — surface it verbatim as a failure.
-        return {"error": resp.get("content") or "The Databricks SQL server reported an error."}
-
-    payload = _statement_payload(resp)
-    if payload is None:
-        return {"error": "Could not parse the SQL response from Databricks."}
-
-    # Poll until the statement reaches a terminal state (or we time out).
-    statement_id = payload.get("statement_id")
-    state = _state(payload)
-    waited = 0.0
-    while state != _STATE_SUCCEEDED and state not in _TERMINAL_BAD:
-        if not statement_id:
-            return {
-                "error": (
-                    f"SQL is still '{state or 'pending'}' but Databricks returned "
-                    "no statement_id to poll."
-                )
-            }
-        if waited >= _POLL_TIMEOUT_SECONDS:
-            return {
-                "error": (
-                    f"SQL query did not finish within {int(_POLL_TIMEOUT_SECONDS)}s "
-                    f"(statement {statement_id}). Try a more selective query or a LIMIT."
-                )
-            }
-        await asyncio.sleep(_POLL_INTERVAL_SECONDS)
-        waited += _POLL_INTERVAL_SECONDS
-        try:
-            presp = await call_dbsql_tool(
-                "poll_sql_result", {"statement_id": statement_id}, obo_token=obo_token
-            )
-        except Exception as e:
-            logger.warning("run_sql poll_sql_result failed: %s", e)
-            return {"error": f"SQL poll failed: {e}"}
-        if presp.get("is_error"):
-            return {"error": presp.get("content") or "SQL poll reported an error."}
-        payload = _statement_payload(presp) or payload
-        state = _state(payload)
-
-    if state in _TERMINAL_BAD:
-        return {"error": _failure_message(payload, state)}
+    executed = await execute_read_only(sql, obo_token)
+    if "error" in executed:
+        return executed
+    payload = executed["payload"]
+    statement_id = executed.get("statement_id")
 
     columns = _columns(payload)
     rows = _rows(payload, columns)
@@ -176,6 +135,9 @@ async def run_sql(sql: str, visualize: bool = False, **kwargs: Any) -> Dict[str,
         "columns": columns,
         "truncated": truncated,
         "visualize": bool(visualize),
+        # The chat renders these rows as a table under the call, so a reply that
+        # lists them again shows the user the same data twice.
+        "shown_to_user": _SHOWN_TO_USER,
         # Provenance: the exact statement, its id in the warehouse's query
         # history, and the tables it read with what the catalog knows of each.
         # Ahead of the rows so a history replay cut to a few KB still keeps it.
@@ -186,6 +148,86 @@ async def run_sql(sql: str, visualize: bool = False, **kwargs: Any) -> Dict[str,
         "sample": sample,
         "rows": rows,
     }
+
+
+def _sql_error(message: str) -> Dict[str, Any]:
+    """A failed-query result: the raw text plus what kind of failure it is.
+
+    ``error_kind`` (``permission_denied`` / ``not_found`` / ``other``) is there so
+    the model doesn't have to infer the meaning from the text; ``missing_privilege``
+    names exactly what a permission error says is missing.
+    """
+    out: Dict[str, Any] = {"error": message, "error_kind": classify_sql_error(message)}
+    privilege = missing_privilege(message)
+    if privilege:
+        out["missing_privilege"] = privilege
+    return out
+
+
+async def execute_read_only(sql: str, obo_token: Optional[str]) -> Dict[str, Any]:
+    """Run ``sql`` read-only as the user and poll it to a terminal state.
+
+    Returns ``{"payload": <StatementResponse>, "statement_id": ...}`` on success,
+    or a ``_sql_error`` dict (``error``, ``error_kind``, maybe ``missing_privilege``)
+    on any failure. Shared by ``run_sql`` and ``check_my_access``.
+    """
+    try:
+        resp = await call_dbsql_tool(
+            "execute_sql_read_only", {"query": sql}, obo_token=obo_token
+        )
+    except GenieAuthUnavailableError as e:
+        return {"error": str(e), "error_kind": "auth"}
+    except Exception as e:  # network / MCP protocol / config errors
+        logger.warning("run_sql execute_sql_read_only failed: %s", e)
+        return {"error": f"SQL execution failed: {e}", "error_kind": "other"}
+
+    if resp.get("is_error"):
+        # Server-side rejection (incl. a write attempt blocked by the read-only
+        # tool, or a SQL/permission error) — surface it verbatim as a failure.
+        return _sql_error(resp.get("content") or "The Databricks SQL server reported an error.")
+
+    payload = _statement_payload(resp)
+    if payload is None:
+        return {"error": "Could not parse the SQL response from Databricks.", "error_kind": "other"}
+
+    # Poll until the statement reaches a terminal state (or we time out).
+    statement_id = payload.get("statement_id")
+    state = _state(payload)
+    waited = 0.0
+    while state != _STATE_SUCCEEDED and state not in _TERMINAL_BAD:
+        if not statement_id:
+            return {
+                "error": (
+                    f"SQL is still '{state or 'pending'}' but Databricks returned "
+                    "no statement_id to poll."
+                ),
+                "error_kind": "other",
+            }
+        if waited >= _POLL_TIMEOUT_SECONDS:
+            return {
+                "error": (
+                    f"SQL query did not finish within {int(_POLL_TIMEOUT_SECONDS)}s "
+                    f"(statement {statement_id}). Try a more selective query or a LIMIT."
+                ),
+                "error_kind": "other",
+            }
+        await asyncio.sleep(_POLL_INTERVAL_SECONDS)
+        waited += _POLL_INTERVAL_SECONDS
+        try:
+            presp = await call_dbsql_tool(
+                "poll_sql_result", {"statement_id": statement_id}, obo_token=obo_token
+            )
+        except Exception as e:
+            logger.warning("run_sql poll_sql_result failed: %s", e)
+            return {"error": f"SQL poll failed: {e}", "error_kind": "other"}
+        if presp.get("is_error"):
+            return _sql_error(presp.get("content") or "SQL poll reported an error.")
+        payload = _statement_payload(presp) or payload
+        state = _state(payload)
+
+    if state in _TERMINAL_BAD:
+        return _sql_error(_failure_message(payload, state))
+    return {"payload": payload, "statement_id": statement_id}
 
 
 def _sources(sql: str) -> List[Dict[str, Any]]:
@@ -341,4 +383,4 @@ def _manifest_truncated(payload: Dict[str, Any]) -> bool:
     return False
 
 
-__all__ = ["run_sql"]
+__all__ = ["run_sql", "execute_read_only"]

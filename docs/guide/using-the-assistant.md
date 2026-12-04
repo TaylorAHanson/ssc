@@ -33,7 +33,13 @@ once per conversation.
 While the assistant works, you see each step it takes, such as a catalog
 search or a data query, as a small label in the conversation. Expand a step's
 **Raw output** to see exactly what came back. When the assistant has explained
-its thinking, **Show reasoning** at the end of the conversation reveals it.
+its thinking, **Show reasoning** at the end of the conversation reveals it. It
+starts hidden on every reply.
+
+The conversation follows new messages only while you're at the bottom. If you
+scroll up to reread something, it stays where you are, and **Jump to latest**
+takes you back down. When a long reply arrives, the conversation scrolls to the
+start of the reply, not the end.
 
 To stop a reply, select the square **Stop** button that replaces the send
 button while the assistant works. If a reply is taking a while or many steps,
@@ -50,8 +56,12 @@ The assistant helps you find data and get to it, but it doesn't analyze it in
 the chat. Totals, averages, rankings, trends, breakdowns, comparisons and
 forecasts are for Genie One, which is built for them. When you ask something
 like "How many orders did we ship last month, by region?", the assistant sends
-you to Genie One with a link, the full name of the table to use, and a question
-you can paste in. See [Workspaces and Genie One](workspaces.md).
+you to Genie One with a link, the full name of the table to use, and a suggested
+question. The question appears in a small card with **Copy** and **Ask in Genie
+One**, which opens Genie One in a new tab and asks it for you. If Genie One ever
+opens without the question, use **Copy** and paste it in. When there's no
+account-level Genie One link, or an admin has turned the button off, the card
+shows **Copy** only. See [Workspaces and Genie One](workspaces.md).
 
 It still looks inside a table when that helps you find or check data:
 
@@ -59,14 +69,9 @@ It still looks inside a table when that helps you find or check data:
   values a column holds;
 - whether you can read it, with a one-row read as you.
 
-Under a query's results, **How this was answered** shows where the answer
-came from:
-
-- the tables the query read, each with whether it's certified (and why not),
-  its data quality results, its owner, and the system its data comes from when
-  your organization records it;
-- the SQL itself, run with your permissions, with **Copy SQL**, **Open the SQL
-  editor** and **Query history** to check or re-run it in Databricks.
+A query's rows appear once, under the assistant's reply, when the reply is
+ready. They don't appear while it's still working. To see the SQL it ran and
+exactly what came back, expand **Raw output** on the query step.
 
 Ask "What table is that from?" and the assistant answers from the query it
 already ran, by full table name, without running it again. When a table isn't
@@ -215,19 +220,35 @@ so you can check one won't undo the other. It's a note, with nothing to
 resolve, when one of them only needs the rule as a prerequisite, such as access
 to a schema that's needed to read a table in it.
 
+To confirm, click **Submit request**, or **Submit and share this chat** to
+let approvers read this conversation too. By default they see only the plan
+you confirmed. See
+[Requests and approvals](requests-and-approvals.md#make-a-request).
+
 Once you confirm, the request is created and tracked under **My Requests & Approvals** → **My requests**.
 Requests that need sign-off go to the right approvers first. See
 [Requests and approvals](requests-and-approvals.md).
 
-## Start over or keep a copy
+## Start over, go back, or keep a copy
 
-- **New Chat**, next to the send button, clears the conversation and starts a
-  fresh one.
+- The **New chat** pencil icon on the **{{brand_short_name}} Agent** row in
+  the sidebar starts a fresh conversation. **New Chat** next to the send
+  button does the same. The conversation you leave isn't deleted. It moves to
+  **Recent chats**.
+- The **Recent chats** clock icon, next to **New chat** on the same row, opens
+  a list of your conversations, newest first, named after your first question.
+  Click one to pick it up where you left off. The open conversation is
+  highlighted, and **Show more** loads older ones.
+- To rename or delete a conversation, open **Recent chats** and point at it,
+  then use the pencil or bin icon. Deleting asks you to confirm and can't be
+  undone.
 - **Download transcript** saves the whole conversation, including each step
   the assistant took, as a Markdown file.
 
-Your conversation is saved, so it's still there when you come back, even on
-another device. To delete it, use **Clear my data** in the account menu.
+Your conversations are saved, so they're still there when you come back, even
+on another device. **Clear my data** in the account menu deletes all of them at
+once. When the sidebar is collapsed to icons, **New chat** and **Recent chats**
+are hidden. Expand the sidebar to use them.
 
 ## The home screen
 

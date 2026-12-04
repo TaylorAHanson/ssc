@@ -17,6 +17,15 @@ def genie_one_url() -> str:
     return raw if raw.startswith(("http://", "https://")) else f"https://{raw}"
 
 
+def genie_one_prefill() -> bool:
+    """Whether Genie One links may carry the agent's question (on unless set false)."""
+    links = _yaml_config.get("links") or {}
+    value = links.get("genie_one_prefill", True) if isinstance(links, dict) else True
+    if isinstance(value, str):
+        return value.strip().lower() not in ("false", "0", "no", "off", "")
+    return value is not False and value is not None
+
+
 def command_center_url() -> str:
     """The Command Center app's base address, or "" when none is configured.
 

@@ -12,6 +12,7 @@ import { useBrandingStore } from '../../stores/brandingStore';
 import { useMetricViewDefinition } from './useMetricViewDefinition';
 import { pinInputFromAsset } from '../../lib/usePinnedAssets';
 import { PinButton } from './PinButton';
+import { QualityChip, StarRating } from './AssetRating';
 
 /** Why a card has no KPIs to show, once its definition has been read. */
 function noKpisMessage(definition: MetricViewDefinition): string {
@@ -84,11 +85,17 @@ export function MetricViewCard({ asset, isSelected = false, onSelect, context, r
           )}
         </div>
 
-        {asset.certified && (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 mb-2 rounded-full text-xs font-medium bg-emerald-100 text-emerald-800">
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-            Certified
-          </span>
+        {(asset.certified || (asset.rating?.signals.length ?? 0) > 0) && (
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mb-2 pr-14">
+            {asset.certified && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-100 text-emerald-800">
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                Certified
+              </span>
+            )}
+            <StarRating rating={asset.rating} />
+            <QualityChip quality={asset.rating?.facts.quality} />
+          </div>
         )}
 
         {/* Title & Description */}

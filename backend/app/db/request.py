@@ -55,8 +55,14 @@ class RequestModel(Base):
     retry_count = Column(Integer, default=0)  # Current retry attempt
     max_retries = Column(Integer, default=3)  # Maximum retries allowed
     
-    # User-Agent Conversation
-    conversation = Column(JSON, nullable=True)  # Full chat history
+    # User-Agent Conversation. Since chat sharing became the requester's choice,
+    # this holds a chat only when they clicked "Submit and share this chat"
+    # (user/assistant turns, no tool output). Older rows hold the full history.
+    conversation = Column(JSON, nullable=True)
+    # What the requester confirmed before submitting: {summary, confirmation,
+    # conversation_shared, captured_at}. NULL on rows from before it existed.
+    # See app.services.request_checkout.
+    request_summary = Column(JSON, nullable=True)
     
     # Training flags
     requires_training = Column(Boolean, default=False)

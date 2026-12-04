@@ -30,8 +30,13 @@ bookmark or share a link to a page, such as
 
 **General → Appearance** controls how the app presents itself:
 
-- **Brand name**, **Short name** and **Logo URL**. The brand name is used
-  throughout the app, including this guide.
+- **Brand name**, **Short name** and **Logo**. The brand name is used
+  throughout the app, including this guide. For the logo, choose **Upload
+  file** to add an SVG, PNG, JPEG or WebP image of up to 256 KB, or paste the
+  address of an image hosted elsewhere. An uploaded logo is saved with the
+  settings, so it stays in place across redeploys. The logo also becomes the
+  browser tab icon. Emails show the logo only when it is a hosted address,
+  because most mail apps block images embedded in the message.
 - The colors: primary, secondary, sidebar, and the colors used for
   information, alerts, warnings and success.
 - The **System banner**: a message shown across the top of every page. Turn on
@@ -125,7 +130,21 @@ visit most often:
 - **Data Catalog**: which Unity Catalog catalogs are governed, how often the
   catalog in Discover is refreshed, the most rows a **Data preview** shows
   (**Data preview rows**), and how many assets each person can pin
-  (**Pinned assets per user**). **Hide from Discover tag keys** keeps assets
+  (**Pinned assets per user**). Under **Star rating**, set how much each
+  signal counts toward the [star rating](../discover-data.md#star-ratings-and-sorting)
+  on Discover cards: certified (30 by default), data quality (25), popularity
+  (25), freshness (20), documented (0) and has owner (0). Weights are
+  relative, so each signal's share is its weight divided by the total, and 0
+  leaves a signal out. A signal that isn't known for an asset is skipped and
+  the rest are rescaled. When the known signals carry less than half the
+  total weight, the asset shows **Not enough data to rate**. Weight changes
+  apply straight away. **Rating window (days)** sets how many days of reads
+  and data-quality results the catalog refresh uses (30 by default), and
+  **Freshness half-life (days)** sets how quickly a table's freshness score
+  fades: data that changed one half-life ago scores half. Quality needs the
+  **ADOC history schema** set; popularity needs the catalog sync's identity
+  to read `system.access.table_lineage`, and it counts people, not service
+  principals. **Hide from Discover tag keys** keeps assets
   out of Discover and the assistant's catalog search: add a key such as
   `hide_from_discover`, then put a tag with that key (any value) on a
   catalog, schema, table, view, metric view or column in Unity Catalog, or on
@@ -140,8 +159,8 @@ visit most often:
   without it, Discover keeps the last domains it read, and shows everything
   under **Other** if it has never read any.
   **Find dashboards for tables and views** (on by default) lets the catalog
-  refresh record the dashboards that read each table, for its **Used by**
-  tab; turn it off to skip that extra lineage query. **Metric views checked
+  refresh record the dashboards that read each table, shown on its
+  **Lineage** tab and its card; turn it off to skip that extra lineage query. **Metric views checked
   per table** (default 100) caps how many metric view definitions are read
   to find the ones built on a table; 0 turns that lookup off. **Claim
   approver group (fallback)** decides who approves a
@@ -167,7 +186,12 @@ visit most often:
   and **Discover & Request**. **Genie One link** is the address of Genie One
   for your Databricks account, such as the one you open from the account
   console. While it's blank, **Talk to Your Data** is hidden from the sidebar and the
-  assistant links each workspace's own Genie One instead. **Support contact**
+  assistant links each workspace's own Genie One instead. **Pre-fill the question
+  in Genie One links** (on by default) gives the assistant's suggested Genie One
+  questions an **Ask in Genie One** button that opens Genie One with the question
+  already asked. It relies on a Genie One link format Databricks hasn't documented,
+  so if it stops working the button still opens Genie One, and you can turn it off
+  to leave only **Copy**. **Support contact**
   holds the name, email and hours or channel of whoever handles day-to-day
   help. It shows on the **Team & Support** tab of every dataset in Discover,
   and the assistant gives it when someone asks who to contact. It is blank

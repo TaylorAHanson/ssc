@@ -40,6 +40,8 @@ interface BrandingState {
     embeddedApps: EmbeddedApp[];
     /** Account-level Genie One, set in Admin → Settings; '' hides the sidebar link. */
     genieOneUrl: string;
+    /** Whether Genie One links may pre-fill the agent's question (`links.genie_one_prefill`). */
+    genieOnePrefill: boolean;
     /** Command Center base address (Admin → Settings); '' hides Create widget in Command Center. */
     commandCenterUrl: string;
     features: Record<string, boolean>;
@@ -72,6 +74,7 @@ export const useBrandingStore = create<BrandingState>((set) => ({
     supportContact: { name: '', email: '', notes: '' },
     embeddedApps: [],
     genieOneUrl: '',
+    genieOnePrefill: true,
     commandCenterUrl: '',
     features: {},
     tools: {},
@@ -119,6 +122,7 @@ export const useBrandingStore = create<BrandingState>((set) => ({
                             : undefined,
                     })),
                 genieOneUrl: branding.genie_one_url || '',
+                genieOnePrefill: branding.genie_one_prefill !== false,
                 commandCenterUrl: branding.command_center_url || '',
                 features: branding.features || {},
                 tools: branding.tools || {},

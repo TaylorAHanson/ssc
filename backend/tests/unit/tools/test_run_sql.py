@@ -225,3 +225,26 @@ async def test_run_sql_reads_protobuf_array_rows():
     assert result["truncated"] is False
     assert result["rows"][0] == ["1", "2026-04-21T09:00:00.000Z", None]
     assert result["sample"][1]["timestamp"] == "2026-04-20T16:10:53.000Z"
+
+
+@pytest.mark.asyncio
+async def test_a_failed_query_says_what_kind_of_failure_it_is():
+    message = (
+        "[INSUFFICIENT_PERMISSIONS] Insufficient privileges:\n"
+        "Principal 'Pat Doe' does not have SELECT on Table 'cat.sch.t'. SQLSTATE: 42501"
+    )
+    resp = {"content": "", "is_error": False, "structured": {
+        "statement_id": "s1", "status": {"state": "FAILED", "error": {"message": message}},
+    }}
+    with patch("app.tools.data_chat.run_sql.call_dbsql_tool", new=AsyncMock(return_value=resp)):
+        result = await run_sql.execute(sql="SELECT 1 FROM cat.sch.t LIMIT 1", _obo_token="tok")
+    assert result["error_kind"] == "permission_denied"
+    assert result["missing_privilege"] == "SELECT on table 'cat.sch.t'"
+
+
+@pytest.mark.asyncio
+async def test_a_result_tells_the_model_the_rows_are_already_on_screen():
+    resp = _succeeded_response(["n"], [_typed("3")])
+    with patch("app.tools.data_chat.run_sql.call_dbsql_tool", new=AsyncMock(return_value=resp)):
+        result = await run_sql.execute(sql="SELECT * FROM samples.bakehouse.x", _obo_token="tok")
+    assert "already sees these rows" in result["shown_to_user"]

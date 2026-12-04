@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Settings,
   Home,
@@ -30,16 +30,19 @@ import {
   FlaskConical,
   BookOpen,
   KeyRound,
+  SquarePen,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { renderNavIcon } from '../../lib/navIcons';
 import { DatabricksIcon, GenieIcon } from '../icons/DatabricksIcons';
 import { CURRENT_VERSION } from '../../lib/releaseNotes';
 import { FeedbackModal } from '../feedback/FeedbackModal';
+import { RecentChatsButton } from './RecentChats';
 
 import { useBrandingStore } from '../../stores/brandingStore';
 import { hasCapability, matchesRoles, useUserStore } from '../../stores/userStore';
 import { useRequestStore } from '../../stores/requestStore';
+import { useChatHistoryStore } from '../../stores/chatHistoryStore';
 import { api } from '../../services/api';
 import { getWhoAmI } from '../../services/metadataApi';
 import { ROLE_PRIORITY } from '../../types';
@@ -284,6 +287,7 @@ const DEV_MODE_PERSONAS: { label: string; value: UserPersona }[] = ROLE_PRIORITY
 
 export function Sidebar({ collapsed, onToggle }: SidebarProps) {
   const location = useLocation();
+  const navigate = useNavigate();
 
   // Reactive store selectors
   const currentPersona = useUserStore((state) => state.currentPersona);
@@ -769,6 +773,44 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
                     >
                       {body}
                     </a>
+                  );
+                }
+                if (item.id === 'home' && !collapsed) {
+                  // The agent row carries its own "Recent chats" and "New chat"
+                  // actions. The buttons sit beside the link, not in it (no
+                  // button inside an anchor). Hidden in the icon rail, where the
+                  // Agent icon still opens the chat.
+                  const rowAction = cn(
+                    "rounded-md p-[3px] transition-colors",
+                    isActive
+                      ? "text-nav-active-text hover:bg-white/15"
+                      : "text-gray-300 hover:bg-nav-hover hover:text-white"
+                  );
+                  return (
+                    <div key={itemKey} className="relative">
+                      <Link
+                        to={itemPath!}
+                        className={cn(className, 'pr-12')}
+                        {...tipProps}
+                      >
+                        {body}
+                      </Link>
+                      <div className="absolute right-1 top-1/2 -translate-y-1/2 flex items-center">
+                        <RecentChatsButton className={rowAction} />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            useChatHistoryStore.getState().newChat();
+                            if (!isActive) navigate(itemPath!);
+                          }}
+                          title="New chat"
+                          aria-label="New chat"
+                          className={rowAction}
+                        >
+                          <SquarePen className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
                   );
                 }
                 return (

@@ -15,6 +15,7 @@ import {
   RotateCcw,
   Save,
   Trash2,
+  Upload,
 } from 'lucide-react';
 import { getSettings, updateSettings } from '../../services/api';
 import type {
@@ -800,6 +801,114 @@ function CronHint({ value }: { value: string }) {
   );
 }
 
+// Matches IMAGE_MAX_BYTES in backend/app/core/settings_store.py.
+const IMAGE_MAX_BYTES = 256 * 1024;
+const IMAGE_ACCEPT = 'image/svg+xml,.svg,image/png,image/jpeg,image/webp';
+const IMAGE_TYPES = ['image/svg+xml', 'image/png', 'image/jpeg', 'image/webp'];
+
+/** Size in KB of the file inside a base64 data URL. */
+function dataUrlKb(dataUrl: string): number {
+  const b64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
+  return Math.max(1, Math.round((b64.length * 3) / 4 / 1024));
+}
+
+/**
+ * An image setting: upload a file (stored inline as a data URL, so it lives in
+ * the settings table rather than the app's files) or paste a hosted URL.
+ */
+function ImageField({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: FieldValue) => void;
+}) {
+  const [error, setError] = useState<string | null>(null);
+  // The src that failed to load, so a different value (typed, uploaded, discarded) retries.
+  const [brokenSrc, setBrokenSrc] = useState<string | null>(null);
+  const broken = brokenSrc === value;
+  const uploaded = value.toLowerCase().startsWith('data:');
+
+  const pick = (file: File | undefined) => {
+    setError(null);
+    if (!file) return;
+    const isSvgByName = file.name.toLowerCase().endsWith('.svg');
+    if (!IMAGE_TYPES.includes(file.type) && !isSvgByName) {
+      setError('Choose an SVG, PNG, JPEG or WebP image.');
+      return;
+    }
+    if (file.size > IMAGE_MAX_BYTES) {
+      setError(`That file is ${Math.round(file.size / 1024)} KB; the limit is ${IMAGE_MAX_BYTES / 1024} KB.`);
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      let result = String(reader.result || '');
+      // Some systems report no MIME type for .svg files.
+      if (isSvgByName && !result.startsWith('data:image/svg+xml')) {
+        result = `data:image/svg+xml;base64,${result.slice(result.indexOf(',') + 1)}`;
+      }
+      onChange(result);
+    };
+    reader.onerror = () => setError('Could not read that file.');
+    reader.readAsDataURL(file);
+  };
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center gap-3 flex-wrap">
+        <div className="h-14 min-w-[120px] max-w-[220px] px-3 rounded-md bg-nav flex items-center justify-center">
+          {value && !broken ? (
+            <img
+              src={value}
+              alt={`${label} preview`}
+              className="h-8 w-auto max-w-[180px] object-contain"
+              onError={() => setBrokenSrc(value)}
+            />
+          ) : (
+            <span className="text-xs text-white/60">{value ? 'Cannot load image' : 'No logo'}</span>
+          )}
+        </div>
+        <label className="inline-flex items-center gap-1.5 px-3 py-2 border border-gray-200 rounded-md text-sm bg-white hover:bg-gray-50 cursor-pointer">
+          <Upload className="w-4 h-4" />
+          Upload file
+          <input
+            type="file"
+            accept={IMAGE_ACCEPT}
+            className="sr-only"
+            onChange={(e) => {
+              pick(e.target.files?.[0]);
+              e.target.value = '';
+            }}
+          />
+        </label>
+        {value && (
+          <Button type="button" variant="outline" size="sm" onClick={() => { setError(null); onChange(''); }}>
+            <Trash2 className="w-4 h-4 mr-1" />
+            Remove
+          </Button>
+        )}
+      </div>
+      {uploaded ? (
+        <p className="text-xs text-gray-500">
+          Uploaded image ({dataUrlKb(value)} KB), saved with these settings.
+        </p>
+      ) : (
+        <input
+          type="text"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder="https://… (or upload a file)"
+          className="w-full max-w-xl px-3 py-2 border rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 border-gray-200"
+        />
+      )}
+      {error && <p className="text-xs text-red-500">{error}</p>}
+    </div>
+  );
+}
+
 function FieldRow({
   field,
   value,
@@ -876,6 +985,8 @@ function FieldRow({
           autoComplete="new-password"
           className="w-full max-w-xl px-3 py-2 border rounded-md text-sm font-mono focus:outline-none focus:ring-2 focus:ring-primary/20 border-gray-200"
         />
+      ) : field.type === 'image' ? (
+        <ImageField label={field.label} value={String(value ?? '')} onChange={onChange} />
       ) : field.type === 'cron' ? (
         <div className="space-y-1.5">
           <input

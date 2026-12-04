@@ -16,6 +16,7 @@ from app.services.discover_domains import (
     OTHER_DOMAIN,
     OTHER_LABEL,
     Domain,
+    discover_owner_detail,
     load_domain_index,
     membership_fields,
     resolve_discover_owner,
@@ -29,7 +30,9 @@ from app.services.discover_visibility import (
     visible_dashboards,
 )
 from app.services.discover_insights import counts_toward_domain_dashboards
-from datetime import datetime
+from app.services import asset_rating
+from app.core.config import settings
+from datetime import datetime, timezone
 import json
 
 router = APIRouter()
@@ -67,8 +70,32 @@ class DataAssetResponse(BaseModel):
     legacy_mappings: Optional[List[dict]] = None
     created_at: Optional[datetime] = None
     last_synced_at: datetime
+    # Star rating and the facts behind it (app/services/asset_rating.py).
+    rating: Optional[dict] = None
 
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
+
+
+class _Rater:
+    """Rates assets with the weights in force when the list is served."""
+
+    def __init__(self):
+        self.weights = asset_rating.weights_from(settings)
+        self.half_life = float(getattr(settings, "DISCOVER_RATING_FRESHNESS_HALF_LIFE_DAYS", 30) or 30)
+        self.now = datetime.now(timezone.utc)
+
+    def rate(self, asset: DataAssetModel, membership, index, asset_type: Optional[str] = None) -> dict:
+        return asset_rating.rate_asset(
+            asset_type=asset_type or asset.type,
+            certified=bool(asset.certified),
+            description=asset.description,
+            tags=asset.tags or [],
+            owner_source=discover_owner_detail(asset.owner, asset.tags, membership, index).source,
+            stored=asset.rating_signals if isinstance(asset.rating_signals, dict) else None,
+            weights=self.weights,
+            half_life_days=self.half_life,
+            now=self.now,
+        )
 
 @router.get("", response_model=List[DataAssetResponse])
 @router.get("/", response_model=List[DataAssetResponse])
@@ -120,9 +147,11 @@ def list_data_assets(
 
     # Map 'schema' column to 'schema_name' for the Pydantic model since 'schema' is a reserved field name in BaseModel in pydantic sometimes,
     # actually let's just construct the response properly.
+    rater = _Rater()
     result = []
     for asset, membership in members:
         result.append({
+            "rating": rater.rate(asset, membership, index),
             "id": asset.id,
             "catalog": asset.catalog,
             "schema_name": asset.schema,
@@ -403,9 +432,11 @@ def list_metric_views(
     if domain or subdomain:
         members = [(a, m) for a, m in members if index.matches(m, domain=domain, subdomain=subdomain)]
     hidden_dashboards = hidden_linked_dashboards(a for a, _ in members)
+    rater = _Rater()
     results = []
     for a, membership in members:
         results.append({
+            "rating": rater.rate(a, membership, index, "METRIC_VIEW"),
             "id": a.id,
             "catalog": a.catalog,
             "schema_name": a.schema,
@@ -656,7 +687,7 @@ async def get_accessible_assets(
         logger.warning(f"Accessible-assets: provider init failed: {e}")
         return AccessibleAssetsResponse(available=False, mode="unavailable", accessible_ids=[])
 
-    async def _visible_fqns(catalog: str) -> set:
+    async def _visible_fqns(catalog: str) -> Optional[set]:
         # information_schema is per-catalog and is automatically filtered to the
         # objects the querying user can see.
         query = (
@@ -672,8 +703,11 @@ async def get_accessible_assets(
             )
         except Exception as e:
             # Most often: the user lacks USE CATALOG here → nothing visible.
+            # Returned as None, not an empty set, so "every catalog failed"
+            # (e.g. an expired user token) can be told apart from "you can
+            # see nothing".
             logger.info(f"Accessible-assets: catalog '{catalog}' skipped: {e}")
-            return set()
+            return None
         fqns = set()
         for row in result.get("rows", []):
             schema = row.get("table_schema")
@@ -683,7 +717,17 @@ async def get_accessible_assets(
         return fqns
 
     per_catalog = await asyncio.gather(*[_visible_fqns(c) for c in catalogs])
-    visible: set = set().union(*per_catalog) if per_catalog else set()
+    answered = [fqns for fqns in per_catalog if fqns is not None]
+    if not answered:
+        # Not one catalog could be read as the user. That is "we couldn't
+        # check", not "you can access nothing": reporting it as available with
+        # no ids would tell Discover to offer Request access on everything.
+        logger.warning(
+            "Accessible-assets: no catalog could be read as the user; reporting unavailable",
+            extra={"data": {"catalogs": len(catalogs)}},
+        )
+        return AccessibleAssetsResponse(available=False, mode="unavailable", accessible_ids=[])
+    visible: set = set().union(*answered)
 
     # Map UC visibility back onto our asset IDs by fully-qualified name.
     accessible_ids: List[str] = []
@@ -1185,6 +1229,39 @@ def _lineage_consumers(db, table_name: str, found: list, client) -> list:
             found = [c for c in found if c.get("type") != "dashboard"]
             cached_dashboards = []
     return finalize_consumers(found, cached_dashboards, client, hidden)
+
+
+@router.get("/databricks/access")
+def get_databricks_table_access(
+    table_name: str,
+    req: Request,
+    current_user=Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Who can access a table, view or metric view: each principal's grants, inherited ones included.
+
+    Read as the user from Unity Catalog when they may list grants (owner, MANAGE,
+    metastore admin), else from the access rules, marked incomplete. Each grant
+    says whether it is the user's own or one of their groups'. See
+    ``app.services.discover_access``.
+    """
+    from app.services.discover_access import load_asset_access
+
+    if not table_name or table_name.count(".") != 2:
+        raise HTTPException(status_code=400, detail="table_name must be a fully qualified name (catalog.schema.table)")
+    if load_visibility(db).is_hidden_id(table_name):
+        return {"table_name": table_name, "source": None, "complete": False, "owner": None,
+                "you_own_it": False, "grants": [], **_hidden_table_error(table_name)}
+    try:
+        client = _user_uc_client(req)
+    except Exception as e:  # noqa: BLE001 - e.g. no user token locally; the access rules still answer
+        logger.info("Asset access: no user client for %s: %s", table_name, e)
+        client = None
+    mine = list(getattr(current_user, "entitlements", None) or [])
+    email = getattr(current_user, "email", None)
+    if email and email not in mine:
+        mine.insert(0, email)
+    return load_asset_access(db, table_name, client, mine)
 
 
 def _lineage_neighbor(fqn: str, table_type: Optional[str] = None) -> dict:

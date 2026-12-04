@@ -242,6 +242,36 @@ def test_accessible_ids_skip_hidden_assets(db):
     assert out.accessible_ids == ["main.fin.visible"]
 
 
+
+def test_accessible_is_unavailable_when_no_catalog_can_be_read(db):
+    """An expired user token fails every catalog: that's "couldn't check", not "no access"."""
+    req = SimpleNamespace(state=SimpleNamespace(token="expired"))
+    provider = MagicMock()
+    provider.execute_sql = AsyncMock(side_effect=RuntimeError("Invalid access token"))
+    with patch.object(settings, "DATABRICKS_WAREHOUSE_ID", "wh"), \
+            patch.object(settings, "DATABRICKS_HOST", "https://x"), \
+            patch("app.providers.databricks.DatabricksProvider", return_value=provider):
+        out = asyncio.run(api.get_accessible_assets(req, current_user=ALICE, db=db))
+    assert out.available is False and out.accessible_ids == []
+
+
+def test_accessible_still_answers_when_only_some_catalogs_fail(db):
+    """Lacking USE CATALOG on one catalog mustn't hide what the user can read elsewhere."""
+    req = SimpleNamespace(state=SimpleNamespace(token="t"))
+    provider = MagicMock()
+
+    async def _run(q, **_k):
+        if "`main`" in q:
+            return {"rows": [{"table_schema": "fin", "table_name": "visible"}]}
+        raise RuntimeError("PERMISSION_DENIED: USE CATALOG")
+
+    provider.execute_sql = AsyncMock(side_effect=_run)
+    with patch.object(settings, "DATABRICKS_WAREHOUSE_ID", "wh"), \
+            patch.object(settings, "DATABRICKS_HOST", "https://x"), \
+            patch("app.providers.databricks.DatabricksProvider", return_value=provider):
+        out = asyncio.run(api.get_accessible_assets(req, current_user=ALICE, db=db))
+    assert out.available is True and out.accessible_ids == ["main.fin.visible"]
+
 def _workspace_provider():
     provider = MagicMock()
     provider.client.lakeview.list.return_value = [

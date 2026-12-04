@@ -13,6 +13,49 @@ Format rules (the app parses this file, so keep to them):
   before), and what the reader will notice or should do now.
 - Anything above the first `##` heading (this preamble) is not shown in the app.
 
+## 3.11.0 — 2026-12-04
+
+### Assistant
+
+- **Your past conversations are now a click away.** There was no way to go back to an earlier conversation with the assistant, and starting a new chat threw the old one away. A **Recent chats** clock icon now sits on the **Agent** row at the top of the sidebar. It opens your conversations, newest first. Click one to pick it up where you left off, and use **Show more** for older ones.
+- **Starting a new chat keeps the one you were in.** **New chat** used to delete the current conversation. Now it moves that conversation to **Recent chats**. To rename or delete a chat, open **Recent chats**, point at the chat and use the pencil or bin icon. Deleting asks you to confirm. **Clear my data** in the account menu still deletes all of them at once.
+- **A New chat icon is now on the Agent row at the top of the sidebar.** People weren't finding the **New Chat** button next to the send box, at the bottom right of the screen. The button is still there and does the same thing.
+- **Checking whether you can read a table no longer looks like an error.** When you ask whether you can read a table, the assistant now checks as you, and the step turns green with **You can read this**, **No access yet** or **Not found or not visible**. Before, a "no" showed as a red, failed step, which looked like something had broken. When you don't have access, the assistant names exactly what's missing and offers to request it. Often what's missing is access to the schema rather than the table.
+- **The assistant no longer takes back a correct access answer.** The details of a failed check were lost by the next message. The assistant then sometimes said its earlier answer was wrong, called the result an "unknown error", and told you not to request access. It now keeps the real reason and checks again if it needs to.
+- **The assistant offers to request an access change for you, not to "preview" it.** It used to offer to preview the request, which made it sound like it wouldn't actually ask for the access. It now offers the access itself. Before anything is sent, it shows what it will request and waits for you to confirm.
+- **Query results show once, under the reply.** When you asked to see some rows, the table appeared while the assistant was still working, and then the reply repeated the same rows. The rows now appear once, under the reply, when it's ready. The assistant sums up what they show in a sentence or two instead of listing them again. **Raw output** on the query step still shows the exact SQL and what came back.
+- **The chat no longer scrolls you away from what you're reading.** If you scroll up while a reply is coming in, the chat now stays where you are, and **Jump to latest** takes you back down. A long reply now opens at its first line instead of its last.
+- **Ask Genie One the assistant's suggested question in one click.** When the assistant sends you to Genie One for a data question, it suggests a question to ask there. You used to copy that question and paste it into Genie One yourself. It now comes in a card with **Copy** and **Ask in Genie One**, which opens Genie One in a new tab and asks the question for you. If Genie One opens without the question, use **Copy**. Admins can turn the button off under **Admin → Settings → Links & Embedded Apps**.
+- **The "How this was answered" section under query results has been removed.** Data questions are answered in Genie One, which shows where its answers come from, so the section repeated that and made replies longer.
+
+### Discover
+
+- **Request Access is gone from data you can already read.** The button appeared on every table, so people who already had access asked for it again. You now see **You have access**. If your access can't be confirmed, the button stays, so you can still ask.
+- **The Used by tab is replaced by Who can access.** **Used by** mostly listed jobs and notebooks by ID, so it didn't tell you whether people like you rely on the data. **Who can access** lists the groups and people who hold grants on the data, what each can do, and whether your own access comes through one of your groups. If you aren't allowed to see every grant, it shows the ones made through this app's access rules and says so.
+- **Discover opens where you left it.** Going to another page used to clear your search and close the details you had open. Now your search, filters, domain and open details come back when you return. **Accessible to me** and **Certified Only** are now kept in links you share.
+- **Tables, views and metric views now have a star rating, and Discover sorts by it.** Nothing used to tell you which of several similar tables people trust and use. The rating, from 0 to 5 stars, combines certification, data-quality results, how many people read the data and how recently a table changed. Hover over the stars to see each part. Anything we don't know about an asset is left out rather than counted against it, and an asset with too little information says so instead of showing stars. Ratings fill in after the next catalog refresh.
+- **A new Sort menu orders cards by rating, name or most recently updated.** Rating is the default. While you search, results are still ordered by relevance, and the other orders are available. Your choice is kept in the page link, so it's still there when you come back or share the link.
+- **The Quality tab is now readable at a glance.** It shows the share of checks passing, when they last ran and each failing check with its dimension, column, score and threshold. It used to list raw values, and sometimes showed "[object Object]" where the failing rules should be. Data-quality results appear only when an administrator has set where they come from in Admin → Settings.
+- **Administrators can choose what the star rating counts.** **Admin → Settings → Data Catalog → Star rating** sets how much certification, quality, popularity and freshness count. It also sets the time window for popularity and quality, and how quickly a table's freshness score drops. Two more signals, **Documented** and **Has owner**, are available and start switched off. Weight changes apply as soon as you save them.
+- **The type boxes in a domain now look like the filters they are.** The **Metric Views**, **Tables & Views**, **Dashboards** and **Apps** boxes looked like summary numbers, so people didn't realize they could click them. They are now chips with a checkbox and a count, under a **Show** label. At least one type always stays on.
+
+### Requests and approvals
+
+- **Your chat is no longer shared with approvers unless you choose to share it.** Every request used to save your whole conversation with the assistant, and every approver could read it, including questions that had nothing to do with the request. When the assistant has your request ready, you now confirm it with a button. **Submit request** shares only the plan you confirmed. **Submit and share this chat** also gives approvers the conversation for context. Typing "yes" still submits without sharing, and you can type a change instead of using either button.
+- **Approvers see what the requester confirmed.** Each approval now has a **What the requester confirmed** panel with the plan the requester agreed to and whether they shared their chat. You can open a shared chat right from the approval. It includes only the messages between the requester and the assistant, not the results of the assistant's lookups.
+- **The Conversation History tab in a request's details is now Request summary.** It shows what was confirmed, followed by the chat if the requester chose to share it. You only see your own chat on a request if you shared it. Requests made before this change still show their conversation as it was saved.
+
+### Fixed
+
+- **"Accessible to me" no longer shows an empty list when your access couldn't be checked.** If none of the catalogs could be read as you, for example because your sign-in had expired, Discover treated that as "you can read nothing". It then hid every asset behind the filter and offered Request access on data you could already read. The filter is now hidden until your access can be checked, as it is when no sign-in is available.
+- **A wide table in a chat reply no longer adds a sideways scrollbar to the whole conversation.** The table spilled past its message bubble and pushed the chat a few pixels wider. It now scrolls sideways inside the reply, and the rest of the conversation stays put.
+
+## 3.10.0 — 2026-12-03
+
+### Appearance
+
+- **You can now upload a logo instead of linking to one.** The logo setting used to take only the address of an image hosted somewhere else, so you had to find a place to host your logo before you could use it. **Admin → Settings → Appearance** now has an **Upload file** button for an SVG, PNG, JPEG or WebP image of up to 256 KB, with a preview on the sidebar color. The file is saved with your settings, so it stays in place across redeploys. Pasting an address still works, and a logo you've already set is unchanged. Emails keep showing a logo only when it's a hosted address, because most mail apps block images embedded in the message.
+
 ## 3.9.0 — 2026-12-02
 
 ### Assistant

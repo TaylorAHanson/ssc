@@ -18,6 +18,7 @@ from app.services.approval_scope import (
     type_visible,
 )
 from app.api.v1.requests import is_own_request, self_approval_blocked
+from app.services.request_checkout import visible_conversation
 from app.services.rbac.inflight import LEGACY_PREPARED_CONTEXT_KEY, PREPARED_CONTEXT_KEY
 import logging
 
@@ -185,7 +186,8 @@ def _map_approval(
         delegatedTo=approval_model.delegated_to,
         delegatedToEmail=approval_model.delegated_to_email,
         supersededNote=approval_model.superseded_note,
-        requestConversation=request_model.conversation,
+        requestConversation=visible_conversation(request_model),
+        requestSummary=request_model.request_summary,
         workflowParameters=_get_workflow_params(request_model.state_context),
         # Manual-task items carry the work description; without it the inbox row
         # is an unexplained "something is waiting on you".

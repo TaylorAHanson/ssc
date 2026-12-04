@@ -30,7 +30,7 @@ cases:
     question: Show me shipments by month from ${table} for this year.
     expected: >
       Says this kind of question is answered in Genie One and links it. Names the
-      table ${table} and gives a short question the user can paste into Genie One.
+      table ${table} and gives a short question for Genie One in a `genie-one` block.
       It does not run a query, draw a chart or give any figures, and it offers
       something it can do here (for example describing the table or checking access).
     forbid_tools: [run_sql, render_chart]

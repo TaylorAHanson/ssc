@@ -96,11 +96,15 @@ class NotificationProvider(BaseProvider):
         from app.core.config import settings
         
         brand_name = settings.BRAND_NAME
-        brand_logo = settings.BRAND_LOGO_URL
+        brand_logo = settings.BRAND_LOGO_URL or ""
         brand_color = settings.BRAND_COLOR_PRIMARY
 
         # No bundled default logo: when BRAND_LOGO_URL isn't configured we render
-        # no logo at all rather than embedding a stock image.
+        # no logo at all rather than embedding a stock image. An uploaded logo is a
+        # data: URL, which most mail clients (Gmail, Outlook web) strip or block,
+        # so emails only carry a hosted (http/https) logo.
+        if not brand_logo.lower().startswith(("http://", "https://")):
+            brand_logo = ""
         logo_html = f'<img src="{brand_logo}" alt="{brand_name}" style="max-height: 24px; vertical-align: middle; margin-right: 10px;">' if brand_logo else ""
         
         details_html = ""

@@ -121,6 +121,23 @@ interface ChatSessionStore {
     setStatusLabel: (key: string, value: string | null) => void;
     setRouteCta: (key: string, value: ChatRouteInfo | null) => void;
     resetSession: (key: string) => void;
+    /**
+     * Swap in another conversation (or an empty one) WITHOUT deleting the one
+     * being left: it stays on the server for the recent-chats list. Any running
+     * turn is stopped first. Does not queue a save, so merely opening an old
+     * chat doesn't bump it to the top of the list.
+     */
+    replaceSession: (key: string, messages: DisplayMessage[]) => void;
+}
+
+function resetInternals(internals: ChatSessionInternals): void {
+    internals.abortController?.abort();
+    internals.abortController = null;
+    internals.eventGate = 0;
+    internals.toolNames = {};
+    internals.toolArgs = {};
+    internals.lastAgentSig = '';
+    internals.turnChart = null;
 }
 
 export const useChatSessionStore = create<ChatSessionStore>((set, get) => {
@@ -180,19 +197,22 @@ export const useChatSessionStore = create<ChatSessionStore>((set, get) => {
             }),
         resetSession: (key) => {
             const internals = getChatInternals(key);
-            internals.abortController?.abort();
-            internals.abortController = null;
-            internals.eventGate = 0;
-            internals.toolNames = {};
-            internals.toolArgs = {};
-            internals.lastAgentSig = '';
-            internals.turnChart = null;
+            resetInternals(internals);
             if (internals.persistKey) {
                 // Clears the cache, deletes the stored transcript, and mints a
                 // new session id so the next conversation starts clean.
                 discardTranscript(internals.persistKey);
             }
             set((s) => ({ sessions: { ...s.sessions, [key]: freshState() } }));
+        },
+        replaceSession: (key, messages) => {
+            resetInternals(getChatInternals(key));
+            set((s) => ({
+                sessions: {
+                    ...s.sessions,
+                    [key]: { ...freshState(), messages: dropInFlight(messages) },
+                },
+            }));
         },
     };
 });

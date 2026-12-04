@@ -7,7 +7,7 @@ import {
   Link as LinkIcon, ArrowDownToLine, ArrowUpFromLine, Lock, Columns3,
   Key, ExternalLink, Network, Activity, Sparkles,
   Users, Server, Eye, MessageSquare, Search, Flag, Pencil,
-  LayoutDashboard, User, Clock, TrendingUp
+  User, Clock
 } from 'lucide-react';
 import { parseCatalogQuery, rankByQuery, scoreFields, type SearchFields } from '../lib/catalogSearch';
 import { api, OTHER_DOMAIN } from '../services/api';
@@ -75,11 +75,16 @@ import { AssetDetailShell, type AssetDetailTab } from '../components/discover/As
 import { ACTION_BUTTON_CLASS, ACTION_ICON_CLASS, PRIMARY_ACTION_CLASS } from '../components/discover/assetDetailStyles';
 import { TableSummaryStrip } from '../components/discover/TableSummaryStrip';
 import { ModeledInMetricViews } from '../components/discover/ModeledInMetricViews';
-import { UsedByList } from '../components/discover/UsedByList';
+import { WhoCanAccess } from '../components/discover/WhoCanAccess';
 import { WorkspaceItemPanel } from '../components/discover/WorkspaceItemPanel';
-import { columnBadges, usedByFromConsumers, useTableLineage, useTableSummary } from '../components/discover/useTableInsights';
+import { AccessGrantedBadge } from '../components/discover/AccessGrantedBadge';
+import { QualitySummary, StarRating } from '../components/discover/AssetRating';
+import { hasQualityInfo } from '../lib/assetRating';
+import { columnBadges, useAssetAccess, useTableSummary } from '../components/discover/useTableInsights';
 
 const INLINE_AGENT_STORAGE_KEY = 'discover_inline_agent';
+// The query string of the last Discover view in this browser tab.
+const LAST_VIEW_STORAGE_KEY = 'discover_last_view';
 
 type LoadedContract = DataContract & { parsed: OdcsContract | null };
 
@@ -204,11 +209,20 @@ export function DataDiscovery() {
     navigateTo({ domain: null, subdomain: null, asset: null });
   };
 
-  // A bare /discovery on first load resumes the last domain view.
+  // A bare /discovery (e.g. from the sidebar) resumes where this tab left
+  // Discover: search, filters, domain and open panel. A new tab or session
+  // falls back to the last domain view.
   const restoredRef = useRef(false);
   useEffect(() => {
     if (restoredRef.current) return;
     restoredRef.current = true;
+    if (!window.location.search) {
+      const last = sessionStorage.getItem(LAST_VIEW_STORAGE_KEY);
+      if (last) {
+        navigate({ pathname: DISCOVER_PATH, search: last }, { replace: true });
+        return;
+      }
+    }
     if (urlTarget.domain || urlTarget.asset || localStorage.getItem('discover_stage') !== 'full') return;
     const domain = localStorage.getItem('discover_selected_domain');
     if (domain) {
@@ -216,6 +230,11 @@ export function DataDiscovery() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Remember the whole view (it's all in the URL) for the resume above.
+  useEffect(() => {
+    if (restoredRef.current) sessionStorage.setItem(LAST_VIEW_STORAGE_KEY, location.search.replace(/^\?/, ''));
+  }, [location.search]);
 
   // Remember the current view for the resume above.
   useEffect(() => {
@@ -311,8 +330,18 @@ export function DataDiscovery() {
   const [agentQuery, setAgentQuery] = useState<string | null>(null);
   const chatRef = useRef<ChatViewHandle | null>(null);
 
-  const [showCertifiedOnly, setShowCertifiedOnly] = useState(false);
-  const [showAccessibleOnly, setShowAccessibleOnly] = useState(false);
+  // Filters live in the URL (`?certified=1`, `?mine=1`) like the search, so
+  // they survive leaving Discover, reloads and shared links.
+  const showCertifiedOnly = searchParams.get('certified') === '1';
+  const showAccessibleOnly = searchParams.get('mine') === '1';
+  const setFilterParam = (key: 'certified' | 'mine', on: boolean) => {
+    const current = new URLSearchParams(window.location.search);
+    if (on) current.set(key, '1');
+    else current.delete(key);
+    navigate({ pathname: DISCOVER_PATH, search: current.toString() }, { replace: true, state: location.state });
+  };
+  const setShowCertifiedOnly = (on: boolean) => setFilterParam('certified', on);
+  const setShowAccessibleOnly = (on: boolean) => setFilterParam('mine', on);
 
   // Real "accessible to me" data, computed server-side from Unity Catalog as
   // the user (OBO). When unavailable (e.g. local dev without a user token) we
@@ -322,6 +351,13 @@ export function DataDiscovery() {
   const accessibleIds = useMemo(
     () => new Set(accessInfo.accessible_ids),
     [accessInfo],
+  );
+  // Whether the "accessible to me" scan lists this asset for the viewer. The
+  // detail panels combine it with the asset's grants (useAssetAccess) to decide
+  // whether to offer "Request access"; false also means "can't tell".
+  const listedForYou = useCallback(
+    (asset: DataAsset) => accessibleAvailable && accessibleIds.has(asset.id),
+    [accessibleAvailable, accessibleIds],
   );
 
   // Contract details for the selected dataset (loaded lazily when modal opens for a dataset)
@@ -918,6 +954,7 @@ export function DataDiscovery() {
             hasDetails={(id) => workspaceItemIds.has(id)}
             selectedTableId={selectedDataset?.id ?? null}
             onRequestAccess={handleRequestAccess}
+            listedForYou={listedForYou}
             workspaceUrl={databricksWorkspaceUrl}
             searchTerm={searchTerm}
             onSearchChange={setSearchTerm}
@@ -962,6 +999,7 @@ export function DataDiscovery() {
           shareLink={absoluteDiscoverLink({ domain: selectedDomain, subdomain: selectedSubdomain, asset: selectedDataset.id })}
           onClose={closeAsset}
           canRequestAccess={canRequestAccess(selectedDataset.type)}
+          listedForYou={listedForYou(selectedDataset)}
           onRequestAccess={() => handleRequestAccess(selectedDataset)}
           onOpenAsset={openAsset}
         />
@@ -982,6 +1020,8 @@ interface DetailsModalProps {
   shareLink: string;
   onClose: () => void;
   canRequestAccess: boolean;
+  /** The "accessible to me" scan lists this asset for the viewer (see useAssetAccess). */
+  listedForYou: boolean;
   onRequestAccess: () => void;
   /** Open another catalog asset (e.g. a metric view built on this table) in Discover. */
   onOpenAsset?: (id: string) => void;
@@ -998,7 +1038,8 @@ function DetailsModal({
   workspaceUrl,
   shareLink,
   onClose,
-  canRequestAccess,
+  canRequestAccess: canRequestForType,
+  listedForYou,
   onRequestAccess,
   onOpenAsset,
 }: DetailsModalProps) {
@@ -1110,8 +1151,7 @@ function DetailsModal({
   const hasSchema = (isDataset && schema.length > 0)
     || (isTableLike && (tableColumns.length > 0 || isLoadingTableDetails || !!tableDetailsError));
   const schemaTabCount = isDataset ? schema.length : tableColumns.length;
-  const hasQuality = (slaProperties.length > 0 || asset.sla)
-    || (asset.data_quality && Object.keys(asset.data_quality).length > 0);
+  const hasQuality = (slaProperties.length > 0 || asset.sla) || hasQualityInfo(asset.rating, asset.data_quality);
   const hasTeam = (isDataset && (team.length > 0 || support.length > 0 || authoritativeDefinitions.length > 0))
     || hasSupportContact;
   // Data preview tab: sample rows of a UC table/view, queried as the user only once the tab is opened.
@@ -1131,9 +1171,13 @@ function DetailsModal({
   const displayTags: string[] = liveTags && Object.keys(liveTags).length > 0
     ? Object.entries(liveTags).map(([k, v]) => (v ? `${k}=${v}` : k))
     : (asset.tags ?? []);
-  const usedByCount = asset.downstream_dashboards?.length || undefined;
+  // One verdict for both the "Request access" button and the "Who can access" tab.
+  const access = useAssetAccess(tableFqn, listedForYou);
+  const hasAccess = access.hasAccess;
+  // Held back while the grants load, so someone who has access isn't offered it first.
+  const canRequestAccess = canRequestForType && !hasAccess && !access.loading;
 
-  type TabId = 'overview' | 'schema' | 'preview' | 'lineage' | 'usedby' | 'quality' | 'team';
+  type TabId = 'overview' | 'schema' | 'preview' | 'lineage' | 'access' | 'quality' | 'team';
   const [activeTab, setActiveTab] = useState<TabId>('overview');
   const tabs: AssetDetailTab[] = [
     {
@@ -1419,11 +1463,15 @@ function DetailsModal({
       : []),
     ...(tableFqn
       ? [{
-          id: 'usedby',
-          label: 'Used by',
-          icon: LayoutDashboard,
-          ...(usedByCount ? { count: usedByCount } : {}),
-          render: () => <TableUsedBy fqn={tableFqn} onOpenAsset={onOpenAsset} />,
+          id: 'access',
+          label: 'Who can access',
+          icon: Users,
+          render: () => (
+            <section>
+              <SectionHeading icon={<Users className="w-4 h-4" />} title="Who can access this" />
+              <WhoCanAccess access={access} onRequestAccess={canRequestAccess ? onRequestAccess : undefined} />
+            </section>
+          ),
         }]
       : []),
     ...(hasQuality
@@ -1455,17 +1503,10 @@ function DetailsModal({
                 )}
               </section>
             )}
-            {asset.data_quality && Object.keys(asset.data_quality).length > 0 && (
+            {hasQualityInfo(asset.rating, asset.data_quality) && (
               <section>
                 <SectionHeading icon={<Activity className="w-4 h-4" />} title="Data Quality" />
-                <div className="bg-white border border-gray-200 rounded-lg overflow-hidden">
-                  {Object.entries(asset.data_quality).map(([k, v], i, arr) => (
-                    <div key={k} className={`flex justify-between text-sm p-3 ${i === arr.length - 1 ? '' : 'border-b border-gray-100'}`}>
-                      <span className="text-gray-500 capitalize">{k.replace(/_/g, ' ')}</span>
-                      <span className="font-medium text-gray-900">{String(v)}</span>
-                    </div>
-                  ))}
-                </div>
+                <QualitySummary rating={asset.rating} dataQuality={asset.data_quality} />
               </section>
             )}
             </div>
@@ -1614,6 +1655,7 @@ function DetailsModal({
               </span>
             )}
             <ClaimStatus claim={claim} />
+            <StarRating rating={asset.rating} />
           </>
         }
         domains={asset.domains ?? []}
@@ -1661,7 +1703,9 @@ function DetailsModal({
               <ClaimAction claim={claim} className={ACTION_BUTTON_CLASS} iconClassName={ACTION_ICON_CLASS} />
             )}
             <CommandCenterWidgetButton asset={asset} className={ACTION_BUTTON_CLASS} iconClassName={ACTION_ICON_CLASS} />
-            {canRequestAccess && (
+            {hasAccess ? (
+              <AccessGrantedBadge />
+            ) : canRequestAccess && (
               <button type="button" onClick={onRequestAccess} className={PRIMARY_ACTION_CLASS}>
                 <Lock className="w-3.5 h-3.5" /> <span>Request Access</span>
               </button>
@@ -1740,48 +1784,6 @@ function ColumnKeyTags({ summary, column }: { summary: TableSummaryResponse | nu
           {value ? `${key}=${value}` : key}
         </span>
       ))}
-    </div>
-  );
-}
-
-/** A table's "Used by" tab: the metric views built on it, then what reads it (dashboards, notebooks, jobs). */
-function TableUsedBy({ fqn, onOpenAsset }: { fqn: string; onOpenAsset?: (id: string) => void }) {
-  const { data, loading, error } = useTableLineage(fqn);
-  const items = usedByFromConsumers(data?.consumers);
-  const partial = !!data?.error && data.source !== 'system_table';
-  return (
-    <div className="space-y-6">
-      <section>
-        <SectionHeading icon={<TrendingUp className="w-4 h-4" />} title="Metric views built on this table" />
-        <ModeledInMetricViews fqn={fqn} onSelect={onOpenAsset} />
-      </section>
-      <section>
-        <SectionHeading
-          icon={<LayoutDashboard className="w-4 h-4" />}
-          title="Dashboards, notebooks and jobs"
-          count={items.length || undefined}
-        />
-        {loading && (
-          <div className="flex items-center gap-2 text-sm text-gray-500 bg-gray-50 border border-gray-100 rounded-lg p-4">
-            <Loader2 className="w-4 h-4 animate-spin" /> Reading lineage with your permissions…
-          </div>
-        )}
-        {!loading && error && <p className="text-sm text-amber-800">Couldn’t read what uses this table: {error}</p>}
-        {!loading && !error && (
-          <>
-            {partial && (
-              <p className="text-xs text-gray-500 mb-3">
-                Live lineage isn’t available for you here, so this lists only the dashboards the catalog sync
-                found reading this table directly.
-              </p>
-            )}
-            <UsedByList
-              items={items}
-              emptyText="Nothing recorded in lineage reads this table directly. Dashboards that reach it through a metric view are listed on that metric view."
-            />
-          </>
-        )}
-      </section>
     </div>
   );
 }

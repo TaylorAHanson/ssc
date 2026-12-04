@@ -189,6 +189,8 @@ class AgentResponse(BaseModel):
     form_route: Optional[Dict[str, str]] = None
     requires_more_info: bool = True
     suggestions: Optional[List[str]] = None
+    # Submit buttons for a reply that asks to confirm a request (see MessageEvent).
+    confirmation: Optional[Dict[str, str]] = None
 
 @router.get("/tools")
 def get_agent_tools(
@@ -313,6 +315,24 @@ def put_chat_session(
         surface=payload.surface,
         title=payload.title,
     )
+    return chat_sessions.to_summary(session)
+
+
+class ChatSessionRename(BaseModel):
+    title: str = PydanticField(..., min_length=1, max_length=200)
+
+
+@router.patch("/sessions/{session_id}")
+def rename_chat_session(
+    session_id: str,
+    payload: ChatSessionRename,
+    db: Session = Depends(deps.get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Rename one of the caller's transcripts without touching its messages or order."""
+    session = chat_sessions.rename_session(db, current_user.email, session_id, payload.title)
+    if session is None:
+        raise HTTPException(status_code=404, detail="Chat session not found")
     return chat_sessions.to_summary(session)
 
 
@@ -582,6 +602,7 @@ async def handle_conversation(
             form_route=form_route,
             requires_more_info=requires_more_info,
             suggestions=result.get("suggestions") or None,
+            confirmation=result.get("confirmation") or None,
         )
         
     except HTTPException:

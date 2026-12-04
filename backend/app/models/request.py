@@ -133,7 +133,11 @@ class Approval(BaseModel):
     delegatedTo: Optional[str] = None
     delegatedToEmail: Optional[str] = None
     supersededNote: Optional[str] = None
+    # The requester's chat, only when they chose to share it (or the request
+    # predates that choice). See app.services.request_checkout.
     requestConversation: Optional[List[Dict[str, Any]]] = None
+    # What the requester confirmed before submitting.
+    requestSummary: Optional[Dict[str, Any]] = None
     # Workflow input parameters (filtered state_context — excludes internal keys).
     # Displayed to approvers so they can review what the workflow will execute with.
     workflowParameters: Optional[Dict[str, Any]] = None
@@ -162,7 +166,11 @@ class Request(BaseModel):
     requester_email: Optional[str] = None
     lastError: Optional[Dict[str, Any]] = None
     metadata: Optional[Dict[str, Any]] = Field(default_factory=dict)
-    conversation: Optional[List[Dict[str, Any]]] = None  # Chat history
+    # The requester's chat, only when they chose to share it (or the request
+    # predates that choice).
+    conversation: Optional[List[Dict[str, Any]]] = None
+    # What the requester confirmed: {summary, confirmation, conversation_shared, captured_at}.
+    requestSummary: Optional[Dict[str, Any]] = None
     approvals: Optional[List[Approval]] = None
 
 

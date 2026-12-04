@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 import logging
 import uuid
 from app.state_machines.facts import add_fact
+from app.services.request_checkout import checkout_summary, shareable_transcript, wants_to_share
 
 logger = logging.getLogger(__name__)
 
@@ -164,6 +165,11 @@ def execute_workflow(
             "requested_by_email": user_email
         }
 
+        # Approvers get what the requester confirmed. The chat itself is kept
+        # only when the requester clicked "Submit and share this chat"; that is
+        # read from their own message in the injected history, never from a
+        # model-supplied argument.
+        shared = wants_to_share(conversation_history)
         request = RequestModel(
             id=request_id,
             type=workflow_type,
@@ -171,7 +177,8 @@ def execute_workflow(
             status="pending",
             current_state="pending",
             state_context=state_context_with_email,
-            conversation=conversation_history,  # Save chat history
+            conversation=shareable_transcript(conversation_history) if shared else None,
+            request_summary=checkout_summary(conversation_history, shared=shared),
             requester_email=user_email,  # Set requester for permission filtering
             created_at=datetime.now(timezone.utc),
             updated_at=datetime.now(timezone.utc)
@@ -206,6 +213,7 @@ def execute_workflow(
             "request_id": request_id,
             "request_link": f"[{request_id}](/requests/{request_id})",
             "status": "initiated",
+            "chat_shared_with_approvers": shared,
             "message": f"Successfully initiated {workflow_type} workflow with ID {request_id}"
         }
     except Exception as e:

@@ -95,8 +95,22 @@ export interface Request {
   requester_email?: string;
   lastError?: RequestError | null;
   metadata?: Record<string, unknown>;
+  /** The requester's chat: only when they chose to share it, or on requests from before that choice. */
   conversation?: ChatMessage[];
+  /** What the requester confirmed before submitting. Absent on older requests. */
+  requestSummary?: RequestSummary | null;
   approvals?: Approval[];
+}
+
+/** The confirmation a requester agreed to, stored with the request for approvers. */
+export interface RequestSummary {
+  /** The assistant's summary the requester was asked to confirm (markdown). */
+  summary?: string;
+  /** The requester's reply, e.g. "Submit request". */
+  confirmation?: string;
+  /** The requester clicked "Submit and share this chat". */
+  conversation_shared?: boolean;
+  captured_at?: string;
 }
 
 /** What the poller recorded when the request's last step failed (`last_error`). */
@@ -206,6 +220,7 @@ export interface Approval {
   delegatedTo?: string;
   delegatedToEmail?: string;
   requestConversation?: ChatMessage[];
+  requestSummary?: RequestSummary | null;
   /** Filtered workflow input parameters shown to the approver for context. */
   workflowParameters?: Record<string, unknown>;
   /** Explanation of why this approval was superseded by a parameter edit. */

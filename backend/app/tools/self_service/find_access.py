@@ -41,15 +41,15 @@ _YOURS_NOTE = (
     "your groups hold what on the securable, and whether it is direct or inherited from the catalog or schema. "
     "If none of your groups appear, say the access rules don't give you this, NOT that you're denied: grants "
     "made outside the access rules (ownership, manual grants, broad groups) aren't listed here. When none of "
-    "your groups hold it and run_sql is available, settle it now rather than asking: 'SELECT 1 FROM "
-    "catalog.schema.table LIMIT 1', run as the user, shows whether they can really read it. Then offer to "
-    "request access if they can't."
+    "your groups hold it, settle it now rather than asking: check_my_access (or, without it, run_sql with "
+    "'SELECT 1 FROM catalog.schema.table LIMIT 1') tries a read as the user and shows whether they can really "
+    "read it. Then offer to request access if they can't."
 )
 
 _NO_GROUPS_NOTE = (
     "The user's groups weren't available on this call, so you can't say which rules are theirs. Don't guess; "
-    "you can say who holds access, and when run_sql is available settle 'do I have access?' with 'SELECT 1 "
-    "FROM catalog.schema.table LIMIT 1', run as the user."
+    "you can say who holds access, and settle 'do I have access?' with check_my_access (or, without it, "
+    "run_sql with 'SELECT 1 FROM catalog.schema.table LIMIT 1'), run as the user."
 )
 
 _NOTE = (

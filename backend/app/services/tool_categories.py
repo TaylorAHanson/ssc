@@ -33,7 +33,7 @@ _BY_CATEGORY: Dict[str, Tuple[str, ...]] = {
         "get_learning_resources", "check_training_status",
     ),
     ACCESS: (
-        "find_access", "check_resource_access", "preview_access_change", "search_user_entitlements",
+        "find_access", "check_my_access", "check_resource_access", "preview_access_change", "search_user_entitlements",
         "group_lookup", "member_lookup", "get_user_context", "does_service_principal_exist",
         "rbac_prepare_access_change", "record_access_change", "add_group_membership",
     ),

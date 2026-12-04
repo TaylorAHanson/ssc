@@ -584,6 +584,18 @@ class Settings(BaseSettings):
     # Also record the dashboards that read each table or view directly (one more
     # lineage query per sync). Editable in Admin -> Settings.
     DATA_ASSET_TABLE_DASHBOARD_LINEAGE: bool = os.getenv("DATA_ASSET_TABLE_DASHBOARD_LINEAGE", "true").lower() == "true"
+    # Discover star rating (app/services/asset_rating.py). Relative weights of
+    # each signal; 0 leaves a signal out. Editable in Admin -> Settings.
+    DISCOVER_RATING_WEIGHT_CERTIFIED: int = int(os.getenv("DISCOVER_RATING_WEIGHT_CERTIFIED", "30"))
+    DISCOVER_RATING_WEIGHT_QUALITY: int = int(os.getenv("DISCOVER_RATING_WEIGHT_QUALITY", "25"))
+    DISCOVER_RATING_WEIGHT_POPULARITY: int = int(os.getenv("DISCOVER_RATING_WEIGHT_POPULARITY", "25"))
+    DISCOVER_RATING_WEIGHT_FRESHNESS: int = int(os.getenv("DISCOVER_RATING_WEIGHT_FRESHNESS", "20"))
+    DISCOVER_RATING_WEIGHT_DOCUMENTED: int = int(os.getenv("DISCOVER_RATING_WEIGHT_DOCUMENTED", "0"))
+    DISCOVER_RATING_WEIGHT_OWNER: int = int(os.getenv("DISCOVER_RATING_WEIGHT_OWNER", "0"))
+    # Window for the readers count and the ADOC pass rate, read at each sync.
+    DISCOVER_RATING_LOOKBACK_DAYS: int = int(os.getenv("DISCOVER_RATING_LOOKBACK_DAYS", "30"))
+    # Days after which a table's freshness score halves.
+    DISCOVER_RATING_FRESHNESS_HALF_LIFE_DAYS: int = int(os.getenv("DISCOVER_RATING_FRESHNESS_HALF_LIFE_DAYS", "30"))
     # Most metric view definitions Discover reads, as the user, to find the metric
     # views built on a table ("Modeled in metric views"). Editable in Admin -> Settings.
     DISCOVER_MODELED_IN_SCAN_LIMIT: int = int(os.getenv("DISCOVER_MODELED_IN_SCAN_LIMIT", "100"))

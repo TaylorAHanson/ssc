@@ -18,7 +18,7 @@
  * Used by the agent page and the in-page workflow authoring assistant —
  * same component, different mode + welcome content.
  */
-import { ChevronDown, Download, ExternalLink, Send, Sparkles, Square } from 'lucide-react';
+import { ArrowDown, ChevronDown, Download, ExternalLink, Send, Sparkles, Square } from 'lucide-react';
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 
 import { Button } from '../ui/button';
@@ -31,10 +31,12 @@ import {
 } from '../../lib/agentStream';
 import { getSessionId } from '../../lib/chatPersistence';
 import { useBrandingStore } from '../../stores/brandingStore';
-import { useChatSession } from '../../stores/chatSessionStore';
+import { FULL_CHAT_STORAGE_KEY, useChatSession } from '../../stores/chatSessionStore';
+import { useChatHistoryStore } from '../../stores/chatHistoryStore';
 import type { ChatChart, ChatRouteInfo, DisplayMessage } from './chatTypes';
 import { downloadTranscript } from './transcript';
 import { NextStepSuggestions, PromptChip } from './PromptChip';
+import { RequestConfirmButtons } from './RequestConfirmButtons';
 import { sanitizeSuggestions, splitSuggestions } from './suggestions';
 import { ToolCallPill } from './ToolCallPill';
 import { ToolRawOutputPanel } from './ToolRawOutputPanel';
@@ -42,8 +44,10 @@ import { ChartPanel } from './ChartPanel';
 import { VegaLiteChart } from './VegaLiteChart';
 import { chartCandidate, findLastDataset } from './toolChart';
 import { SqlResultPanel } from './SqlResultPanel';
-import { asSqlResult } from './sqlResult';
+import { asSqlResult, type SqlResult } from './sqlResult';
 import { renderMarkdownSafe } from '../../lib/markdown';
+import { GenieOneQuestion } from './GenieOneQuestion';
+import { splitGenieOneBlocks } from './genieOne';
 import { errorMessage } from '../../lib/errors';
 
 export interface ChatModeOption {
@@ -150,6 +154,8 @@ export interface ChatViewHandle {
 const ELLIPSIS_LIMIT_MS = 60_000; // bump elapsed display past this
 const STOP_NUDGE_MS = 20_000;
 const STOP_NUDGE_TOOL_CALLS = 6;
+// Within this many px of the end counts as "at the bottom" for auto-follow.
+const STICK_THRESHOLD_PX = 48;
 
 /** Tools whose cut-off history result is worth re-running with tighter filters. */
 const LISTING_TOOLS = new Set([
@@ -210,11 +216,73 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
     const extraContextRef = useRef(extraContext);
     extraContextRef.current = extraContext;
 
+    // Follow new content only while the reader is at the bottom. Before, every
+    // update scrolled to the end, so someone who had scrolled up to read was
+    // yanked away when the answer landed. `stickToBottomRef` turns off when the
+    // reader scrolls up and back on when they return to the bottom (or send).
+    const stickToBottomRef = useRef(true);
+    const lastScrollTopRef = useRef(0);
+    const [awayFromBottom, setAwayFromBottom] = useState(false);
+    // The answer we last brought into view, so each answer is anchored once.
+    const anchoredAnswerRef = useRef<string | null>(null);
+    // First message of the conversation on screen; a change means another chat
+    // was opened (or a new one started), which always starts at the bottom.
+    const firstMessageIdRef = useRef<string | undefined>(undefined);
+    const isAtBottom = (list: HTMLElement) =>
+        list.scrollHeight - list.scrollTop - list.clientHeight < STICK_THRESHOLD_PX;
+    const handleListScroll = () => {
+        const list = messageListRef.current;
+        if (!list) return;
+        const atBottom = isAtBottom(list);
+        // Only an upward move unsticks: a smooth programmatic scroll to the end
+        // only ever moves down, so it can't switch following off mid-animation.
+        if (atBottom) stickToBottomRef.current = true;
+        else if (list.scrollTop < lastScrollTopRef.current) stickToBottomRef.current = false;
+        lastScrollTopRef.current = list.scrollTop;
+        setAwayFromBottom(!atBottom);
+    };
+    const jumpToLatest = () => {
+        const list = messageListRef.current;
+        if (!list) return;
+        stickToBottomRef.current = true;
+        list.scrollTo({ top: list.scrollHeight, behavior: 'smooth' });
+    };
+
     // Scroll only the message list: scrollIntoView would also scroll the page
     // around an embedded chat (e.g. on Discover).
     useEffect(() => {
         const list = messageListRef.current;
-        list?.scrollTo({ top: list.scrollHeight, behavior: 'smooth' });
+        if (!list) return;
+        if (messages[0]?.id !== firstMessageIdRef.current) {
+            firstMessageIdRef.current = messages[0]?.id;
+            stickToBottomRef.current = true;
+            // Answers already in the conversation aren't "new": land at the end.
+            anchoredAnswerRef.current =
+                [...messages].reverse().find((m) => m.kind === 'agent')?.id ?? null;
+        }
+        if (!stickToBottomRef.current) {
+            setAwayFromBottom(!isAtBottom(list));
+            return;
+        }
+        const last = messages[messages.length - 1];
+        let top = list.scrollHeight;
+        if (last?.kind === 'agent' && last.id !== anchoredAnswerRef.current) {
+            anchoredAnswerRef.current = last.id;
+            // Bring the answer's first line into view, not its last: a long
+            // answer scrolled to its end leaves the reader hunting for its start.
+            const el = list.querySelector<HTMLElement>(`[data-msg-id="${CSS.escape(last.id)}"]`);
+            if (el) {
+                const answerTop =
+                    list.scrollTop + el.getBoundingClientRect().top - list.getBoundingClientRect().top - 12;
+                if (answerTop < list.scrollHeight - list.clientHeight) {
+                    top = answerTop;
+                    // Parked on the answer: stop following so the rest of the turn
+                    // (chart, suggestions) doesn't drag the reader past it.
+                    stickToBottomRef.current = false;
+                }
+            }
+        }
+        list.scrollTo({ top, behavior: 'smooth' });
     }, [messages, statusLabel, isStreaming]);
 
     // NOTE: deliberately NO abort-on-unmount here. A running turn must outlive a
@@ -380,6 +448,8 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
         const controller = new AbortController();
         internals.abortController?.abort();
         internals.abortController = controller;
+        // Sending is a clear "show me what happens next": follow the new turn.
+        stickToBottomRef.current = true;
 
         setIsStreaming(true);
         setStatusLabel('Thinking...');
@@ -456,6 +526,10 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                 // User-initiated abort (Stop, New Chat, or a newer turn);
                 // surface a quiet agent line and keep the transcript.
                 failRunningTools('Stopped');
+                // Superseded (New chat, opening another chat, or a newer turn):
+                // a "Stopped." line now would land in the conversation the
+                // user moved to. Only an explicit Stop leaves the note.
+                if (internals.abortController !== controller) return;
                 setMessages((prev) => [
                     ...prev,
                     {
@@ -643,6 +717,10 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                 const split = splitSuggestions(event.content);
                 if (!split.content) break;
                 const suggestions = sanitizeSuggestions(event.suggestions ?? split.suggestions);
+                const confirmation =
+                    event.confirmation?.submit_label && event.confirmation?.share_label
+                        ? event.confirmation
+                        : undefined;
                 const content = collapseSelfDuplication(split.content);
                 const incomingSig = normalizeForDedup(content);
                 const apply = () =>
@@ -693,6 +771,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                                 content,
                                 timestamp: new Date().toISOString(),
                                 ...(suggestions.length ? { suggestions } : {}),
+                                ...(confirmation ? { confirmation } : {}),
                             },
                         ];
                     });
@@ -763,6 +842,10 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
             ? (lastMessage.suggestions ?? [])
             : [];
 
+    // Independent of the suggestions feature: confirming a request always gets buttons.
+    const requestConfirmation =
+        !isStreaming && lastMessage?.kind === 'agent' ? lastMessage.confirmation : undefined;
+
     const handleNextStep = (text: string) => {
         if (isStreaming) return;
         // The chip unmounts as soon as the turn starts; keep keyboard focus in the chat.
@@ -818,9 +901,15 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
             (Number.isFinite(turnStats.startedAt) && nowMs - turnStats.startedAt >= STOP_NUDGE_MS));
 
     const handleClear = () => {
-        // Aborts any in-flight turn, clears the internals, resets the reactive
-        // state, and removes the persisted log — all in the store.
-        resetSession();
+        if (storageKey === FULL_CHAT_STORAGE_KEY) {
+            // The main chat has a recent-chats list, so keep the conversation
+            // being left (it stays listed) rather than deleting it.
+            useChatHistoryStore.getState().newChat();
+        } else {
+            // Aborts any in-flight turn, clears the internals, resets the reactive
+            // state, and removes the persisted log — all in the store.
+            resetSession();
+        }
         setDraft('');
     };
 
@@ -986,9 +1075,17 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                         a single collapsible block to keep the column
                         compact. The most recent step is always shown;
                         earlier steps reveal on demand. */}
-                    <div ref={messageListRef} className="flex-1 overflow-y-auto space-y-4 pr-2 custom-scrollbar">
-                        {renderMessages(messages, nowMs)}
+                    <div className="relative flex-1 min-h-0 flex flex-col">
+                    <div
+                        ref={messageListRef}
+                        onScroll={handleListScroll}
+                        className="flex-1 overflow-y-auto space-y-4 pr-2 custom-scrollbar"
+                    >
+                        {renderMessages(messages, nowMs, isStreaming)}
 
+                        {requestConfirmation && (
+                            <RequestConfirmButtons confirmation={requestConfirmation} onSelect={handleNextStep} />
+                        )}
                         <NextStepSuggestions suggestions={nextSteps} onSelect={handleNextStep} />
 
                         {hasReasoning && (
@@ -1040,6 +1137,17 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                         )}
 
                         {routeCtaNode}
+                    </div>
+                    {awayFromBottom && (
+                        <button
+                            type="button"
+                            onClick={jumpToLatest}
+                            className="absolute bottom-2 left-1/2 -translate-x-1/2 inline-flex items-center gap-1 rounded-full border border-gray-200 bg-white/95 px-3 py-1 text-xs font-medium text-gray-600 shadow-md hover:text-gray-900 transition-colors"
+                        >
+                            <ArrowDown className="w-3 h-3" />
+                            Jump to latest
+                        </button>
+                    )}
                     </div>
 
                     {/* Input — "New Chat" sits inline with Send to mirror
@@ -1161,10 +1269,13 @@ function ChartBlock({ chart }: { chart: ChatChart }) {
 function MessageRow({
     msg,
     nowMs,
+    sqlRows,
 }: {
     msg: DisplayMessage;
     /** Current time from the parent's per-second clock. */
     nowMs: number;
+    /** Query rows to show under this answer (see `planSqlTables`). */
+    sqlRows?: SqlResult;
 }) {
     if (msg.kind === 'user') {
         return (
@@ -1184,20 +1295,38 @@ function MessageRow({
         // and heading sizes (the typography plugin's defaults are
         // calibrated for a blog post and look obnoxiously large
         // inside a chat bubble).
-        const html = renderMarkdownSafe(msg.content);
+        // A `genie-one` fence becomes a question card between the markdown runs.
+        // Cards sit outside the prose block so its link styling doesn't reach them.
+        const segments = splitGenieOneBlocks(msg.content);
+        const proseClass =
+            'text-sm leading-relaxed prose prose-sm agent-prose max-w-none [&_a]:text-blue-600 [&_a]:underline [&_a]:underline-offset-2 [&_a:hover]:text-blue-700 [&_table]:block [&_table]:max-w-full [&_table]:overflow-x-auto [&_pre]:max-w-full [&_pre]:overflow-x-auto';
         return (
-            <div className="flex flex-col items-start animate-in fade-in slide-in-from-bottom-2 duration-300">
-                <div className="max-w-[80%] rounded-2xl px-4 py-3 shadow-sm bg-gray-50 text-gray-900 border border-gray-200/50">
-                    <div
-                        className="text-sm leading-relaxed prose prose-sm agent-prose max-w-none [&_a]:text-blue-600 [&_a]:underline [&_a]:underline-offset-2 [&_a:hover]:text-blue-700"
-                        dangerouslySetInnerHTML={{ __html: html }}
-                    />
+            <div
+                data-msg-id={msg.id}
+                className="flex flex-col items-start min-w-0 animate-in fade-in slide-in-from-bottom-2 duration-300"
+            >
+                {/* min-w-0 + scrolling tables: a markdown table wider than the
+                    bubble used to spill past it and give the whole message list
+                    a horizontal scrollbar. It now scrolls inside the bubble. */}
+                <div className="max-w-[80%] min-w-0 rounded-2xl px-4 py-3 shadow-sm bg-gray-50 text-gray-900 border border-gray-200/50">
+                    {segments.map((seg, i) =>
+                        seg.kind === 'genie-one' ? (
+                            <GenieOneQuestion key={i} question={seg.question} />
+                        ) : seg.text.trim() ? (
+                            <div
+                                key={i}
+                                className={proseClass}
+                                dangerouslySetInnerHTML={{ __html: renderMarkdownSafe(seg.text) }}
+                            />
+                        ) : null
+                    )}
                 </div>
                 {msg.chart && (msg.chart.dataset || msg.chart.spec) && (
                     <div className="w-full mt-2">
                         <ChartBlock chart={msg.chart} />
                     </div>
                 )}
+                {sqlRows && <SqlResultPanel result={sqlRows} />}
             </div>
         );
     }
@@ -1215,12 +1344,14 @@ function MessageRow({
         // expander so SAs can verify exactly what data the agent saw.
         // Skip when there's nothing to show (errors that didn't return a
         // body, in-flight pills, etc.).
+        // A query's rows are NOT shown here: they render once, under the
+        // turn's answer (see `planSqlTables`), so the working steps never show
+        // data the answer then repeats. The collapsed raw output still lets
+        // someone check exactly what the query returned, SQL included.
         const chart = msg.chart;
         const hasChart = !!chart && (!!chart.dataset || !!chart.spec);
-        const sqlResult = msg.status === 'success' ? asSqlResult(msg.toolResult) : null;
         const showRawOutput =
             !hasChart &&
-            !sqlResult &&
             (msg.status === 'success' || msg.status === 'error') &&
             msg.toolResult !== undefined &&
             msg.toolResult !== null;
@@ -1238,7 +1369,6 @@ function MessageRow({
                         <ChartBlock chart={chart} />
                     </div>
                 )}
-                {sqlResult && <SqlResultPanel result={sqlResult} showRows={!hasChart} />}
                 {showRawOutput && (
                     <ToolRawOutputPanel
                         toolName={msg.toolName}
@@ -1252,6 +1382,50 @@ function MessageRow({
     return null;
 }
 
+/** Whether an answer already lays out a table (markdown or HTML). */
+function hasTable(content: string): boolean {
+    return /<table[\s>]/i.test(content) || /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/m.test(content);
+}
+
+/**
+ * Decide where each turn's query rows are shown, so they appear exactly once.
+ *
+ * The rows used to render under the `run_sql` pill the moment it returned,
+ * while the agent was still working; then the answer repeated them. Now a
+ * turn's last query result renders under that turn's answer, unless the answer
+ * already lays out a table or the turn draws a chart (the chart shows the data).
+ * A turn that ended without an answer shows the rows after its steps instead.
+ */
+function planSqlTables(
+    messages: DisplayMessage[],
+    isStreaming: boolean,
+): { onAnswer: Map<string, SqlResult>; afterStep: Map<string, SqlResult> } {
+    const onAnswer = new Map<string, SqlResult>();
+    const afterStep = new Map<string, SqlResult>();
+    let pending: { stepId: string; result: SqlResult } | null = null;
+    let charted = false;
+    const flush = () => {
+        if (pending && !charted) afterStep.set(pending.stepId, pending.result);
+        pending = null;
+    };
+    for (const m of messages) {
+        if (m.kind === 'user') {
+            flush();
+            charted = false;
+        } else if (m.kind === 'tool' && m.status === 'success') {
+            if (m.chart || chartCandidate(m.toolResult, m.toolName, m.toolArguments)) charted = true;
+            const result = asSqlResult(m.toolResult);
+            if (result) pending = { stepId: m.id, result };
+        } else if (m.kind === 'agent' && pending) {
+            if (!charted && !m.chart && !hasTable(m.content)) onAnswer.set(m.id, pending.result);
+            pending = null;
+        }
+    }
+    // Mid-turn, the answer may still be on its way: hold the rows for it.
+    if (!isStreaming) flush();
+    return { onAnswer, afterStep };
+}
+
 /**
  * Render a flat list of `DisplayMessage`s, batching consecutive tool
  * pills into a `ToolCallGroup` so a long chain of metadata calls
@@ -1261,7 +1435,9 @@ function MessageRow({
 function renderMessages(
     messages: DisplayMessage[],
     nowMs: number,
+    isStreaming: boolean,
 ): React.ReactNode {
+    const { onAnswer, afterStep } = planSqlTables(messages, isStreaming);
     const out: React.ReactNode[] = [];
     let i = 0;
     while (i < messages.length) {
@@ -1277,6 +1453,8 @@ function renderMessages(
                     nowMs={nowMs}
                 />,
             );
+            const leftover = group.map((t) => afterStep.get(t.id)).find(Boolean);
+            if (leftover) out.push(<SqlResultPanel key={`rows-${group[0].id}`} result={leftover} />);
             continue;
         }
         out.push(
@@ -1284,6 +1462,7 @@ function renderMessages(
                 key={m.id}
                 msg={m}
                 nowMs={nowMs}
+                sqlRows={onAnswer.get(m.id)}
             />,
         );
         i++;

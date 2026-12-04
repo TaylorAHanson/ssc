@@ -12,6 +12,7 @@ from app.db.session import get_lakebase_session
 from app.db.data_asset import DataAssetModel
 from app.core.config import settings
 from app.core.exceptions import AuthenticationError
+from app.services.asset_signals import collect_rating_signals
 
 logger = logging.getLogger(__name__)
 
@@ -626,6 +627,7 @@ async def sync_data_assets_task(force: bool = False):
                 t.comment as description,
                 t.table_owner as owner,
                 t.created as created_at,
+                t.last_altered as last_altered,
                 collect_set(
                     case 
                         when tt.tag_name is null then null
@@ -639,7 +641,7 @@ async def sync_data_assets_task(force: bool = False):
              AND t.table_schema = tt.schema_name 
              AND t.table_name = tt.table_name
             WHERE {catalog_filter}
-            GROUP BY 1, 2, 3, 4, 5, 6, 7
+            GROUP BY 1, 2, 3, 4, 5, 6, 7, 8
         """
         
         result = await provider.execute_sql(query, warehouse=settings.DATABRICKS_WAREHOUSE_ID)
@@ -666,6 +668,20 @@ async def sync_data_assets_task(force: bool = False):
             if metric_view_fqns or table_fqns else {}
         )
         scope_tags = await _fetch_scope_tag_keys(provider, _catalogs) if rows else {}
+        # Star-rating signals: two batched queries (readers, ADOC quality), each optional.
+        rating_signals: dict = {}
+        if rows:
+            try:
+                rating_signals = await collect_rating_signals(
+                    provider,
+                    [{"id": f"{r.get('catalog')}.{r.get('schema')}.{r.get('table_name')}",
+                      "last_altered": r.get("last_altered")} for r in rows],
+                    _catalogs,
+                    dashboards_by_mv,
+                )
+            except Exception as e:  # noqa: BLE001 - an enrichment; never fail the sync
+                logger.warning("Star rating signals failed this sync; ratings use what's known: %s", e,
+                               exc_info=True)
 
         if rows:
             db = get_lakebase_session()
@@ -719,6 +735,7 @@ async def sync_data_assets_task(force: bool = False):
                         dashboards_by_mv.get(asset_id, []) if is_mv or table_fqns else None
                     )
                     asset.legacy_mappings = [] if is_mv else None
+                    asset.rating_signals = rating_signals.get(asset_id, asset.rating_signals)
 
                     if certified:
                         asset.certified = True

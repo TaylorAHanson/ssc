@@ -4,6 +4,7 @@
  * without a circular import.
  */
 import type { ChartEncoding, Dataset } from '../../lib/charting';
+import type { RequestConfirmation } from '../../lib/agentStream';
 import type { ToolCallStatus } from './ToolCallPill';
 
 export interface ChatChart {
@@ -31,6 +32,8 @@ export type DisplayMessage =
         timestamp: string;
         /** Next-step replies offered as chips; shown only on the latest message. */
         suggestions?: string[];
+        /** Submit buttons for a request's confirm step; shown only on the latest message. */
+        confirmation?: RequestConfirmation;
         /** The turn's one chart, drawn under the final answer it supports. */
         chart?: ChatChart;
     }
