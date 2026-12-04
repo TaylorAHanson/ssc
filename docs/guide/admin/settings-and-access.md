@@ -37,6 +37,9 @@ bookmark or share a link to a page, such as
   settings, so it stays in place across redeploys. The logo also becomes the
   browser tab icon. Emails show the logo only when it is a hosted address,
   because most mail apps block images embedded in the message.
+- **Logo position**: where the sidebar shows the logo. **above** stacks it
+  over the brand name, which suits a wide wordmark. **left** puts it beside
+  the name on one line, which suits a square icon.
 - The colors: primary, secondary, sidebar, and the colors used for
   information, alerts, warnings and success.
 - The **System banner**: a message shown across the top of every page. Turn on

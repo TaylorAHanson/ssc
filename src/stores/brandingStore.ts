@@ -27,6 +27,7 @@ interface BrandingState {
     brandName: string;
     brandShortName: string;
     brandLogoUrl: string;
+    brandLogoPosition: 'above' | 'left';
     brandColorPrimary: string;
     brandColorSecondary: string;
     brandColorNav: string;
@@ -63,6 +64,7 @@ export const useBrandingStore = create<BrandingState>((set) => ({
     brandName: 'Self Service Hub',
     brandShortName: 'Self Service Hub',
     brandLogoUrl: '',
+    brandLogoPosition: 'above',
     brandColorPrimary: '#FF3621',
     brandColorSecondary: '#1B5162',
     brandColorNav: '#001E3C',
@@ -94,6 +96,7 @@ export const useBrandingStore = create<BrandingState>((set) => ({
                 brandName: branding.brand_name,
                 brandShortName: branding.brand_short_name || branding.brand_name,
                 brandLogoUrl: branding.brand_logo_url || '',
+                brandLogoPosition: branding.brand_logo_position === 'left' ? 'left' : 'above',
                 brandColorPrimary: branding.brand_color_primary,
                 brandColorSecondary: branding.brand_color_secondary,
                 brandColorNav: branding.brand_color_nav || '#001E3C',

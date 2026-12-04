@@ -101,6 +101,7 @@ async def get_branding():
         "brand_name": settings.BRAND_NAME,
         "brand_short_name": settings.BRAND_SHORT_NAME or settings.BRAND_NAME,
         "brand_logo_url": settings.BRAND_LOGO_URL,
+        "brand_logo_position": "left" if settings.BRAND_LOGO_POSITION == "left" else "above",
         "brand_color_primary": settings.BRAND_COLOR_PRIMARY,
         "brand_color_secondary": settings.BRAND_COLOR_SECONDARY,
         "brand_color_nav": settings.BRAND_COLOR_NAV,

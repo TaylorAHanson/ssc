@@ -53,6 +53,10 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "branding": {
         "name": "Self-Service Hub",
         "logo_url": "",
+        # Where the sidebar puts the logo relative to the brand name:
+        # "above" (stacked, suits wide wordmarks) or "left" (inline, suits
+        # square icons).
+        "logo_position": "above",
         # Accent blue aligned with the companion Command Center app's tokens.
         "primary_color": "#007BFF",
         "secondary_color": "#001E3C",

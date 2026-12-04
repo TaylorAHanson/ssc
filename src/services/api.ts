@@ -441,6 +441,8 @@ export async function getBranding(): Promise<{
   brand_name: string;
   brand_short_name?: string;
   brand_logo_url: string;
+  /** Sidebar logo placement relative to the brand name. */
+  brand_logo_position?: 'above' | 'left';
   brand_color_primary: string;
   brand_color_secondary: string;
   brand_color_nav?: string;

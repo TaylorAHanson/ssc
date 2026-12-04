@@ -13,6 +13,12 @@ Format rules (the app parses this file, so keep to them):
   before), and what the reader will notice or should do now.
 - Anything above the first `##` heading (this preamble) is not shown in the app.
 
+## 3.12.0 — 2026-12-04
+
+### Appearance
+
+- **You can now put the logo beside the brand name.** The sidebar always stacked the logo above the brand name. That suits a wide wordmark, but a small square icon ended up floating on its own above the name with empty space beside it. **Admin → Settings → Appearance → Logo position** now offers **left**, which shows the logo and name together on one line. **above** is still the default, so nothing changes until you pick it.
+
 ## 3.11.0 — 2026-12-04
 
 ### Assistant

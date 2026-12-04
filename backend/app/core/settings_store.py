@@ -65,6 +65,10 @@ EDITABLE_FIELDS: List[Dict[str, Any]] = [
              "An uploaded file is stored with the settings, so it survives redeploys. Also used as the "
              "browser tab icon. Emails show the logo only when it is a hosted URL. Leave blank to show "
              "the name only."},
+    {"group": "Appearance", "section": "Brand", "key": "BRAND_LOGO_POSITION", "label": "Logo position",
+     "type": "select", "options": ["above", "left"],
+     "help": "Where the sidebar shows the logo: 'above' stacks it over the brand name, which suits a wide "
+             "wordmark; 'left' puts it beside the name on one line, which suits a square icon."},
     {"group": "Appearance", "section": "Colors", "key": "BRAND_COLOR_PRIMARY", "label": "Primary color", "type": "color"},
     {"group": "Appearance", "section": "Colors", "key": "BRAND_COLOR_SECONDARY", "label": "Secondary color", "type": "color"},
     {"group": "Appearance", "section": "Colors", "key": "BRAND_COLOR_NAV", "label": "Sidebar color", "type": "color",

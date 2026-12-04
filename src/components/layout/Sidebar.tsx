@@ -305,6 +305,7 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
   const { uiTabs } = useBrandingStore();
   const brandName = useBrandingStore((s) => s.brandName);
   const brandLogoUrl = useBrandingStore((s) => s.brandLogoUrl);
+  const logoLeft = useBrandingStore((s) => s.brandLogoPosition === 'left') && !!brandLogoUrl;
   const brandShortName = useBrandingStore((s) => s.brandShortName);
   const genieOneUrl = useBrandingStore((s) => s.genieOneUrl);
   const embeddedApps = useBrandingStore((s) => s.embeddedApps);
@@ -593,29 +594,37 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
             </button>
           </div>
         ) : (
-          // Stacked layout: a wide wordmark logo plus
-          // a multi-word brand name (e.g. "Enterprise Data Hub") won't
-          // fit on one line inside the 288px sidebar without truncating
-          // one or the other. Put the logo + toggle on the top row and
-          // drop the brand name onto its own line below.
-          <div className="flex items-start gap-2">
+          // Default "above" layout: a wide wordmark logo plus a multi-word
+          // brand name (e.g. "Enterprise Data Hub") won't fit on one line
+          // inside the 288px sidebar without truncating one or the other, so
+          // the logo goes on top and the name on its own line below. "left"
+          // (Admin -> Settings -> Appearance) suits a square icon: logo and
+          // name share one row, vertically centred with the toggle.
+          <div className={cn("flex gap-2", logoLeft ? "items-center" : "items-start")}>
             <Link
               to="/"
               aria-label={brandName}
-              className="flex flex-col gap-1.5 min-w-0 flex-1 rounded-md p-1 -m-1 hover:bg-nav-hover transition-colors"
+              className={cn(
+                "flex min-w-0 flex-1 rounded-md p-1 -m-1 hover:bg-nav-hover transition-colors",
+                logoLeft ? "flex-row items-center gap-2.5" : "flex-col gap-1.5"
+              )}
             >
               {brandLogoUrl && (
                 <img
                   src={brandLogoUrl}
                   alt=""
-                  className="h-8 w-auto max-w-[180px] object-contain"
+                  className={cn(
+                    "w-auto object-contain shrink-0",
+                    logoLeft ? "h-8 max-w-[48px]" : "h-8 max-w-[180px]"
+                  )}
                 />
               )}
               <span className={cn(
                 "font-semibold text-white truncate leading-tight",
                 // With no logo the name is the only branding, so give it more
-                // presence; when a logo sits above it, keep the name compact.
-                brandLogoUrl ? "text-sm" : "text-xl"
+                // presence; stacked under a logo, keep it compact; beside a
+                // logo it reads as the wordmark, so a little larger.
+                !brandLogoUrl ? "text-xl" : logoLeft ? "text-base" : "text-sm"
               )}>
                 {brandName}
               </span>

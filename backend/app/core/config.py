@@ -98,6 +98,7 @@ class Settings(BaseSettings):
     # rather than display text (e.g. provisioned repo-name prefixes, git author).
     BRAND_SHORT_NAME: str = _brand_short_name
     BRAND_LOGO_URL: str = _branding.get("logo_url", os.getenv("BRAND_LOGO_URL", ""))
+    BRAND_LOGO_POSITION: str = _branding.get("logo_position", os.getenv("BRAND_LOGO_POSITION", "above"))
     BRAND_COLOR_PRIMARY: str = _branding.get("primary_color", os.getenv("BRAND_COLOR_PRIMARY", "#FF3621"))
     BRAND_COLOR_SECONDARY: str = _branding.get("secondary_color", os.getenv("BRAND_COLOR_SECONDARY", "#1B5162"))
     BRAND_COLOR_NAV: str = _branding.get("nav_color", os.getenv("BRAND_COLOR_NAV", "#001E3C"))
