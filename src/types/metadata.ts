@@ -595,6 +595,8 @@ export interface MetadataConfig {
   enforce_blocked_reason?: string | null;
   /** POST /describe is on: show the AI generate controls. */
   ai_descriptions_enabled?: boolean;
+  /** The self-test feature is on and this user may run it (Super Admins). */
+  can_self_test?: boolean;
 }
 
 // --- AI-generated descriptions ----------------------------------------------------------

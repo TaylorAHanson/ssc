@@ -234,6 +234,7 @@ def _config(db: Session, user: User) -> MetadataConfig:
         enforce_schemas=scope.enforce_patterns(),
         enforce_blocked_reason=scope.enforce_blocked_reason(),
         ai_descriptions_enabled=describe.enabled(),
+        can_self_test=is_feature_enabled("metadata_self_test") and _person_can(user, "metadata.self_test"),
     )
 
 

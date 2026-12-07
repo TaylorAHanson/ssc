@@ -13,6 +13,12 @@ Format rules (the app parses this file, so keep to them):
   before), and what the reader will notice or should do now.
 - Anything above the first `##` heading (this preamble) is not shown in the app.
 
+## 3.13.0 — 2026-12-07
+
+### Metadata Manager
+
+- **Super Admins can now prove a deployment writes to Unity Catalog only where it should, before widening enforcement.** Turning syncing on in a workspace other people use is risky, and until now the only way to know it would stay inside its schemas was to read the settings and hope. Under **Metadata Manager → Sync & admin → Self-test**, **Run self-test** checks the scope settings and the governance service principal's real grants, and runs a report-only check that lists every tag and description enforcement would remove or overwrite right now. It then creates a scratch table as you in one enforced schema, tags it through the change service, syncs only that table, reads it back from Unity Catalog, removes the values, stops managing the table and drops it. You get a pass or fail for every step, and **Download report** saves the evidence. The test never changes a setting. It's off by default: turn on **Metadata Manager self-test** under **Admin → Settings → Features & Navigation** in the deployment you want to check.
+
 ## 3.12.0 — 2026-12-04
 
 ### Appearance

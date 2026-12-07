@@ -20,7 +20,11 @@ deployments either stay in `plan` mode or enforce only their own catalogs (step 
   - `USE CATALOG` and `USE SCHEMA`, which Unity Catalog requires alongside the write
     privileges below;
   - `APPLY TAG`, to set and remove tags on catalogs, schemas, tables, views and columns;
-  - ownership or `MANAGE`, to set descriptions (`COMMENT ON`);
+  - ownership or `MANAGE`, to set descriptions (`COMMENT ON`). On a table it doesn't own, Unity
+    Catalog also refuses `COMMENT ON TABLE` without `SELECT` and `MODIFY` on it
+    (`PERMISSION_DENIED: ... does not have SELECT` / `MODIFY`). `MODIFY` also lets it write data,
+    so grant it on the enforced schemas only, and only if you want descriptions managed there;
+    tags need neither;
   - `ASSIGN` on every governed tag it will apply;
   - `READ METADATA`, so previews can read the column masks and row filters that key on
     the changed tags. Without it, previews say the access policies weren't checked; turn

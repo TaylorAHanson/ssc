@@ -2,7 +2,7 @@
 API v1 routes.
 """
 from fastapi import APIRouter
-from app.api.v1 import requests, agent, approvals, content, delegations, branding, callbacks, roles, reports, github, training, allowlist, data_assets, data_contracts, odps, system, context_catalog, feedback, workflows, tool_registry, skills, settings, governance, legacy_dashboards, preview_features, rbac, metadata, pins, workspaces
+from app.api.v1 import requests, agent, approvals, content, delegations, branding, callbacks, roles, reports, github, training, allowlist, data_assets, data_contracts, odps, system, context_catalog, feedback, workflows, tool_registry, skills, settings, governance, legacy_dashboards, preview_features, rbac, metadata, metadata_selftest, pins, workspaces
 
 router = APIRouter()
 
@@ -43,6 +43,7 @@ router.include_router(settings.router, prefix="/settings", tags=["settings"])
 router.include_router(governance.router, prefix="/governance", tags=["governance"])
 router.include_router(preview_features.router, prefix="/preview-features", tags=["preview-features"])
 router.include_router(rbac.router, prefix="/rbac", tags=["rbac"])
+router.include_router(metadata_selftest.router, prefix="/metadata/selftest", tags=["metadata"])
 router.include_router(metadata.router, prefix="/metadata", tags=["metadata"])
 router.include_router(pins.router, prefix="/pins", tags=["pins"])
 router.include_router(workspaces.router, prefix="/workspaces", tags=["workspaces"])
