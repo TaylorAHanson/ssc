@@ -25,6 +25,7 @@ import base64
 import binascii
 import logging
 import re
+from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
@@ -581,7 +582,20 @@ EDITABLE_FIELDS: List[Dict[str, Any]] = [
              "own thread pool. 0 = use the app-wide default."},
     {"group": "OmniGuard", "section": "Auto-enforcement", "key": "SENTINEL_AUTO_ENFORCE_APPS",
      "label": "Auto-enforce App policy", "type": "bool", "requires": ["features.sentinel"],
-     "help": "OFF by default. When enabled, non-compliant Databricks Apps in production enterprise workspaces are automatically stopped and have their permissions revoked to admins only. All other resource types remain manual Review & Act only."},
+     "help": "OFF by default. When enabled, non-compliant Databricks Apps in production enterprise workspaces are automatically stopped and have their permissions revoked to admins only. All other resource types remain manual Review & Act only. New apps that aren't on the approval list have their own toggle below."},
+    {"group": "OmniGuard", "section": "Auto-enforcement", "key": "SENTINEL_NEW_APPS_SINCE",
+     "label": "New apps created on or after", "type": "date", "requires": ["features.sentinel"],
+     "help": "Turns on the new-app approval rule: any Databricks App created on or after this date (UTC), in ANY "
+             "environment, must be on the Enforcement Allowlist. Older apps are left alone. Leave BLANK to turn the "
+             "rule off. Without the toggle below, a new app that isn't approved is reported and its owner warned, "
+             "but it keeps running."},
+    {"group": "OmniGuard", "section": "Auto-enforcement", "key": "SENTINEL_AUTO_ENFORCE_NEW_APPS",
+     "label": "Auto-stop new apps not on the approval list", "type": "bool", "requires": ["features.sentinel"],
+     "help": "OFF by default. When enabled, OmniGuard stops the compute of any new app (see the date above) that "
+             "isn't on the Enforcement Allowlist, in any environment, and emails its owner how to get it approved. "
+             "Access is left intact, so the owner can restart it once the exception is approved. Uses the same "
+             "safety rails as the App policy: protected apps are never stopped, the per-run cap below applies, and "
+             "each app is re-checked just before it's stopped. Separate from 'Auto-enforce App policy'."},
     {"group": "OmniGuard", "section": "Auto-enforcement", "key": "SENTINEL_AUTO_ENFORCE_MAX_APPS_PER_RUN",
      "label": "Max auto-stopped apps per run", "type": "int", "min": 1, "max": 20,
      "requires": ["features.sentinel"],
@@ -1957,6 +1971,18 @@ def _coerce(field: Dict[str, Any], value: Any, batch: Optional[Dict[str, Any]] =
                 raise ValueError(
                     f"{field.get('label', field['key'])} is not a valid cron expression "
                     "(expected 5 fields, e.g. '*/30 * * * *'). Leave blank to disable."
+                )
+        return sval
+    if ftype == "date":
+        # Blank is allowed (turns the dependent rule off); anything else must be a
+        # real YYYY-MM-DD calendar date.
+        sval = "" if value is None else str(value).strip()
+        if sval:
+            try:
+                datetime.strptime(sval, "%Y-%m-%d")
+            except ValueError:
+                raise ValueError(
+                    f"{field.get('label', field['key'])} must be a date in YYYY-MM-DD form, or blank."
                 )
         return sval
     if ftype == "image":

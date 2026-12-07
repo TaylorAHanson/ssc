@@ -13,6 +13,13 @@ Format rules (the app parses this file, so keep to them):
   before), and what the reader will notice or should do now.
 - Anything above the first `##` heading (this preamble) is not shown in the app.
 
+## 3.13.0 — 2026-12-07
+
+### OmniGuard
+
+- **New apps must now be on the approval list in every environment.** Before, OmniGuard only required approval for apps in enterprise production, so new apps could be started in development, test and domain workspaces without any review. Set **Admin → Settings → OmniGuard → New apps created on or after** to a date, and any app created on or after that date that isn't on the Enforcement Allowlist is reported as a high-severity violation. Apps created before that date are left alone. Leave the date blank to keep the rule off, which is the default.
+- **OmniGuard can stop new apps that haven't been approved, and tells the owner why.** A new toggle, **Auto-stop new apps not on the approval list**, stops the compute of a new app that isn't approved and emails its owner how to request an exception. It is separate from **Auto-enforce App policy**, so you can turn on one without the other. It is off by default; until you turn it on, owners are warned and their apps keep running. The app's access is left alone, so its owner can start it again as soon as the exception is approved. Protected apps are never stopped, the per-run cap on stopped apps still applies, and each app is checked again just before it's stopped.
+
 ## 3.12.0 — 2026-12-04
 
 ### Appearance

@@ -930,3 +930,159 @@ async def test_manual_enforce_reinstate_success(db_session):
     ).first()
     assert audit_row is not None
 
+
+
+# ---------------------------------------------------------------------------
+# 6. New-app approval rule: its own auto-enforcement toggle + owner email
+# ---------------------------------------------------------------------------
+NEW = [sentinel.NEW_APP_RULE]
+
+
+def test_new_app_rule_is_gated_by_its_own_toggle():
+    # Both toggles off: new-app violations are only warned.
+    with (
+        patch.object(settings, "SENTINEL_AUTO_ENFORCE_APPS", False),
+        patch.object(settings, "SENTINEL_AUTO_ENFORCE_NEW_APPS", False),
+    ):
+        assert sentinel.resolve_automated_step("HIGH", "STOP", "app", NEW) == "warn"
+
+    # The App-policy toggle alone must NOT stop new apps (separate toggle).
+    with (
+        patch.object(settings, "SENTINEL_AUTO_ENFORCE_APPS", True),
+        patch.object(settings, "SENTINEL_AUTO_ENFORCE_NEW_APPS", False),
+    ):
+        assert sentinel.resolve_automated_step("HIGH", "STOP", "app", NEW) == "warn"
+        # ...but it still covers the idle + hosting rules, including when the
+        # new-app rule fails alongside them.
+        assert sentinel.resolve_automated_step("HIGH", "STOP", "app", ["app_not_idle", *NEW]) == "stop"
+        assert sentinel.resolve_automated_step(
+            "HIGH", "KILL", "app", [*NEW, "no_apps_enterprise_prod"]
+        ) == "stop_and_revoke"
+        # Findings that predate failed_rules keep the old behaviour.
+        assert sentinel.resolve_automated_step("HIGH", "KILL", "app", None) == "stop_and_revoke"
+
+    # The new-app toggle alone stops new apps, never revokes, and never acts on
+    # the other app rules or non-app resources.
+    with (
+        patch.object(settings, "SENTINEL_AUTO_ENFORCE_APPS", False),
+        patch.object(settings, "SENTINEL_AUTO_ENFORCE_NEW_APPS", True),
+    ):
+        assert sentinel.resolve_automated_step("HIGH", "STOP", "app", NEW) == "stop"
+        assert sentinel.resolve_automated_step(
+            "HIGH", "KILL", "app", [*NEW, "no_apps_enterprise_prod"]
+        ) == "stop"
+        assert sentinel.resolve_automated_step("HIGH", "STOP", "app", ["app_not_idle"]) == "warn"
+        assert sentinel.resolve_automated_step("HIGH", "KILL", "app", ["no_apps_enterprise_prod"]) == "warn"
+        assert sentinel.resolve_automated_step("HIGH", "KILL", "app", None) == "warn"
+        assert sentinel.resolve_automated_step("HIGH", "KILL", "cluster", NEW) == "warn"
+        # A pending/approved exception never reaches enforcement as STOP, and a
+        # MEDIUM finding is downgraded like any other destructive action.
+        assert sentinel.resolve_automated_step("MEDIUM", "STOP", "app", NEW) == "warn"
+
+
+def _new_app_violation(resource_id="new-unapproved-app", env="dev"):
+    return {
+        "resource_id": resource_id,
+        "resource_type": "app",
+        "policy": "apps",
+        "severity": "HIGH",
+        "action": "STOP",
+        "failed_rules": NEW,
+        "reason": "1. New apps must be on the approval list before they run.",
+        "workspace": {"name": f"{env}-ws", "host": f"https://{env}.databricks.net", "environment": env},
+    }
+
+
+@pytest.mark.asyncio
+async def test_sentinel_run_enforcement_new_app_stopped_and_owner_emailed(db_session):
+    req = _make_request(db_session)
+    replace_run_findings(db_session, req.id, checks=[], violations=[_new_app_violation()])
+
+    mock_handler = MagicMock()
+    mock_handler.workspace_client = MagicMock()
+    mock_handler.stop = AsyncMock(return_value={
+        "status": "success",
+        "stopped": True,
+        "permissions_revoked": False,
+        "creator": "new-owner@databricks.com",
+    })
+    mock_handler.stop_and_revoke = AsyncMock()
+
+    with (
+        patch.object(settings, "SENTINEL_AUTO_ENFORCE_APPS", False),
+        patch.object(settings, "SENTINEL_AUTO_ENFORCE_NEW_APPS", True),
+        patch.object(sentinel, "_new_workspace_client", return_value=mock_handler.workspace_client),
+        patch.object(sentinel, "_handlers_by_type", return_value={"app": mock_handler}),
+        patch.object(sentinel, "revalidate_violation", new=AsyncMock(return_value={"still_violates": True})),
+        patch("app.providers.notifications.client.NotificationProvider.send_email", new=AsyncMock(return_value=True)) as mock_email,
+        patch("app.db.session.get_lakebase_session", side_effect=lambda: _keep_open(db_session)),
+    ):
+        result = await sentinel.run_enforcement(db_session, req)
+
+    assert result["apps_auto_stopped"] == 1
+    assert result["manual_required"] == 0
+    mock_handler.stop.assert_called_once_with("new-unapproved-app")
+    mock_handler.stop_and_revoke.assert_not_called()
+
+    mock_email.assert_called_once()
+    kwargs = mock_email.call_args.kwargs
+    assert kwargs["to"] == "new-owner@databricks.com"
+    assert "not on the approval list" in kwargs["subject"]
+    assert "exception" in kwargs["body"].lower()
+    assert "idle" not in kwargs["body"].lower()
+
+    audit_row = db_session.query(EnforcementAuditModel).filter(
+        EnforcementAuditModel.request_id == req.id,
+        EnforcementAuditModel.resource_id == "new-unapproved-app",
+    ).first()
+    assert audit_row.executed_action == "automated_stop"
+    assert "not on the approval list" in audit_row.reason
+
+
+@pytest.mark.asyncio
+async def test_sentinel_run_enforcement_new_app_only_warned_when_toggle_off(db_session):
+    req = _make_request(db_session)
+    replace_run_findings(db_session, req.id, checks=[], violations=[_new_app_violation()])
+
+    mock_handler = MagicMock()
+    mock_handler.workspace_client = MagicMock()
+    mock_handler.stop = AsyncMock()
+    mock_handler.warn = AsyncMock(return_value=True)
+
+    with (
+        # The App-policy toggle on is not enough: the new-app rule has its own.
+        patch.object(settings, "SENTINEL_AUTO_ENFORCE_APPS", True),
+        patch.object(settings, "SENTINEL_AUTO_ENFORCE_NEW_APPS", False),
+        patch.object(sentinel, "_new_workspace_client", return_value=mock_handler.workspace_client),
+        patch.object(sentinel, "_handlers_by_type", return_value={"app": mock_handler}),
+        patch("app.providers.notifications.client.NotificationProvider.send_email", new=AsyncMock(return_value=True)) as mock_email,
+        patch("app.db.session.get_lakebase_session", side_effect=lambda: _keep_open(db_session)),
+    ):
+        result = await sentinel.run_enforcement(db_session, req)
+
+    assert result["apps_auto_stopped"] == 0
+    assert result["manual_required"] == 1
+    mock_handler.stop.assert_not_called()
+    mock_handler.warn.assert_called_once()
+    mock_email.assert_not_called()
+
+
+def test_opa_policy_settings_new_app_cutoff():
+    with patch.object(settings, "SENTINEL_NEW_APPS_SINCE", "2026-12-01"):
+        assert settings.opa_policy_settings() == {"new_app_cutoff": "2026-12-01T00:00:00Z"}
+    for blank_or_bad in ("", "   ", "12/01/2026", "2026-13-01"):
+        with patch.object(settings, "SENTINEL_NEW_APPS_SINCE", blank_or_bad):
+            assert settings.opa_policy_settings() == {"new_app_cutoff": ""}
+
+
+def test_new_apps_since_setting_validates_date():
+    from app.core.settings_store import _coerce
+
+    field = {"key": "SENTINEL_NEW_APPS_SINCE", "label": "New apps created on or after", "type": "date"}
+    assert _coerce(field, "2026-12-01") == "2026-12-01"
+    assert _coerce(field, "") == ""
+    assert _coerce(field, None) == ""
+    with pytest.raises(ValueError):
+        _coerce(field, "2026-02-30")
+    with pytest.raises(ValueError):
+        _coerce(field, "next week")

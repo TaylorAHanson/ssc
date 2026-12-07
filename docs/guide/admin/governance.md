@@ -31,6 +31,27 @@ separate open violations from data products that are **ready to certify** and
 findings covered by **approved exceptions**. Select **Review and Act** on a
 violation to see the details and choose what to do.
 
+### Stopping apps automatically
+
+Apps are the one exception to "never automated". Under **Admin → Settings →
+OmniGuard → Auto-enforcement** there are two separate switches:
+
+- **Auto-enforce App policy** stops apps in enterprise production that aren't
+  on the allowlist and removes everyone's access except admins'.
+- **Auto-stop new apps not on the approval list** stops new apps in any
+  environment that aren't on the allowlist. Set **New apps created on or
+  after** first: only apps created on or after that date count as new, so apps
+  that already existed are left alone. Leave the date blank to turn the rule
+  off. The app's access is left alone, so its owner can start it again once
+  their exception is approved. Until you turn the switch on, new apps that
+  aren't approved are reported and their owners warned, but the apps keep
+  running.
+
+When an app is stopped, OmniGuard emails its owner the reason and how to
+request an exception. Protected apps are never stopped. **Max auto-stopped apps
+per run** limits how many apps one scan can stop, and each app is checked again
+just before it's stopped.
+
 ## Allowlist
 
 The **Enforcement Allowlist** records approved exceptions that OmniGuard should

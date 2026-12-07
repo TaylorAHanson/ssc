@@ -161,6 +161,9 @@ class AppResourceHandler(BaseResourceHandler):
                     "type": "app",
                     "owner": getattr(app, "creator", "unknown"),
                     "state": state_val,
+                    # RFC 3339 creation time; the apps policy uses it to tell new
+                    # apps (subject to the approval rule) from pre-existing ones.
+                    "create_time": getattr(app, "create_time", None) or "",
                     "tags": {},
                 })
             logger.info("AppResourceHandler: discovered %d app(s)", len(resources))

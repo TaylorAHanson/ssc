@@ -393,3 +393,85 @@ async def test_app_normal_name_dev_workspace_is_allowed():
     assert result.get("is_violation") is False
     assert result.get("action") == "ALLOW"
     assert result.get("severity") == "NONE"
+
+
+# ---------------------------------------------------------------------------
+# New-app approval rule (new_app_not_allowlisted): any environment, apps created
+# on or after the admin-set cutoff must be on the allowlist.
+# ---------------------------------------------------------------------------
+_NEW_APP_CUTOFF = "2026-12-01T00:00:00Z"
+
+
+def _new_app_input(env="dev", ws_type="domain", create_time="2026-12-05T10:00:00.123Z",
+                   cutoff=_NEW_APP_CUTOFF, allowlist=None):
+    return {
+        "workspace": {"name": f"ws-{ws_type}-{env}", "type": ws_type, "environment": env},
+        "resource": {"id": "brand-new-app", "name": "brand-new-app", "type": "app", "create_time": create_time},
+        "request_time": "2026-12-07T00:00:00Z",
+        "allowlist_records": allowlist or [],
+        "policy_settings": {"new_app_cutoff": cutoff},
+    }
+
+
+async def _eval_apps(input_data):
+    provider = OpaProvider({"use_local_binary": True, "policies_dir": "policies"})
+    if not provider.health_check():
+        pytest.skip("OPA binary not found on path, skipping local eval test")
+    return await provider.evaluate(
+        policy_path="policies/apps.rego",
+        query="data.databricks.governance.apps",
+        input_data=input_data,
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("env", ["dev", "test", "prod"])
+async def test_new_app_not_on_allowlist_is_stopped_in_any_domain_environment(env):
+    result = await _eval_apps(_new_app_input(env=env))
+    assert result.get("is_violation") is True
+    assert result.get("action") == "STOP"
+    assert result.get("severity") == "HIGH"
+    assert result.get("failed_rules") == ["new_app_not_allowlisted"]
+
+
+@pytest.mark.asyncio
+async def test_new_app_in_enterprise_prod_hosting_kill_still_wins():
+    result = await _eval_apps(_new_app_input(env="prod", ws_type="enterprise"))
+    assert result.get("action") == "KILL"
+    assert result.get("failed_rules") == ["new_app_not_allowlisted", "no_apps_enterprise_prod"]
+
+
+@pytest.mark.asyncio
+async def test_app_created_before_cutoff_is_not_a_new_app():
+    result = await _eval_apps(_new_app_input(create_time="2026-11-30T23:59:59Z"))
+    assert result.get("is_violation") is False
+    assert result.get("action") == "ALLOW"
+    assert "new_app_not_allowlisted" not in (result.get("applies") or [])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cutoff,create_time", [("", "2026-12-05T10:00:00Z"), (_NEW_APP_CUTOFF, "")])
+async def test_new_app_rule_off_without_cutoff_or_create_time(cutoff, create_time):
+    result = await _eval_apps(_new_app_input(cutoff=cutoff, create_time=create_time))
+    assert result.get("is_violation") is False
+    assert result.get("action") == "ALLOW"
+
+
+@pytest.mark.asyncio
+async def test_new_app_rule_off_when_policy_settings_absent():
+    data = _new_app_input()
+    del data["policy_settings"]
+    result = await _eval_apps(data)
+    assert result.get("action") == "ALLOW"
+
+
+@pytest.mark.asyncio
+async def test_new_app_on_allowlist_is_left_running():
+    approved = [{"resource_id": "brand-new-app", "status": "approved", "expires_at": None, "justification": "Reviewed"}]
+    result = await _eval_apps(_new_app_input(allowlist=approved))
+    assert result.get("action") == "SKIPPED_ALLOWLIST"
+    assert result.get("severity") == "NONE"
+
+    pending = [{"resource_id": "brand-new-app", "status": "pending", "expires_at": None, "justification": "Asked"}]
+    result = await _eval_apps(_new_app_input(allowlist=pending))
+    assert result.get("action") == "PENDING_EXCEPTION"

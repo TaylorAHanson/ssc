@@ -316,6 +316,7 @@ Each policy is enforced somewhere. In plain terms:
 | | Embedded Credentials | Critical | OPA Sentinel | Dashboards with embedded credentials cannot be shared with ALL_USERS. |
 | | External BI Tools | High | Architecture | Must use service principals/managed identities. |
 | **Apps & Genie Spaces** | Apps in Enterprise Prod | High | OPA Sentinel | Must be on the platform allowlist. |
+| | New Apps (any environment) | High | OPA Sentinel | Apps created on or after the configured date must be on the allowlist; optionally auto-stopped (access kept) with an owner email. |
 | | Apps in Domain Prod | High | Agent/Process | Require CI/CD deployment and review. |
 | | App Idle Cleanup | Medium | Automation | Stopped after 30 days inactivity; archived after 60–90 days. |
 | | Genie Spaces Prod Data | High | Architecture | Linked to domain workspaces, owned by groups. |

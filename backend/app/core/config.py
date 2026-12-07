@@ -728,6 +728,12 @@ class Settings(BaseSettings):
     SENTINEL_AUTO_ENFORCE_APPS: bool = os.getenv("SENTINEL_AUTO_ENFORCE_APPS", "false").lower() == "true"
     SENTINEL_AUTO_ENFORCE_MAX_APPS_PER_RUN: int = int(os.getenv("SENTINEL_AUTO_ENFORCE_MAX_APPS_PER_RUN", "3"))
     SENTINEL_PROTECTED_APP_NAMES: str = os.getenv("SENTINEL_PROTECTED_APP_NAMES", "")
+    # New-app approval (apps policy rule ``new_app_not_allowlisted``): apps created
+    # on or after SENTINEL_NEW_APPS_SINCE (YYYY-MM-DD, UTC; blank = rule off) must
+    # be on the allowlist in ANY environment. The toggle lets OmniGuard stop such
+    # apps' compute automatically, separately from SENTINEL_AUTO_ENFORCE_APPS.
+    SENTINEL_NEW_APPS_SINCE: str = os.getenv("SENTINEL_NEW_APPS_SINCE", "")
+    SENTINEL_AUTO_ENFORCE_NEW_APPS: bool = os.getenv("SENTINEL_AUTO_ENFORCE_NEW_APPS", "false").lower() == "true"
 
     # Retry Settings
     DEFAULT_MAX_RETRIES: int = 3
@@ -1149,6 +1155,28 @@ class Settings(BaseSettings):
             "fetch_timeout_seconds": float(cfg.get("fetch_timeout_seconds", 15) or 15),
             "max_fetch_chars": int(cfg.get("max_fetch_chars", 20000) or 20000),
         }
+
+    def opa_policy_settings(self) -> dict:
+        """Admin-configured values the .rego policies read as ``input.policy_settings``.
+
+        ``new_app_cutoff`` is SENTINEL_NEW_APPS_SINCE as an RFC 3339 timestamp
+        (midnight UTC) so the policy can compare it with an app's ``create_time``;
+        blank, or a value that isn't a YYYY-MM-DD date, turns the new-app rule off.
+        """
+        import logging
+        from datetime import datetime
+
+        cutoff = ""
+        raw = (self.SENTINEL_NEW_APPS_SINCE or "").strip()
+        if raw:
+            try:
+                cutoff = datetime.strptime(raw, "%Y-%m-%d").strftime("%Y-%m-%dT00:00:00Z")
+            except ValueError:
+                logging.getLogger(__name__).warning(
+                    "SENTINEL_NEW_APPS_SINCE is not a YYYY-MM-DD date; the new-app rule is off",
+                    extra={"data": {"value": raw}},
+                )
+        return {"new_app_cutoff": cutoff}
 
     def opa_provider_config(self) -> dict:
         """Build kwargs for OpaProvider from application settings.

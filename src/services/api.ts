@@ -540,7 +540,7 @@ export interface SettingField {
   group: string;
   key: string;
   label: string;
-  type: 'bool' | 'int' | 'string' | 'password' | 'color' | 'select' | 'textarea' | 'collection' | 'string_list' | 'catalog' | 'cron' | 'image';
+  type: 'bool' | 'int' | 'string' | 'password' | 'color' | 'select' | 'textarea' | 'collection' | 'string_list' | 'catalog' | 'cron' | 'image' | 'date';
   help?: string;
   min?: number;
   max?: number;

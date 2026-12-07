@@ -185,7 +185,17 @@ def determine_intended_step(severity_raw: Any, action: str, resource_type: str =
     return "skip"
 
 
-def resolve_automated_step(severity_raw: Any, action: str, resource_type: str = "unknown") -> str:
+# Apps-policy rule whose automated stop is governed by its own toggle
+# (SENTINEL_AUTO_ENFORCE_NEW_APPS) rather than SENTINEL_AUTO_ENFORCE_APPS.
+NEW_APP_RULE = "new_app_not_allowlisted"
+
+
+def resolve_automated_step(
+    severity_raw: Any,
+    action: str,
+    resource_type: str = "unknown",
+    failed_rules: Optional[List[str]] = None,
+) -> str:
     """Decide what the automated enforcement phase actually executes for one violation.
 
     Returns one of: ``skip``, ``warn``, ``certify``, ``uncertify``, ``stop``,
@@ -197,23 +207,32 @@ def resolve_automated_step(severity_raw: Any, action: str, resource_type: str = 
     downgraded to ``warn`` so the owner is notified while the destructive action
     remains available only via a human "Review & Act".
 
-    EXCEPTION: When ``SENTINEL_AUTO_ENFORCE_APPS`` is enabled in settings,
-    non-compliant Databricks Apps (resource_type == "app") execute their app-only
-    step automatically under circuit-breaker limits: ``stop_and_revoke`` for a
-    hosting violation, ``stop`` (no ACL revoke) for an idle app.
+    EXCEPTIONS, for Databricks Apps only (resource_type == "app"), each under
+    circuit-breaker limits:
+
+    * ``SENTINEL_AUTO_ENFORCE_APPS`` executes the app step automatically for the
+      hosting and idle rules: ``stop_and_revoke`` for a hosting violation,
+      ``stop`` (no ACL revoke) for an idle app.
+    * ``SENTINEL_AUTO_ENFORCE_NEW_APPS`` executes a ``stop`` (no ACL revoke) for
+      a new app that isn't on the approval list (``NEW_APP_RULE``). It never
+      revokes: if the same app also trips the hosting rule but the App-policy
+      toggle is off, it is still only stopped.
+
+    ``failed_rules`` lists the apps-policy rule ids that failed. ``None`` (an
+    older finding that predates the field) is treated as App-policy rules only.
     """
     intended = determine_intended_step(severity_raw, action, resource_type)
     if intended in ("kill", "stop_and_revoke", "stop"):
         if resource_type == "app":
-            try:
-                from app.core.config import settings
-
-                if getattr(settings, "SENTINEL_AUTO_ENFORCE_APPS", False):
-                    # For apps, ``intended`` is already the app-specific step
-                    # (``stop_and_revoke`` or ``stop``) — never ``kill``.
-                    return intended
-            except Exception:  # noqa: BLE001
-                pass
+            rules = set(failed_rules) if failed_rules is not None else None
+            app_policy_rules = rules is None or bool(rules - {NEW_APP_RULE})
+            new_app_rule = rules is not None and NEW_APP_RULE in rules
+            if app_policy_rules and getattr(settings, "SENTINEL_AUTO_ENFORCE_APPS", False):
+                # For apps, ``intended`` is already the app-specific step
+                # (``stop_and_revoke`` or ``stop``) — never ``kill``.
+                return intended
+            if new_app_rule and getattr(settings, "SENTINEL_AUTO_ENFORCE_NEW_APPS", False):
+                return "stop"
         return "warn"
     return intended
 
@@ -247,6 +266,33 @@ def _enforcement_next_steps_html(app_url: str = "", contact: str = "") -> str:
         "<p>Thank you,</p>"
         "<p>OmniGuard</p>"
     )
+
+
+def _new_app_stop_email(
+    resource_id: str, ws_display: str, reason: str, app_url: str = "", contact: str = ""
+) -> tuple:
+    """Subject + HTML body for the owner of a new app stopped because it isn't on
+    the approval list. The app's access is untouched, so the owner can restart it
+    once an exception is approved."""
+    portal = f'<a href="{html.escape(app_url)}">Governance portal</a>' if app_url else "Governance portal"
+    contact_line = f"<p>Questions? Contact {html.escape(contact)}.</p>" if contact else ""
+    subject = f"[Governance Alert] Databricks App '{resource_id}' stopped: not on the approval list"
+    body = (
+        "<p>Hello,</p>"
+        f"<p>Your Databricks App <strong>{html.escape(resource_id)}</strong> in workspace "
+        f"<strong>{html.escape(ws_display)}</strong> has been automatically stopped by OmniGuard enforcement "
+        "because it is a new app that isn't on the approval list.</p>"
+        f"<p><strong>Reason:</strong> {html.escape(reason or 'New apps must be on the approval list before they run.')}</p>"
+        "<p>Only the app's compute was stopped. Its code, settings and permissions are unchanged.</p>"
+        "<p><strong>Next steps</strong></p>"
+        f"<p>Request an exception for this app through the {portal}. Once it's approved, you can start the app "
+        "again and OmniGuard will leave it running. If you start it before then, it will be stopped again on the "
+        "next scan.</p>"
+        f"{contact_line}"
+        "<p>Thank you,</p>"
+        "<p>OmniGuard</p>"
+    )
+    return subject, body
 
 
 # ---------------------------------------------------------------------------
@@ -437,6 +483,7 @@ async def revalidate_violation(
         "resource": match,
         "request_time": datetime.now(timezone.utc).isoformat(),
         "allowlist_records": allowlist_records,
+        "policy_settings": settings.opa_policy_settings(),
     }
     try:
         opa_provider = OpaProvider(settings.opa_provider_config())
@@ -1057,12 +1104,15 @@ async def _scan_and_evaluate(
     # per-resource certification results during the loop instead.
     cert_records: List[tuple] = []
 
+    policy_settings = settings.opa_policy_settings()
+
     def _input_for(resource: Dict[str, Any]) -> Dict[str, Any]:
         return {
             "workspace": opa_ws,
             "resource": resource,
             "request_time": datetime.now(timezone.utc).isoformat(),
             "allowlist_records": allowlist_records,
+            "policy_settings": policy_settings,
         }
 
     async def _eval(resource: Dict[str, Any]):
@@ -1180,6 +1230,9 @@ async def _scan_and_evaluate(
                         "reason", "Action triggered" if not is_violation else "Unknown violation"
                     ),
                     "violation_reasons": result.get("violation_reasons", []),
+                    # Rule ids that failed (only policies that publish them, e.g.
+                    # apps). Enforcement gates each app rule on its own toggle.
+                    "failed_rules": result.get("failed_rules"),
                     "severity": result.get("severity", "HIGH"),
                     "input_context": input_data,
                 }
@@ -1973,7 +2026,8 @@ async def run_enforcement(db, request) -> Dict[str, Any]:
         handlers = _handlers_for(ws.get("host")) or {}
         handler = handlers.get(resource_type)
 
-        step = resolve_automated_step(severity, action, resource_type)
+        failed_rules = violation.get("failed_rules")
+        step = resolve_automated_step(severity, action, resource_type, failed_rules)
         intended = determine_intended_step(severity, action, resource_type)
         executed_action = step
         audit_reason = violation.get("reason", "")
@@ -2090,11 +2144,12 @@ async def run_enforcement(db, request) -> Dict[str, Any]:
                                 executed_action = stop_res.get("status", "error_execution")
                                 audit_reason = stop_res.get("message", "Failed to stop app.")
             elif step == "stop":
-                # App-only, non-revoking stop (idle apps). Stops the app but leaves
-                # its ACLs intact, so the owner can restart it without an admin
-                # reinstating access. Shares the same safety rails as
-                # stop_and_revoke: protected-app guard, per-run circuit breaker,
-                # and live re-validation before acting.
+                # App-only, non-revoking stop (idle apps, and new apps that aren't
+                # on the approval list). Stops the app but leaves its ACLs intact,
+                # so the owner can restart it without an admin reinstating access.
+                # Shares the same safety rails as stop_and_revoke: protected-app
+                # guard, per-run circuit breaker, and live re-validation before acting.
+                is_new_app_stop = bool(failed_rules) and NEW_APP_RULE in failed_rules
                 from app.providers.databricks.handlers.app_handler import is_protected_app
                 if is_protected_app(resource_id):
                     executed_action = "skipped_protected"
@@ -2165,8 +2220,9 @@ async def run_enforcement(db, request) -> Dict[str, Any]:
                                 executed_count += 1
                                 apps_auto_stopped_this_run += 1
                                 creator = stop_res.get("creator") or "unknown"
+                                stop_kind = "not on the approval list" if is_new_app_stop else "idle"
                                 audit_reason = (
-                                    f"Automatically stopped (idle) by policy enforcement; access left intact. "
+                                    f"Automatically stopped ({stop_kind}) by policy enforcement; access left intact. "
                                     f"Creator: {creator}. Original reason: {violation.get('reason', '')}."
                                 )
                                 if creator and "@" in str(creator):
@@ -2175,18 +2231,26 @@ async def run_enforcement(db, request) -> Dict[str, Any]:
                                         notifier = NotificationProvider()
                                         app_url = getattr(settings, "APP_BASE_URL", "")
                                         contact = getattr(settings, "GOVERNANCE_CONTACT", "")
-                                        subject = f"[Governance Alert] Databricks App '{resource_id}' stopped due to inactivity"
                                         ws_display = ws.get("name") or "Databricks"
-                                        notify_body = (
-                                            "<p>Hello,</p>"
-                                            f"<p>Your Databricks App <strong>{resource_id}</strong> in workspace <strong>{ws_display}</strong> "
-                                            "has been automatically stopped by OmniGuard enforcement because it has been idle.</p>"
-                                            f"<p><strong>Reason:</strong> {violation.get('reason', 'App idle beyond the allowed threshold')}</p>"
-                                            "<p>Your access to the app is unchanged — you can restart it at any time.</p>"
-                                            + _enforcement_next_steps_html(app_url, contact)
-                                        )
+                                        if is_new_app_stop:
+                                            subject, notify_body = _new_app_stop_email(
+                                                resource_id, ws_display, violation.get("reason", ""), app_url, contact
+                                            )
+                                        else:
+                                            subject = f"[Governance Alert] Databricks App '{resource_id}' stopped due to inactivity"
+                                            notify_body = (
+                                                "<p>Hello,</p>"
+                                                f"<p>Your Databricks App <strong>{resource_id}</strong> in workspace <strong>{ws_display}</strong> "
+                                                "has been automatically stopped by OmniGuard enforcement because it has been idle.</p>"
+                                                f"<p><strong>Reason:</strong> {violation.get('reason', 'App idle beyond the allowed threshold')}</p>"
+                                                "<p>Your access to the app is unchanged — you can restart it at any time.</p>"
+                                                + _enforcement_next_steps_html(app_url, contact)
+                                            )
                                         await notifier.send_email(to=creator, subject=subject, body=notify_body, is_html=True)
-                                        logger.info("Sent automated idle-stop notification to creator %s for app %s", creator, resource_id)
+                                        logger.info(
+                                            "Sent automated %s-stop notification to creator %s for app %s",
+                                            "new-app" if is_new_app_stop else "idle", creator, resource_id,
+                                        )
                                     except Exception as notify_err:  # noqa: BLE001
                                         logger.warning("Could not send notification email to creator %s: %s", creator, notify_err)
                             elif stop_res.get("status") == "skipped_protected":
@@ -2267,7 +2331,7 @@ async def run_enforcement(db, request) -> Dict[str, Any]:
         f"action(s) (certify/uncertify/warn/stop/stop_and_revoke)."
     )
     if apps_auto_stopped_this_run:
-        enforce_summary += f" {apps_auto_stopped_this_run} non-compliant app(s) were automatically stopped (idle apps keep their access; hosting violations also have access revoked)."
+        enforce_summary += f" {apps_auto_stopped_this_run} non-compliant app(s) were automatically stopped (idle apps and new apps awaiting approval keep their access; hosting violations also have access revoked)."
     if manual_required:
         enforce_summary += (
             f" {manual_required} destructive action(s) were downgraded to a warning and "

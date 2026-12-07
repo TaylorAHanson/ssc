@@ -987,6 +987,14 @@ function FieldRow({
         />
       ) : field.type === 'image' ? (
         <ImageField label={field.label} value={String(value ?? '')} onChange={onChange} />
+      ) : field.type === 'date' ? (
+        // Blank is a valid value (it switches the dependent rule off).
+        <input
+          type="date"
+          value={String(value ?? '')}
+          onChange={(e) => onChange(e.target.value)}
+          className="w-48 px-3 py-2 border rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 border-gray-200"
+        />
       ) : field.type === 'cron' ? (
         <div className="space-y-1.5">
           <input
