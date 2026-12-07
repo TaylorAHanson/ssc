@@ -41,7 +41,26 @@ import json, os, re, shlex
 
 b = json.loads(os.environ["BUNDLE_JSON"])
 v = {k: (x.get("value", x.get("default", "")) or "") for k, x in b.get("variables", {}).items()}
-project = b["resources"]["database_instances"]["edh_ssc_db"]["name"]
+res = b.get("resources", {})
+instances = res.get("database_instances", {})
+# Follow the project the app's `postgres` resource is attached to, so the feed
+# moves with the app when it's pointed at a new project (see
+# docs/LAKEBASE_MIGRATION.md). Falls back to the original edh_ssc_db resource.
+project = None
+for app_def in res.get("apps", {}).values():
+    for r in app_def.get("resources", []) or []:
+        branch = (r.get("postgres") or {}).get("branch") or ""
+        ref = re.search(r"\$\{resources\.database_instances\.([\w-]+)\.name\}", branch)
+        if ref and ref.group(1) in instances:
+            project = instances[ref.group(1)]["name"]
+        elif branch.startswith("projects/"):
+            project = branch.split("/")[1]
+        if project:
+            break
+    if project:
+        break
+if not project:
+    project = instances["edh_ssc_db"]["name"]
 # `validate` can leave ${var.x} / ${bundle.target} unresolved in resource names.
 project = re.sub(r"\$\{var\.(\w+)\}", lambda m: str(v.get(m.group(1), m.group(0))), project)
 project = project.replace("${bundle.target}", b.get("bundle", {}).get("target", ""))

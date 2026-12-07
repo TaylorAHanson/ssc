@@ -123,6 +123,11 @@ async def lifespan(app: FastAPI):
         logger.error(f"Failed to initialize database: {e}")
         # We don't stop startup, but we log strictly
 
+    # Workflow checkpoint tables: create them now rather than on the first
+    # workflow run, so a first boot against a new database builds every table.
+    from app.workflows.checkpointer import ensure_checkpoint_tables
+    await ensure_checkpoint_tables()
+
     # Start the embedded OPA server unless the user has wired up a remote
     # OPA explicitly via OPA_URL. Spawning OPA in-process turns the per-call
     # ~25ms subprocess startup into ~1ms localhost HTTP — critical for runs

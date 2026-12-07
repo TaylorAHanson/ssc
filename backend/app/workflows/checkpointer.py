@@ -90,3 +90,19 @@ async def build_checkpointer():
                 except Exception as e:
                     logger.warning("V2 checkpointer setup() note: %s", e)
             yield cp
+
+
+async def ensure_checkpoint_tables() -> None:
+    """Create the Postgres checkpoint tables at startup instead of on the first workflow run.
+
+    The first boot against a new database then creates the complete schema, all
+    owned by the app's own role, which a data migration into that database relies
+    on (see ``app/db/copy_database.py``). No-op on SQLite. Never raises.
+    """
+    try:
+        if get_database_url().startswith("sqlite"):
+            return
+        async with build_checkpointer():
+            pass
+    except Exception as e:  # noqa: BLE001 - the first workflow run retries setup()
+        logger.warning("Could not create the workflow checkpoint tables at startup: %s", e)
