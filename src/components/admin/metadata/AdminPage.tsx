@@ -9,6 +9,7 @@ import { SyncStatus } from './ModeBanner';
 import { PrincipalsTab } from './PrincipalsTab';
 import { Rollup } from './Rollup';
 import { RunsTab } from './RunsTab';
+import { SelfTestPanel } from './SelfTestPanel';
 
 /** Sync status and history alone, for those who may watch syncs but not administer the Metadata Manager (Ops Admins). */
 export function SyncHistoryPage() {
@@ -35,6 +36,11 @@ export function AdminPage() {
       <Rollup title="Sync history" hint="Every check of Unity Catalog, and what it wrote" defaultOpen={config.circuit_breaker_tripped}>
         <RunsTab />
       </Rollup>
+      {config.can_self_test && (
+        <Rollup id="self-test" title="Self-test" hint="Prove this deployment writes to Unity Catalog only where it should">
+          <SelfTestPanel />
+        </Rollup>
+      )}
       <Rollup title="Automation access" hint="Pipelines and service principals allowed to set tags">
         <PrincipalsTab />
       </Rollup>

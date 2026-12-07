@@ -1582,6 +1582,11 @@ CAPABILITIES: List[Dict[str, Any]] = [
      "tabs": [{"key": "tag_management", "label": "Show Metadata Manager"}],
      "description": "Desired tags and descriptions kept in the app's database, applied to Unity Catalog by the "
                     "reconciler, with owner-based editing, the metadata API and its agent and MCP tools."},
+    {"id": "metadata_self_test", "section": "Watch Tower", "label": "Metadata Manager self-test",
+     "feature": "metadata_self_test",
+     "description": "A Run self-test button under Metadata Manager → Sync & admin, for Super Admins only. It "
+                    "checks this deployment's scope, grants and what enforcement would change, then creates, "
+                    "tags, checks and drops a scratch table in one enforced schema."},
 
     # --- Control Tower --------------------------------------------------
     {"id": "admin", "section": "Control Tower", "label": "Admin", "tabs": ["admin"],
@@ -1622,6 +1627,11 @@ FEATURE_DESCRIPTIONS: Dict[str, str] = {
         "Metadata Manager: desired tags and descriptions kept in the app's database and applied to Unity Catalog "
         "by the reconciler, with owner-based editing, approvals for sensitive changes, the metadata API and its "
         "agent and MCP tools. Off = no reconciler runs and the API refuses requests."
+    ),
+    "metadata_self_test": (
+        "Metadata Manager self-test: Super Admins can prove, in this deployment, that syncing writes only to the "
+        "enforced schemas. It creates and drops one scratch table as the admin who runs it and never changes a "
+        "setting. Off = the button and its API are gone."
     ),
     "data_discovery": "Browse and search the synced Unity Catalog data catalog. Also enables the background data-asset sync.",
     "calendar": "The event calendar page and its background calendar sync.",

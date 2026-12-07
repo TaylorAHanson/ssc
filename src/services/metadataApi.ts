@@ -33,7 +33,7 @@ import type {
 import { useUserStore } from '../stores/userStore';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1';
-const METADATA_BASE = `${API_BASE_URL}/metadata`;
+export const METADATA_BASE = `${API_BASE_URL}/metadata`;
 
 // --- Errors -----------------------------------------------------------------------------
 
@@ -83,7 +83,7 @@ function messageOf(detail: unknown, fallback: string): string {
   return fallback;
 }
 
-async function toError(response: Response): Promise<MetadataApiError> {
+export async function toError(response: Response): Promise<MetadataApiError> {
   const body = await response.json().catch(() => null);
   const detail = body && typeof body === 'object' && 'detail' in body ? body.detail : body;
   const message = messageOf(detail, `Request failed: ${response.status} ${response.statusText}`);
@@ -98,7 +98,7 @@ async function toError(response: Response): Promise<MetadataApiError> {
 
 // --- Transport ---------------------------------------------------------------------------
 
-function headers(extra?: Record<string, string>): Record<string, string> {
+export function headers(extra?: Record<string, string>): Record<string, string> {
   const out: Record<string, string> = { 'Content-Type': 'application/json' };
   const { isDevMode, activeRoleOverride } = useUserStore.getState();
   if (isDevMode && activeRoleOverride) out['X-Dev-Role-Override'] = activeRoleOverride;
@@ -119,7 +119,7 @@ export function buildQuery(params: Record<string, QueryValue>): string {
   return qs ? `?${qs}` : '';
 }
 
-async function call<T>(path: string, init?: RequestInit & { extraHeaders?: Record<string, string> }): Promise<T> {
+export async function call<T>(path: string, init?: RequestInit & { extraHeaders?: Record<string, string> }): Promise<T> {
   const { extraHeaders, ...rest } = init ?? {};
   const response = await fetch(`${METADATA_BASE}${path}`, { ...rest, headers: headers(extraHeaders) });
   if (!response.ok) throw await toError(response);
@@ -128,7 +128,7 @@ async function call<T>(path: string, init?: RequestInit & { extraHeaders?: Recor
   return (text ? JSON.parse(text) : undefined) as T;
 }
 
-const post = <T>(path: string, body: unknown, extraHeaders?: Record<string, string>) =>
+export const post = <T>(path: string, body: unknown, extraHeaders?: Record<string, string>) =>
   call<T>(path, { method: 'POST', body: JSON.stringify(body), extraHeaders });
 
 // --- Identity and config ----------------------------------------------------------------

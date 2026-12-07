@@ -191,6 +191,10 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         # Metadata Manager (ADR-0006): desired tags and descriptions in Lakebase,
         # the reconciler, the /metadata API and its agent and MCP tools.
         "metadata_v2": True,
+        # Metadata Manager self-test (Sync & admin): a Super Admin-only button that checks
+        # this deployment's scope, grants and blast radius, then writes, verifies and drops
+        # a scratch table. Off by default; turn it on in the deployment you're validating.
+        "metadata_self_test": False,
         # Verbose landing header (brand title and greeting). False = clean,
         # minimal landing page.
         "enhanced_landing_page": False,

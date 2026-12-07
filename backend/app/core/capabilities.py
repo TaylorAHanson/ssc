@@ -223,6 +223,10 @@ _CAPABILITIES: Tuple[Capability, ...] = (
     Capability("metadata.resume_paused_sync", "Resume a paused metadata sync",
                "Restart a metadata sync that stopped itself after too many changes.",
                GROUP_METADATA, (S, GOV)),
+    Capability("metadata.self_test", "Run the Metadata Manager self-test",
+               "Check this deployment's sync scope and grants, and write, verify and drop a scratch table "
+               "(needs the self-test feature on).",
+               GROUP_METADATA, (S,)),
     Capability("metadata.runs", "See metadata sync runs",
                "Read the sync history and start a check now.",
                GROUP_METADATA, (S, OPS),

@@ -860,6 +860,8 @@ class MetadataConfig(BaseModel):
     enforce_blocked_reason: Optional[str] = None
     # POST /describe is on (METADATA_AI_DESCRIPTIONS).
     ai_descriptions_enabled: bool = False
+    # features.metadata_self_test is on and the caller holds metadata.self_test.
+    can_self_test: bool = False
 
 
 # --- AI-generated descriptions ------------------------------------------------------

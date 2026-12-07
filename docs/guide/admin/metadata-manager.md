@@ -276,6 +276,76 @@ Ops Admins get **Sync history** on its own, even without browse rights: they
 can read every check and use **Check now**, but can't resume or clear a paused
 sync, edit objects or change automation access.
 
+### Self-test: prove this deployment writes only where it should
+
+Before you widen enforcement, or after setting up a new deployment, a Super
+Admin can run **Self-test** on the **Sync & admin** page. It's off until an
+admin turns on **Metadata Manager self-test** under **Admin → Settings →
+Features & Navigation**, and it's never shown to other roles.
+
+The test checks the deployment as it's configured and never changes a
+setting. It needs **Reconcile mode** on **Enforce**, and at least one schema
+listed by name under **Enforce only in these schemas**, to run its table in.
+**Run self-test** asks for:
+
+- **Test schema**: one of the enforced schemas. You need `CREATE TABLE` on
+  it, because the scratch table is created and dropped as you;
+- **Catalogs this deployment must never be able to write**, such as `*_prd`.
+  These are suggested from your other environments;
+- **Tag key** for the scratch table, if your key policies allow only known
+  keys;
+- **Test the removal limit**, explained below.
+
+It runs in four stages, and every check shows **Pass**, **Warning**, **Fail**
+or **Skipped**:
+
+1. **Gates** (read only). The mode and scope settings are narrow and leave out
+   the forbidden catalogs. The governance service principal holds no
+   `APPLY TAG`, `MANAGE` or ownership on anything outside this deployment's
+   catalogs: this reads its real grants, including those that come through
+   its groups or the metastore. Syncing isn't paused, the last full check read
+   the catalog, and edits there can be saved without approval. It also checks
+   that the principal holds what syncing needs on the test schema: `APPLY TAG`
+   for tags and, for descriptions on tables it doesn't own, `MANAGE`, `SELECT`
+   and `MODIFY`. Unity Catalog refuses `COMMENT ON TABLE` without the last two,
+   and `MODIFY` also lets the principal write data. If any gate fails, nothing
+   is written.
+2. **Blast radius** (report only). A report-only check of the test catalog
+   lists every tag and description that enforcement would remove or overwrite
+   in the enforced schemas right now. These are usually values other people
+   set directly in Unity Catalog. Any such value fails the test, because the
+   next sync removes it. Keep them with **Keep Unity Catalog's values** under
+   **Out of sync**, or confirm they should go. This stage also shows what
+   widening enforcement to the whole catalog would change.
+3. **Write test**. The test creates a scratch table named `mm_selftest_…` as
+   you. It saves a table tag, a column tag and a description through the
+   change service, waits out the new-table quiet period, and syncs only that
+   table. It then reads Unity Catalog back as you. Next it checks that an edit
+   to a catalog this deployment doesn't manage is refused, and that changing
+   the owner tag needs approval. Then it removes the values, syncs again,
+   stops managing the table and drops it. Last, it reads the schema again and
+   lists anything else that changed during the test, along with what any other
+   sync wrote meanwhile.
+4. **Independent check**. Every statement the service principal ran during
+   the test, read from `system.query.history`, must stay inside the enforced
+   schemas. That table fills in a few minutes late, so use **Check again** if
+   it says it hasn't caught up. You need `SELECT` on it, or the check shows
+   **Skipped**, never **Pass**.
+
+Removing the scratch table's three values counts towards **Max removals per
+hour**. When that limit can't absorb them (it's 0 while you build trust), the
+removal step is skipped and cleanup simply drops the table. Tick **Test the
+removal limit** to check the pause on purpose instead. The limit then pauses
+syncing for everyone for a few seconds, and the governance group gets the
+usual email. The test confirms nothing was written, then resumes only its own
+removals. It never resumes a pause that includes any other object.
+
+The whole test takes about the quiet period plus five minutes, and you can
+leave the page while it runs. If cleanup can't remove something, the result
+lists it under **Left behind**. **Download report** saves every check with its
+evidence: settings, grants, the exact SQL, and what was read back. Earlier
+runs stay in the list next to the button.
+
 ### Starting out: start managing, report, then sync
 
 Syncing looks after managed objects only. Once it's on, any tag a managed
