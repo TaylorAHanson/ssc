@@ -42,7 +42,7 @@ Roles are assigned per user (Super Admins manage this under **Admin → Settings
 
 | Role | What they can do |
 | :--- | :--- |
-| **Super Admin** | Everything, including user role assignment and a break-glass override on any approval. |
+| **Super Admin** | Everything, including user role assignment. Sees every approval, but approves only those addressed to it, unless **Super Admins can act on any approval (break-glass)** is turned on (it's off by default). |
 | **Application Admin** | Runs the app: system settings, the Admin pages, the Tool Registry, workflows. Formerly called Platform Admin. It no longer includes the governance tools below. |
 | **Governance Admin** | Run governance day-to-day: data certification, the Sentinel, allowlist exceptions, Access Rules, tags, data products, workflows, and the context library. Cannot change system settings. |
 | **Security Admin** | Security-focused approvals. Audit-log investigations happen in Databricks Genie Code. |
@@ -225,6 +225,10 @@ This is about the **approval workflows** that requests flow through — the dete
 ### 6.1 Approving requests
 
 Day-to-day, this is just **Requests & Approvals → Pending Approvals**. When a request needs sign-off, it appears here with the user's justification and the specifics of what they're asking for. You approve or reject with a reason. Low-risk requests never reach you — they auto-approve by rule — so what lands in your queue is the stuff that genuinely needs judgment (cross-environment access, production provisioning, broad privileges).
+
+**Who can approve.** Each approval goes only to its designated approvers: the person, group or role its workflow step names (a data owner, an access rule type's approver group, a manager, a Governance Admin). An Application Admin step that names nobody goes to Application Admins, and so does a manual task nobody was assigned. Being an admin doesn't make you an approver: Super and Application Admins may still *see* approvals their role covers, marked **View only**, but can't approve or reject them. Nobody approves their own request while **Block approving your own request** is on.
+
+**Break-glass.** For emergencies, such as an approver who has left, **Admin → Settings → Requests & Approvals → Approvals → Super Admins can act on any approval (break-glass)** lets Super Admins approve or reject any approval. It's off by default; turn it on only for as long as you need it. A break-glass decision is marked on the approval and in the request's details, and recorded as its own `break_glass_override` event naming who decided and who the approval was addressed to.
 
 Every request has a **timeline** and a **workflow view** showing exactly which gates it passed and who approved what — your audit trail, reconstructed from immutable records.
 

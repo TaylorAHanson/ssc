@@ -23,7 +23,7 @@ from pydantic import BaseModel, Field
 from app.api.deps import get_current_user
 from app.core.config import settings
 from app.models.user import User
-from app.services.approval_scope import in_group, is_unassigned_task
+from app.services import approval_scope
 from app.services.state_summary import summarize_state_context
 from app.services.request_checkout import visible_conversation
 
@@ -125,7 +125,8 @@ def _format_request(
                 rejectionNote=app.rejection_note,
                 delegatedTo=app.delegated_to,
                 delegatedToEmail=app.delegated_to_email,
-                supersededNote=app.superseded_note
+                supersededNote=app.superseded_note,
+                breakGlass=bool(app.break_glass),
             ))
 
     return Request(
@@ -469,49 +470,46 @@ def _claim_pending_approval(db: Session, approval: ApprovalModel, fields: Dict[s
         raise HTTPException(status_code=409, detail="This approval has already been acted on")
 
 
-def _authorize_approval_actor(approval: ApprovalModel, current_user: User) -> None:
-    """Enforce that the caller is the assigned approver (or holds a capability covering it).
+def approval_authority_for(approval: ApprovalModel, current_user: User) -> Optional[str]:
+    """``approval_scope.DESIGNATED``, ``BREAK_GLASS`` or None for this user and approval."""
+    return approval_scope.approval_authority(
+        approval,
+        email=current_user.email,
+        roles=current_user.roles,
+        entitlements=current_user.entitlements,
+    )
 
-    Manager-approval tasks are addressed to the requester's manager (email
-    captured by the agent and stored in approval.assigned_to_email). Data-owner
-    approval tasks are addressed to the asset owner returned by Unity Catalog
-    (stored in assigned_to_email or, when only a group/role is known,
-    assigned_to_role). ``assigned_to_role`` may name an app role or a
-    Databricks group the caller belongs to (matched case-insensitively against
-    their entitlements, as the inbox's visibility filter does). Anyone else
-    attempting to act on the approval is rejected here so the state machine
-    can't be advanced by an unrelated user.
 
-    Application Admins (``approvals.application``) act on every ``platform_admin``
-    gate and on manual tasks nobody was assigned. Super Admins keep the
-    break-glass override on everything (``approvals.break_glass``).
+def _authorize_approval_actor(approval: ApprovalModel, current_user: User) -> str:
+    """Enforce that the caller is a designated approver, or a Super Admin using break-glass.
+
+    Returns how they may act (``approval_scope.DESIGNATED`` or ``BREAK_GLASS``).
+
+    The designated approvers are whoever the gate addressed the approval to: a person
+    (``assigned_to_email``: an owner, a configured approver) or a group or role
+    (``assigned_to_role``: an approver group, a UC owner group, an app role), matched
+    case-insensitively against the caller's own roles and Databricks groups, as the
+    inbox's visibility filter does. An approval addressed to nobody goes to the role
+    that owns its type: Application Admins for an Application Admin step or a manual
+    task. Admin roles aren't approvers otherwise: an Application Admin can't act on an
+    Application Admin step that names an approver group, and Super Admin doesn't stand
+    in for any role. A Super Admin acts on an approval addressed to someone else only
+    while ``APPROVALS_SUPER_ADMIN_BREAK_GLASS`` is on, and the decision is then marked
+    break-glass on the approval and its fact (``_record_break_glass``).
     """
-    if current_user.can("approvals.break_glass"):
-        return
-    if current_user.can("approvals.application") and (
-        approval.approval_type == "platform_admin" or is_unassigned_task(approval)
+    authority = approval_authority_for(approval, current_user)
+    if authority:
+        return authority
+
+    if not approval_scope.has_assignee(approval) and (
+        approval.approval_type not in approval_scope.DEFAULT_APPROVER_CAPABILITY
     ):
-        return
-
-    actor_email = (current_user.email or "").lower()
-    assignee_email = (approval.assigned_to_email or "").lower()
-    assignee_role = approval.assigned_to_role
-
-    if assignee_email and actor_email == assignee_email:
-        return
-    if assignee_role and (
-        current_user.has_role(assignee_role) or in_group(current_user.entitlements, assignee_role)
-    ):
-        return
-
-    if not assignee_email and not assignee_role:
-        # Defensive: an approval with no assignee shouldn't be actionable by
-        # arbitrary authenticated users. Force a Super Admin override.
         raise HTTPException(
             status_code=403,
             detail=(
-                f"This {approval.approval_type} approval has no assignee on file; "
-                "only a Super Admin can act on it."
+                f"This {approval.approval_type} approval names no approver, so nobody is designated "
+                "to act on it. Give the workflow's step an approver, or a Super Admin can act on it "
+                "while break-glass approvals are turned on in Settings."
             ),
         )
 
@@ -519,9 +517,52 @@ def _authorize_approval_actor(approval: ApprovalModel, current_user: User) -> No
         status_code=403,
         detail=(
             f"Only the assigned {approval.approval_type} approver "
-            f"({approval.assigned_to_email or approval.assigned_to_role}) "
+            f"({approval_scope.designated_label(approval)}) "
             "can act on this request."
         ),
+    )
+
+
+def _pick_approval(pending_approvals: List[ApprovalModel], current_user: User,
+                   refusals: Optional[List[str]] = None):
+    """The first pending approval the caller may act on, preferring one they're designated for.
+
+    Returns ``(approval, authority)``, or ``(None, None)``. Why each other approval was
+    refused is appended to ``refusals`` when given (for the "not an approver" log line).
+    """
+    fallback = None
+    for pending in pending_approvals:
+        try:
+            authority = _authorize_approval_actor(pending, current_user)
+        except HTTPException as exc:
+            if refusals is not None:
+                refusals.append(f"{pending.approval_type}: {exc.detail}")
+            continue
+        if authority == approval_scope.DESIGNATED:
+            return pending, authority
+        if fallback is None:
+            fallback = (pending, authority)
+    return fallback or (None, None)
+
+
+def _record_break_glass(db: Session, request_id: str, approval: ApprovalModel, actor: str,
+                        decision: str, fact: Dict[str, Any]) -> None:
+    """Mark a break-glass decision on its fact, record a separate audit fact and log a warning."""
+    designated = approval_scope.designated_label(approval)
+    fact["break_glass"] = True
+    fact["designated_approver"] = designated
+    add_fact(db, request_id, "break_glass_override", {
+        "decision": decision,
+        "approval_id": approval.id,
+        "approval_type": approval.approval_type,
+        "designated_approver": designated,
+        "decided_by": actor,
+    }, actor=actor, commit=False)
+    logger.warning(
+        "Break-glass %s of a %s approval addressed to %s",
+        decision, approval.approval_type, designated,
+        extra={"data": {"request_id": request_id, "approval_id": approval.id, "decision": decision,
+                        "approval_type": approval.approval_type, "designated_approver": designated}},
     )
 
 
@@ -555,30 +596,21 @@ def _approve(db: Session, request_id: str, current_user: User, comment: Optional
     if not pending_approvals:
         raise HTTPException(status_code=404, detail="No pending approval found for this request")
 
-    # Segregation of duties, ahead of the admin overrides below.
+    # Segregation of duties, ahead of everything else (break-glass included).
     requester_email = db.query(RequestModel.requester_email).filter(RequestModel.id == request_id).scalar()
     if self_approval_blocked(requester_email, current_user):
         logger.info("Approval refused for %s: self-approval is blocked", request_id,
                     extra={"data": {"actor": current_user.email}})
         raise HTTPException(status_code=403, detail=SELF_APPROVAL_DETAIL)
 
-    # Find the first pending approval the user is authorized to act on
-    approval = None
     refusals: List[str] = []
-    for pending in pending_approvals:
-        try:
-            _authorize_approval_actor(pending, current_user)
-            approval = pending
-            break
-        except HTTPException as exc:
-            refusals.append(f"{pending.approval_type}: {exc.detail}")
-            continue
-
+    approval, authority = _pick_approval(pending_approvals, current_user, refusals)
     if not approval:
         logger.info("Approval refused for %s: not an approver", request_id,
                     extra={"data": {"actor": current_user.email, "roles": list(current_user.roles or []),
                                     "refusals": refusals}})
         raise HTTPException(status_code=403, detail="You are not authorized to approve this request")
+    break_glass = authority == approval_scope.BREAK_GLASS
 
     approved_by = current_user.email
 
@@ -587,6 +619,7 @@ def _approve(db: Session, request_id: str, current_user: User, comment: Optional
         "status": "approved",
         "approved_by": approved_by,
         "approved_at": datetime.now(timezone.utc),
+        "break_glass": break_glass,
     })
 
     fact = {
@@ -596,6 +629,8 @@ def _approve(db: Session, request_id: str, current_user: User, comment: Optional
     }
     if comment and comment.strip():
         fact["comment"] = comment.strip()
+    if break_glass:
+        _record_break_glass(db, request_id, approval, approved_by, "approved", fact)
     # Record fact (this is the source of truth)
     add_fact(db, request_id, "approval_received", fact, actor=approved_by)
 
@@ -616,10 +651,12 @@ def approve_request(
     Records a fact (approval_received) - this is the source of truth.
     The state machine will reconcile state based on facts.
 
-    Authorization: only the assignee of the current pending approval (e.g. the
-    manager for manager_approval, the data owner for data_owner_approval) may
-    approve. Super Admins may override. With ``APPROVALS_DENY_SELF_APPROVAL``
-    on, nobody (Super Admins included) may approve their own request.
+    Authorization: only a designated approver of the current pending approval (e.g.
+    the data owner for data_owner_approval, the approver group for an access rule
+    change) may approve (``_authorize_approval_actor``). A Super Admin may override
+    only while break-glass approvals are on, and the override is recorded. With
+    ``APPROVALS_DENY_SELF_APPROVAL`` on, nobody (break-glass included) may approve
+    their own request.
     """
     return _approve(db, request_id, current_user)
 
@@ -697,40 +734,32 @@ def reject_request(
     if not pending_approvals:
         raise HTTPException(status_code=404, detail="No pending approval found for this request")
 
-    # Find the first pending approval the user is authorized to act on
-    approval = None
-    for pending in pending_approvals:
-        try:
-            _authorize_approval_actor(pending, current_user)
-            approval = pending
-            break
-        except HTTPException:
-            continue
-
+    approval, authority = _pick_approval(pending_approvals, current_user)
     if not approval:
         raise HTTPException(status_code=403, detail="You are not authorized to reject this request")
+    break_glass = authority == approval_scope.BREAK_GLASS
 
     rejected_by = current_user.email
     rejection_note = rejection_data.get("rejection_note")
-    
+
     # Update approval status immediately (only if it is still pending)
     _claim_pending_approval(db, approval, {
         "status": "rejected",
         "rejected_by": rejected_by,
         "rejection_note": rejection_note,
         "rejected_at": datetime.now(timezone.utc),
+        "break_glass": break_glass,
     })
 
+    fact = {
+        "rejected_by": rejected_by,
+        "rejection_note": rejection_note,
+        "approval_type": approval.approval_type
+    }
+    if break_glass:
+        _record_break_glass(db, request_id, approval, rejected_by, "rejected", fact)
     # Record fact (this is the source of truth)
-    add_fact(
-        db, request_id, "request_rejected",
-        {
-            "rejected_by": rejected_by,
-            "rejection_note": rejection_note,
-            "approval_type": approval.approval_type
-        },
-        actor=rejected_by
-    )
+    add_fact(db, request_id, "request_rejected", fact, actor=rejected_by)
     
     db.commit()
     

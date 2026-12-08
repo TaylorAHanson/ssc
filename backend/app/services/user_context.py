@@ -144,7 +144,7 @@ def _build_identity(db: Session, identity: UserIdentity) -> Dict[str, Any]:
 def _build_activity(db: Session, identity: UserIdentity) -> Dict[str, Any]:
     """What they have in flight. Database-only, so fast enough to run inline."""
     from app.db import ApprovalModel, RequestModel
-    from app.services.approval_scope import approval_visibility_filter
+    from app.services.approval_scope import approval_authority, approval_visibility_filter
 
     limit = max(1, int(settings.USER_CONTEXT_ACTIVITY_LIMIT or 5))
 
@@ -194,6 +194,11 @@ def _build_activity(db: Session, identity: UserIdentity) -> Dict[str, Any]:
                 # their queue came "from unknown". The joined request always knows
                 # who raised it.
                 "requested_by": a.requested_by or req.requester_email,
+                # An admin sees every approval of its type but acts only on those
+                # addressed to them (or through break-glass, when that's on).
+                "you_can_act": approval_authority(
+                    a, email=identity.email, roles=identity.roles, entitlements=identity.entitlements,
+                ) is not None,
             }
             for a, req in pending_approvals
         ],

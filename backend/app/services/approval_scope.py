@@ -1,5 +1,14 @@
 """
-Who is allowed to see which approval — in one place.
+Who is allowed to see, and who to act on, which approval — in one place.
+
+Seeing and acting are separate. Admin roles see every approval of the types they
+own (Super Admin sees them all), but only an approval's **designated approvers**
+act on it: the person or group its step names, or, when the step names nobody,
+the role that owns its type (Application Admins for an Application Admin step or
+a manual task). Super Admin is not an implicit approver. It acts on an approval
+addressed to someone else only through the break-glass override, which needs the
+``APPROVALS_SUPER_ADMIN_BREAK_GLASS`` setting (off by default), and each such
+decision is recorded on the request.
 
 This filter used to be written out three times (the approvals API, the
 ``search_requests`` agent tool (its approver side), and now the user-context builder). The copies
@@ -13,6 +22,7 @@ from typing import Any, Iterable, List, Optional, Sequence
 from sqlalchemy import and_, func, or_
 
 from app.core import capabilities
+from app.core.config import settings
 from app.db import ApprovalModel
 
 # Every approval type a role owns outright (sees in its inbox whoever it's addressed to).
@@ -34,9 +44,26 @@ ROLE_APPROVAL_TYPES = {
 # at all, so without a role that owns these the row is addressed to nobody, appears
 # in nobody's inbox, and the request waits at the gate forever. Application Admins
 # see (and may complete) them, as Platform Admins did; Super Admins see every manual
-# task via ALL_APPROVAL_TYPES.
+# task via ALL_APPROVAL_TYPES (read-only, unless break-glass is on).
 UNASSIGNED_TASK_TYPE = "manual_task"
 UNASSIGNED_TASK_CAPABILITY = "approvals.application"
+
+# Who acts on an approval whose step names no approver: the role that owns its type.
+# Types not listed here (``manager``, ``data_owner``) have no default approver, so an
+# unassigned one waits for its step to be given an approver, or for break-glass.
+DEFAULT_APPROVER_CAPABILITY = {
+    "platform_admin": "approvals.application",
+    UNASSIGNED_TASK_TYPE: "approvals.application",
+    "governance_admin": "approvals.governance",
+    "security": "approvals.security",
+    "security_admin": "approvals.security",
+}
+
+BREAK_GLASS_CAPABILITY = "approvals.break_glass"
+
+# How a user may act on an approval (``approval_authority``).
+DESIGNATED = "designated"
+BREAK_GLASS = "break_glass"
 
 
 def normalize_role(role: Any) -> str:
@@ -140,3 +167,81 @@ def approval_visibility_filter(
             or_(ApprovalModel.assigned_to_role.is_(None), ApprovalModel.assigned_to_role == ""),
         ))
     return or_(*arms)
+
+
+# --- Acting on an approval -----------------------------------------------------------
+
+
+def has_assignee(approval: Any) -> bool:
+    return bool(
+        (getattr(approval, "assigned_to_email", None) or "").strip()
+        or (getattr(approval, "assigned_to_role", None) or "").strip()
+    )
+
+
+def is_designated_approver(
+    approval: Any,
+    *,
+    email: Optional[str],
+    roles: Optional[Iterable[Any]] = None,
+    entitlements: Optional[Iterable[Any]] = None,
+) -> bool:
+    """Whether the user is one of the approval's designated approvers.
+
+    An approval addressed to a person (``assigned_to_email``) or to a group or role
+    (``assigned_to_role``, matched against the user's own roles and Databricks groups)
+    goes only to them; Super Admin doesn't stand in for another role here. An approval
+    addressed to nobody goes to the role that owns its type
+    (``DEFAULT_APPROVER_CAPABILITY``), if there is one.
+    """
+    if has_assignee(approval):
+        assignee_email = (getattr(approval, "assigned_to_email", None) or "").strip().lower()
+        if assignee_email and (email or "").strip().lower() == assignee_email:
+            return True
+        assignee_role = (getattr(approval, "assigned_to_role", None) or "").strip()
+        return bool(assignee_role) and (
+            capabilities.holds_role_explicitly(roles, assignee_role) or in_group(entitlements, assignee_role)
+        )
+    capability = DEFAULT_APPROVER_CAPABILITY.get(getattr(approval, "approval_type", None) or "")
+    return bool(capability) and capabilities.has_capability(roles, capability)
+
+
+def break_glass_enabled() -> bool:
+    return bool(getattr(settings, "APPROVALS_SUPER_ADMIN_BREAK_GLASS", False))
+
+
+def may_break_glass(roles: Optional[Iterable[Any]]) -> bool:
+    """A Super Admin (``approvals.break_glass``) while the break-glass setting is on."""
+    return break_glass_enabled() and capabilities.has_capability(roles, BREAK_GLASS_CAPABILITY)
+
+
+def approval_authority(
+    approval: Any,
+    *,
+    email: Optional[str],
+    roles: Optional[Iterable[Any]] = None,
+    entitlements: Optional[Iterable[Any]] = None,
+) -> Optional[str]:
+    """``DESIGNATED``, ``BREAK_GLASS`` or None: whether, and how, the user may act on ``approval``.
+
+    Being a designated approver wins over break-glass, so a Super Admin who is also the
+    assignee isn't recorded as overriding anyone. Self-approval
+    (``APPROVALS_DENY_SELF_APPROVAL``) is checked separately and applies to both.
+    """
+    if is_designated_approver(approval, email=email, roles=roles, entitlements=entitlements):
+        return DESIGNATED
+    if may_break_glass(roles):
+        return BREAK_GLASS
+    return None
+
+
+def designated_label(approval: Any) -> str:
+    """Who the approval is addressed to, in words (the break-glass audit record, error messages)."""
+    named = (getattr(approval, "assigned_to_email", None) or "").strip() or (
+        getattr(approval, "assigned_to_role", None) or ""
+    ).strip()
+    if named:
+        return named
+    capability = DEFAULT_APPROVER_CAPABILITY.get(getattr(approval, "approval_type", None) or "")
+    holders = capabilities.roles_for(capability) if capability else []
+    return ", ".join(f"{r}s" for r in holders) if holders else "nobody"

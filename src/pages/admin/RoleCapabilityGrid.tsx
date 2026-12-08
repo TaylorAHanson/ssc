@@ -144,8 +144,9 @@ export const RoleCapabilityGrid = ({
                     <div>
                         <CardTitle>What each role can do</CardTitle>
                         <p className="text-sm text-gray-500">
-                            Super Admin holds every permission. A person with several roles gets everything each
-                            of them allows.{' '}
+                            Super Admin holds every permission except acting on approval steps addressed to another
+                            role, which it can only do through the break-glass override when that's turned on. A
+                            person with several roles gets everything each of them allows.{' '}
                             {canEdit
                                 ? 'Tick or untick a box, then save. Highlighted boxes differ from the default.'
                                 : 'Only a Super Admin can change these.'}
@@ -266,13 +267,17 @@ export const RoleCapabilityGrid = ({
                                                 </td>
                                                 {grid.roles.map((role) => {
                                                     const isSuper = role.label === SUPER_ADMIN;
-                                                    const holds = isSuper || shown.includes(role.label);
+                                                    // Super Admin holds everything except approval steps addressed to another role.
+                                                    const superHolds = cap.roles.includes(SUPER_ADMIN);
+                                                    const holds = isSuper ? superHolds : shown.includes(role.label);
                                                     const fromSetting =
                                                         !holds && !!extra && extra.current_roles.includes(role.label);
-                                                    const isDefault = isSuper || cap.default_roles.includes(role.label);
+                                                    const isDefault = isSuper ? superHolds : cap.default_roles.includes(role.label);
                                                     const differs = !isSuper && holds !== isDefault;
                                                     const cellTitle = isSuper
-                                                        ? 'Super Admin always holds every permission'
+                                                        ? superHolds
+                                                            ? 'Super Admin always holds this permission'
+                                                            : 'Super Admin acts on these only through break-glass, when that setting is on'
                                                         : fromSetting
                                                             ? `Granted by the setting “${extra?.label}” (Admin → Settings)`
                                                             : differs

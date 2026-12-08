@@ -15,7 +15,7 @@ from sqlalchemy import or_
 from app.core.capabilities import has_capability
 from app.db import ApprovalModel, RequestModel
 from app.db.session import get_db
-from app.services.approval_scope import approval_visibility_filter, parse_csv
+from app.services.approval_scope import approval_authority, approval_visibility_filter, parse_csv
 from app.tools.mcp import tool
 
 
@@ -121,7 +121,8 @@ def _approvals(db: Any, query: Optional[str], status: str, request_id: Optional[
     q = db.query(ApprovalModel, RequestModel).join(RequestModel, ApprovalModel.request_id == RequestModel.id)
     # Always scoped. Absent roles/entitlements this narrows to the approvals assigned
     # or delegated to the caller personally, rather than widening to everyone's.
-    q = q.filter(approval_visibility_filter(email, roles=parse_csv(roles), entitlements=parse_csv(entitlements)))
+    role_list, entitlement_list = parse_csv(roles), parse_csv(entitlements)
+    q = q.filter(approval_visibility_filter(email, roles=role_list, entitlements=entitlement_list))
     if status:
         q = q.filter(ApprovalModel.status == status.lower())
     if approval_type:
@@ -139,6 +140,11 @@ def _approvals(db: Any, query: Optional[str], status: str, request_id: Optional[
             "request_type": request.type,
             "approval_type": approval.approval_type,
             "status": approval.status,
+            # Seeing an approval (an admin sees every one of its type) doesn't make
+            # the user one of its approvers.
+            "you_can_act": approval_authority(
+                approval, email=email, roles=role_list, entitlements=entitlement_list,
+            ) is not None,
             "requested_by": approval.requested_by,
             "created_at": approval.created_at.isoformat(),
         }

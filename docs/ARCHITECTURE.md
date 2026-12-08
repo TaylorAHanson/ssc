@@ -484,7 +484,15 @@ Lakebase, keyed on `request.id` as the thread id. There is no other engine.
 
 - **Nodes** call tools through the `ToolExecutor` (so the same guardrails apply inside the graph).
 - **HITL** uses `interrupt()`; `POST /requests/{id}/approve` writes the `approval_received` fact
-  and the graph resumes (directly, or on the next poll cycle).
+  and the graph resumes (directly, or on the next poll cycle). Only the approval's **designated
+  approvers** may act on it (`services/approval_scope.approval_authority`): the person or group
+  the gate resolved (`assigned_to_email` / `assigned_to_role`), or, when it resolved nobody, the
+  role that owns the gate type (Application Admins for `platform_admin` and `manual_task`). Admin
+  roles see approvals of their types read-only (`canAct: false` on `GET /approvals`); Super Admin
+  doesn't stand in for any role here. The one override is break-glass: with
+  `APPROVALS_SUPER_ADMIN_BREAK_GLASS` on (off by default) a Super Admin may act on any approval,
+  and the decision is flagged on the approval row (`break_glass`), on its fact, and in a separate
+  `break_glass_override` fact. `APPROVALS_DENY_SELF_APPROVAL` applies to both paths.
 - **Idempotency** is enforced by the executor's keys, so a node re-entered after a crash does not re-act.
 - **Locking**: the poller holds a per-request lock while it advances a graph and heartbeats it for
   every run (at a third of the lock timeout), so a long step (an LLM code review, a slow provider

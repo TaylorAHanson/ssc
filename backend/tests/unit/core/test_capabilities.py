@@ -25,7 +25,10 @@ from app.models.user import User
 def test_every_capability_names_known_roles_and_groups():
     for cap in all_capabilities():
         assert cap.group in caps.GROUP_ORDER, cap.id
-        assert SUPER_ADMIN in cap.roles, f"{cap.id} should list Super Admin first"
+        if cap.super_admin_implicit:
+            assert SUPER_ADMIN in cap.roles, f"{cap.id} should list Super Admin first"
+        else:
+            assert SUPER_ADMIN not in cap.roles, f"{cap.id} isn't Super Admin's unless listed"
         for role in cap.roles:
             assert role in ROLE_LABELS, (cap.id, role)
         assert USER not in cap.roles, cap.id
@@ -36,8 +39,31 @@ def test_capability_ids_are_unique():
     assert len(ids) == len(set(ids))
 
 
-def test_super_admin_holds_every_capability():
-    assert capabilities_for([SUPER_ADMIN]) == [c.id for c in all_capabilities()]
+APPROVAL_STEP_CAPABILITIES = {
+    "approvals.application", "approvals.governance", "approvals.security",
+}
+
+
+def test_super_admin_holds_every_capability_but_other_roles_approval_steps():
+    assert capabilities_for([SUPER_ADMIN]) == [
+        c.id for c in all_capabilities() if c.id not in APPROVAL_STEP_CAPABILITIES
+    ]
+    assert {c.id for c in all_capabilities() if not c.super_admin_implicit} == APPROVAL_STEP_CAPABILITIES
+
+
+def test_super_admin_acts_on_a_role_step_only_when_mapped_to_that_role():
+    assert not has_capability([SUPER_ADMIN], "approvals.application")
+    assert has_capability([SUPER_ADMIN, APPLICATION_ADMIN], "approvals.application")
+    assert has_capability([SUPER_ADMIN], "approvals.break_glass")
+    assert not caps.holds_role_explicitly([SUPER_ADMIN], GOVERNANCE_ADMIN)
+    assert caps.holds_role_explicitly(["governance_admin"], GOVERNANCE_ADMIN)
+    # has_role still lets Super Admin through everything else.
+    assert has_role([SUPER_ADMIN], GOVERNANCE_ADMIN)
+
+
+def test_denied_detail_doesnt_name_super_admin_for_role_steps():
+    assert caps.denied_detail("approvals.governance").endswith("held by: Governance Admin.")
+    assert "Super Admin" in caps.denied_detail("settings.manage")
 
 
 @pytest.mark.parametrize("capability_id", [

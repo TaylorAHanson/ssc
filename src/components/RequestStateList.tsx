@@ -289,7 +289,8 @@ export function RequestStateList({ request }: { request: Request }) {
                   Surfaced so the requester can see who must approve — and who
                   approved/rejected. Falls back to a clear message when no
                   specific owner was resolved (then an Application Admin acts on an
-                  Application Admin gate, and a Super Admin on any other). */}
+                  Application Admin gate; any other has no approver until one is set,
+                  or a Super Admin uses break-glass where that's turned on). */}
               {isApprovalStep && (
                 <div className="ml-14 mt-3 space-y-2">
                   <p className="text-[10px] uppercase tracking-wider text-gray-400 font-bold mb-1">
@@ -308,7 +309,7 @@ export function RequestStateList({ request }: { request: Request }) {
                               <Circle className="w-4 h-4 text-gray-300" />
                             )}
                             <span className="font-medium text-gray-700">
-                              {approval.assignedToEmail || approval.approverLabel || approval.assignedToRole || (approval.approvalType === 'platform_admin' ? 'Any Application Admin' : 'Any Super Admin')}
+                              {approval.assignedToEmail || approval.approverLabel || approval.assignedToRole || (approval.approvalType === 'platform_admin' || approval.approvalType === 'manual_task' ? 'Any Application Admin' : 'No approver set')}
                             </span>
                           </div>
                           <span className={`text-xs font-medium ${
@@ -319,6 +320,7 @@ export function RequestStateList({ request }: { request: Request }) {
                             {approval.status === 'approved' ? `Approved by ${approval.approvedBy || approval.assignedToEmail || approval.assignedToRole || 'an admin'}` :
                              approval.status === 'rejected' ? `Rejected by ${approval.rejectedBy || approval.assignedToEmail || approval.assignedToRole || 'an admin'}` :
                              'Pending'}
+                            {approval.breakGlass && ' (Super Admin break-glass override)'}
                           </span>
                         </div>
                       ))}
@@ -326,12 +328,12 @@ export function RequestStateList({ request }: { request: Request }) {
                   ) : (
                     <div className="bg-white border border-gray-200 rounded p-2 text-sm italic text-gray-500">
                       {step.type === 'manager'
-                        ? 'No manager was resolved for this request — pending review by a Super Admin.'
+                        ? 'No manager was resolved for this request, so this step has no approver yet. An admin needs to give it one.'
                         : step.type === 'data_owner'
-                        ? 'No data owner was resolved for the requested asset — pending review by a Super Admin.'
+                        ? 'No data owner was resolved for the requested asset, so this step has no approver yet. An admin needs to give it one.'
                         : step.type === 'platform_admin'
                         ? 'Pending review by an Application Admin.'
-                        : 'No approver was resolved — pending review by a Super Admin.'}
+                        : 'No approver was resolved, so this step has no approver yet. An admin needs to give it one.'}
                     </div>
                   )}
                 </div>

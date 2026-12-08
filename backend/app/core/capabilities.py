@@ -9,7 +9,11 @@ rendered as the "What each role can do" grid on Admin -> Settings -> Role Permis
 Rules:
 
 * **Super Admin passes every check**, including ``User.has_role`` for any role. It is
-  the only implicit super-role.
+  the only implicit super-role. The exception is a capability marked
+  ``super_admin_implicit=False``: acting on an approval step addressed to a role.
+  Approvals go only to their designated approvers, so a Super Admin acts on such a
+  step only when mapped to that role, or through the break-glass override
+  (``approvals.break_glass``, which also needs ``APPROVALS_SUPER_ADMIN_BREAK_GLASS``).
 * ``Platform Admin`` is the old name of ``Application Admin``. Stored strings still
   spelling it (role mappings, tool rows, settings) resolve to Application Admin, so a
   stale value never locks anyone out; it no longer passes other roles' checks.
@@ -117,6 +121,15 @@ def has_role(roles: Optional[Iterable[object]], role_name: object) -> bool:
     return _fold(SUPER_ADMIN) in held or _fold(canonical_role(role_name)) in held
 
 
+def holds_role_explicitly(roles: Optional[Iterable[object]], role_name: object) -> bool:
+    """Whether ``roles`` include ``role_name`` itself, without Super Admin standing in for it.
+
+    Approvals use this: a step addressed to a role goes to the people mapped to that role.
+    """
+    wanted = _fold(canonical_role(role_name))
+    return bool(wanted) and wanted in canonical_roles(roles)
+
+
 @dataclass(frozen=True)
 class Capability:
     id: str
@@ -130,6 +143,9 @@ class Capability:
     also_from_setting_label: Optional[str] = None
     # Shown under the grid, e.g. an approver-group rule the grid can't express.
     note: Optional[str] = None
+    # False: Super Admin holds it only when listed in ``roles`` (approval steps
+    # addressed to a role, which aren't Super Admin's unless break-glass is on).
+    super_admin_implicit: bool = True
 
 
 S, APP, GOV, SEC, OPS = (
@@ -237,20 +253,23 @@ _CAPABILITIES: Tuple[Capability, ...] = (
                also_from_setting_label="Metadata editor roles"),
     # --- Approvals --------------------------------------------------------------------
     Capability("approvals.application", "Act on Application Admin steps",
-               "Approve or reject Application Admin approval steps, and mark unassigned manual "
-               "tasks done.",
-               GROUP_APPROVALS, (S, APP)),
+               "Approve or reject Application Admin approval steps that name no other approver, "
+               "and mark unassigned manual tasks done.",
+               GROUP_APPROVALS, (APP,), super_admin_implicit=False,
+               note="A step addressed to a person or group goes only to them."),
     Capability("approvals.governance", "Act on Governance Admin steps",
                "Approve or reject steps addressed to Governance Admins.",
-               GROUP_APPROVALS, (S, GOV)),
+               GROUP_APPROVALS, (GOV,), super_admin_implicit=False),
     Capability("approvals.security", "Act on Security Admin steps",
                "Approve or reject steps addressed to Security Admins.",
-               GROUP_APPROVALS, (S, SEC)),
+               GROUP_APPROVALS, (SEC,), super_admin_implicit=False),
     Capability("requests.edit_parameters", "Edit & Restart a request",
                "Change a waiting request's inputs and restart it from an Application Admin step.",
                GROUP_APPROVALS, (S, APP)),
-    Capability("approvals.break_glass", "Approve any step",
-               "Act on any pending approval, whoever it's addressed to.",
+    Capability("approvals.break_glass", "Approve any step (break-glass)",
+               "Act on any pending approval, whoever it's addressed to, while \"Super Admins can "
+               "act on any approval (break-glass)\" is on in Settings. Off by default. Each use is "
+               "recorded on the request.",
                GROUP_APPROVALS, (S,),
                note="Nobody may approve their own request while self-approval is blocked."),
     # --- Requests & operations --------------------------------------------------------
@@ -393,6 +412,12 @@ def setting_roles(capability_id: str) -> List[str]:
     return out
 
 
+def super_admin_holds(capability_id: str) -> bool:
+    """Whether Super Admin holds the capability (always, unless it's ``super_admin_implicit=False``)."""
+    cap = get_capability(capability_id)
+    return cap.super_admin_implicit or SUPER_ADMIN in cap.roles
+
+
 def roles_for(capability_id: str, *, include_setting: bool = True) -> List[str]:
     """Roles holding a capability besides Super Admin, in role order then setting order."""
     out = granted_roles(capability_id)
@@ -404,7 +429,7 @@ def roles_for(capability_id: str, *, include_setting: bool = True) -> List[str]:
 def has_capability(roles: Optional[Iterable[object]], capability_id: str) -> bool:
     cap = get_capability(capability_id)
     held = canonical_roles(roles)
-    if _fold(SUPER_ADMIN) in held:
+    if cap.super_admin_implicit and _fold(SUPER_ADMIN) in held:
         return True
     if any(_fold(r) in held for r in granted_roles(capability_id)):
         return True
@@ -433,5 +458,5 @@ def persona_for(roles: Optional[Iterable[object]]) -> str:
 def denied_detail(capability_id: str) -> str:
     """A 403 message naming what was needed and who holds it."""
     cap = get_capability(capability_id)
-    holders = [SUPER_ADMIN] + roles_for(capability_id)
+    holders = ([SUPER_ADMIN] if super_admin_holds(capability_id) else []) + roles_for(capability_id)
     return f"You need the '{cap.label}' permission, held by: {', '.join(holders)}."

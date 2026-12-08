@@ -128,8 +128,9 @@ def _grid(db: Session, current_user: User) -> CapabilityGrid:
         default = capabilities.default_roles(cap.id)
         caps.append(CapabilityInfo(
             id=cap.id, label=cap.label, description=cap.description, group=cap.group,
-            roles=[capabilities.SUPER_ADMIN] + current,
-            default_roles=[capabilities.SUPER_ADMIN] + default,
+            # Super Admin is listed only where it holds the permission: approval steps aren't implicit for it.
+            roles=([capabilities.SUPER_ADMIN] if capabilities.super_admin_holds(cap.id) else []) + current,
+            default_roles=([capabilities.SUPER_ADMIN] if capabilities.super_admin_holds(cap.id) else []) + default,
             customized=capabilities.override_for(cap.id) is not None,
             locked_reason=capabilities.edit_locked_reason(cap.id),
             also_from_setting=extra, note=cap.note,

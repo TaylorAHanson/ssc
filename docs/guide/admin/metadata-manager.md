@@ -500,8 +500,11 @@ Metadata Manager**:
   editor roles. Everyone else sees only what they own. Blank = admins and
   editor roles only; clearing it never opens the page to everyone.
 - **Owner tag key**, **Editor roles** and **Governance approver group**: who
-  can edit and who approves. With no governance approver group, only Platform
-  Admins approve sensitive changes and changes to objects nobody owns.
+  can edit and who approves. With no governance approver group, Application
+  Admins approve sensitive changes, and a change to an object nobody owns has
+  no approver: it waits until a Super Admin acts on it while
+  [break-glass approvals](settings-and-access.md#approvals) are on. Set a group
+  so those changes have an approver.
 - **Allowed keys**: **Open** (the default) lets editors type any key, with
   suggestions. **Known only** accepts only keys listed under **Key policies**,
   and turns the key box in every **Add tag** form into a dropdown of the keys

@@ -71,8 +71,8 @@ several roles gets everything each of them allows.
 
 | Role | What it's for |
 |---|---|
-| **Super Admin** | Everything. The only role that changes role mappings, and the only one that can act on any approval as a break-glass override. |
-| **Application Admin** | Runs the app: settings, the Admin pages, the Tool Registry, Workflow Studio, Application Admin approvals and Edit & Restart. Doesn't hold governance or security permissions. This role used to be called Platform Admin. |
+| **Super Admin** | Everything except other people's approvals. The only role that changes role mappings. Sees every approval, but approves only the ones addressed to it, unless [break-glass](#approvals) is turned on. |
+| **Application Admin** | Runs the app: settings, the Admin pages, the Tool Registry, Workflow Studio, Edit & Restart, and Application Admin approvals that don't name another approver. Doesn't hold governance or security permissions. This role used to be called Platform Admin. |
 | **Governance Admin** | The governance tools in Watch Tower, Access Rules administration, Governance Admin approvals and the assistant's contract and data product drafting tools. |
 | **Security Admin** | Security Admin approvals. |
 | **Ops Admin** | Operations: sees every request and delegation, watches OmniGuard runs and clears stuck ones, and uses the workspace diagnostics tools, including the URL reachability check. |
@@ -110,7 +110,9 @@ anyone manage roles; map someone else to Super Admin first.
 
 **General → Role Permissions** shows what each role can do: every permission,
 grouped by area, with a check under each role that holds it. The Super Admin
-column is always fully checked. A permission marked with a number also goes to
+column is checked everywhere except the approval steps addressed to other
+roles, such as Application Admin or Governance Admin steps (see
+[Approvals](#approvals)). A permission marked with a number also goes to
 the roles listed in a setting, named in the footnote with its current value:
 for example the Metadata Manager editor roles, or the Access Rules viewer
 roles. The table under [Role Mappings](#role-mappings) describes what each
@@ -153,16 +155,39 @@ under the grid, lists the latest ones with the roles before and after.
 
 ## Approvals
 
+Each approval goes only to its **designated approvers**: the person, group or
+role its workflow step names, such as a data owner, the approver group for a
+type of access rule, or Governance Admins. An Application Admin step that
+names nobody goes to Application Admins, and so does a manual task nobody was
+assigned. Holding an admin role doesn't make you an approver. Super and
+Application Admins still see the approvals their role covers, marked **View
+only**, but they can't approve or reject them. A Super Admin who also has to
+approve Application Admin steps needs an Application Admin mapping as well.
+
 **Requests & Approvals → Approvals** holds settings that apply to every
-workflow. **Block approving your own request** is on by default: nobody can
-approve a request they submitted, Super Admins included, so another
-approver must. Rejecting your own request, which withdraws it, is still
-allowed.
+workflow:
+
+- **Block approving your own request** is on by default: nobody can approve a
+  request they submitted, Super Admins included, so another approver must.
+  Rejecting your own request, which withdraws it, is still allowed.
+- **Super Admins can act on any approval (break-glass)** is off by default.
+  Turn it on when an approval is stuck, for example because its approver has
+  left or its step names nobody, and turn it off again afterwards. While it's
+  on, Super Admins can approve or reject any approval; the row is marked
+  **Break-glass** and asks them to confirm. Each such decision is marked
+  break-glass on the request and recorded in its history with who decided and
+  who the approval was addressed to. Break-glass approvals are left out of
+  **Approve selected**, so each one is made on its own.
 
 Some approvals go to a Databricks group rather than a role, such as the
 approver groups for [access rules](access-rules.md). Anyone in that group sees
 the approval and can act on it; there's no role mapping to add. The approval
 card names the group, or says Application Admins approve because none is set.
+
+A manager or data owner step that couldn't find anyone has no approver. The
+request waits there until an admin gives the workflow's step an approver in
+Workflow Studio and the request is filed again, or a Super Admin uses
+break-glass.
 
 ## Other settings
 
@@ -211,7 +236,9 @@ visit most often:
   to find the ones built on a table; 0 turns that lookup off. **Claim
   approver group (fallback)** decides who approves a
   [claim](../discover-data.md#claim-data) when the domain has no owner; left
-  blank, the metadata governance group does. When someone claims data into a
+  blank, the metadata governance group does. With neither set, such a claim
+  has no approver and waits for a Super Admin using
+  [break-glass](#approvals). When someone claims data into a
   subdomain nobody owns, {{brand_name}} makes them its business owner, which
   needs **MANAGE DISCOVER** for the governance identity too; without it, an
   admin gets a task to set the owner by hand.
