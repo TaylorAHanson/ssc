@@ -72,7 +72,9 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = os.getenv("ENVIRONMENT", "production")
     
     # Legacy admin contact address (not read anywhere).
-    PLATFORM_ADMIN_EMAIL: str | None = os.getenv("PLATFORM_ADMIN_EMAIL", "admin@example.com")
+    # The person seeded as Super Admin at first start. Blank = the Databricks App's creator
+    # (or, in local dev, the mock user). See app/db/init_db.py.
+    PLATFORM_ADMIN_EMAIL: str | None = os.getenv("PLATFORM_ADMIN_EMAIL") or None
 
     # Public base URL of this app (e.g. https://edh-ssc-....databricksapps.com).
     # Used to build absolute links in outbound emails (e.g. the Enforcement

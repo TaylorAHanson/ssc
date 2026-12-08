@@ -84,6 +84,13 @@ audits are better done in Databricks Genie Code, which runs as you in your
 workspace; ask the assistant and it gives you a prompt to start from. See
 [Work that happens in Databricks](../using-the-assistant.md#work-that-happens-in-databricks).
 
+A new deployment starts with one mapping: the person who created the app is
+**Super Admin**. To make someone else the first Super Admin (for example when a
+pipeline's service principal deploys the app), set `PLATFORM_ADMIN_EMAIL` in
+the app's environment before its first start. Every other mapping is yours to
+add. A mapping you delete stays deleted. The only exception is the owner, who
+is added back if no Super Admin is left, so the app can't be locked out.
+
 Below the mappings, **Roles** lists each role with the groups and people mapped
 to it.
 

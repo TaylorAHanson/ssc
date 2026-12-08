@@ -15,6 +15,10 @@ Format rules (the app parses this file, so keep to them):
 
 ## 3.13.0 — 2026-12-07
 
+### Role mappings
+
+- **A new deployment now starts with just one role mapping: the app's owner as Super Admin.** Before, every deployment seeded placeholder mappings (a named person and `admin@example.com` as Super Admin, plus groups such as `super_admin`, `platform_admin` and `users`) and re-created them on every restart, so deleting one in **Role Mappings** never stuck. Now the person who created the app is made Super Admin, or whoever `PLATFORM_ADMIN_EMAIL` names. The old placeholders are removed once, on the first start after this update; mappings you added yourself are kept. Deleted mappings stay deleted. If no Super Admin is left, the owner is added back so the app can't be locked out.
+
 ### OmniGuard
 
 - **New apps must now be on the approval list in every environment.** Before, OmniGuard only required approval for apps in enterprise production, so new apps could be started in development, test and domain workspaces without any review. Set **Admin → Settings → OmniGuard → New apps created on or after** to a date, and any app created on or after that date that isn't on the Enforcement Allowlist is reported as a high-severity violation. Apps created before that date are left alone. Leave the date blank to keep the rule off, which is the default.

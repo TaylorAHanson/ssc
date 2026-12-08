@@ -2308,6 +2308,8 @@ def load_overrides(db: Session) -> int:
 
     retired: List[str] = []
     for row in rows:
+        if row.key.startswith("_"):
+            continue  # Internal markers (e.g. init_db's role seed), not settings.
         if row.key in RETIRED_KEYS:
             retired.append(row.key)
             continue
