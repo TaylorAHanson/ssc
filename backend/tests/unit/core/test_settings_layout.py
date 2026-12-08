@@ -277,6 +277,29 @@ def test_a_leftover_never_granted_privileges_override_is_ignored(caplog):
     assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
 
 
+def test_leftover_app_url_and_serving_endpoint_overrides_are_ignored(monkeypatch, caplog):
+    """The app URL comes from Databricks Apps and the model only from the AI Gateway,
+    so an override saved back when either was editable must not win at startup."""
+    monkeypatch.setattr(settings, "APP_BASE_URL", "https://app.example")
+    db = _FakeDb([
+        _Row("APP_BASE_URL", "https://typo.example"),
+        _Row("MODEL_SERVING_AGENT_LLM_ENDPOINT", "databricks-claude-sonnet-4-6"),
+    ])
+    with caplog.at_level(logging.INFO, logger=ss.logger.name):
+        assert ss.load_overrides(db) == 0
+    assert settings.APP_BASE_URL == "https://app.example"
+    assert not hasattr(settings, "MODEL_SERVING_AGENT_LLM_ENDPOINT")
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+
+
+def test_app_url_is_read_only_and_the_serving_endpoint_is_gone():
+    editable = {f["key"] for f in ss.EDITABLE_FIELDS}
+    assert "APP_BASE_URL" not in editable
+    assert "MODEL_SERVING_AGENT_LLM_ENDPOINT" not in editable
+    assert "AI_GATEWAY_ENDPOINT" in editable
+    assert "APP_BASE_URL" in {f["key"] for f in ss.READONLY_FIELDS}
+
+
 def test_access_rules_defaults_pass_their_field_specs():
     allow_list = ss._EDITABLE_BY_KEY["RBAC_ALLOWED_PRIVILEGES"]
     rows = DEFAULT_CONFIG["rbac"]["allowed_privileges"]

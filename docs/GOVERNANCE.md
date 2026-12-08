@@ -247,7 +247,7 @@ The platform is designed so you rarely need an engineer. **Admin → Settings** 
 | Page | What you can change | Why it matters |
 | :--- | :--- | :--- |
 | **Watch Tower → OmniGuard** | Who receives Sentinel alerts and the daily digest (comma-separated emails); the digest **hour** and **timezone**; the scan schedule and auto-enforcement. | This is how you route governance signal to the right people at the right time. |
-| **General → Notifications** | Email delivery, the app URL used in email "Review" buttons, and rejection emails. | Makes sure governance emails actually arrive and link back correctly. |
+| **General → Notifications** | Email delivery and rejection emails. | Makes sure governance emails actually arrive and link back correctly. |
 | **Watch Tower → Target Workspaces** | Which workspaces the Sentinel scans and their service-principal key names. | Controls the scope of *all* platform governance. |
 | **Watch Tower → Data Certification** | The quality table, contract sync schedule, and which workspace runs data certification. | Controls where certification runs. |
 | **General → Features & Navigation** | Which capabilities are on and which sidebar pages are shown. | Turning a capability off hides its pages and its settings. |

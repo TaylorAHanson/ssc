@@ -14,8 +14,7 @@ from app.core.config import settings
 @pytest.fixture
 def client_factory(monkeypatch):
     monkeypatch.setattr(agent_llm, "get_model_serving_client", lambda: object())
-    monkeypatch.setattr(settings, "AI_GATEWAY_ENDPOINT", "")
-    monkeypatch.setattr(settings, "MODEL_SERVING_AGENT_LLM_ENDPOINT", "databricks-gpt-6-luna")
+    monkeypatch.setattr(settings, "AI_GATEWAY_ENDPOINT", "system.ai.gpt-6-luna")
     monkeypatch.setattr(settings, "AGENT_LLM_REASONING_EFFORT", "none")
     return agent_llm.AgentLLMClient
 
@@ -28,13 +27,13 @@ def _routed(client):
 
 def test_default_follows_the_agents_model_and_effort(client_factory):
     client = client_factory()
-    assert client.endpoint_name == "databricks-gpt-6-luna"
+    assert client.endpoint_name == "system.ai.gpt-6-luna"
     assert _routed(client)["reasoning_effort"] == "none"
 
 
 def test_override_uses_its_own_model_and_blank_effort_omits_it(client_factory):
-    client = client_factory(model="databricks-claude-sonnet-5", reasoning_effort="")
-    assert client.endpoint_name == "databricks-claude-sonnet-5"
+    client = client_factory(model="system.ai.claude-sonnet-5", reasoning_effort="")
+    assert client.endpoint_name == "system.ai.claude-sonnet-5"
     assert "reasoning_effort" not in _routed(client)
 
 

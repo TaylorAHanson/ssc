@@ -72,20 +72,19 @@ resources:
           # Existing all-purpose cluster for classic-compute jobs; SP needs CAN_RESTART.
           - name: DATABRICKS_JOB_CLUSTER_ID
             value: "${var.databricks_job_cluster_id}"
-          - name: MODEL_SERVING_AGENT_LLM_ENDPOINT
-            value: "${var.model_serving_endpoint}"
           # Embedding model for semantic Context Catalog search: a Unity Catalog model reference called
           # through the AI Gateway (1024-dimension vectors; called as the app service principal).
           # Editable at runtime in Admin -> Settings -> Context Catalog; this is the starting value.
           - name: CONTEXT_CATALOG_EMBEDDING_MODEL
             value: "${var.embedding_endpoint}"
-          # AI Gateway model (optional). When set, agent LLM calls go through the
-          # gateway's /ai-gateway/mlflow/v1/chat/completions route with this value
-          # sent as the model (use a "system.ai.*" reference, e.g.
-          # system.ai.gpt-5-6-luna). Omitted when blank — Apps reject empty env
-          # values. Set var.ai_gateway_endpoint and uncomment to enable:
-          # - name: AI_GATEWAY_ENDPOINT
-          #   value: "${var.ai_gateway_endpoint}"
+          # AI Gateway model: every agent LLM call goes through the gateway's
+          # /ai-gateway/mlflow/v1/chat/completions route with this value sent as
+          # the model (a "system.ai.*" reference). Startup default only — an admin
+          # can change both under Admin -> Settings -> Agent, and that wins.
+          - name: AI_GATEWAY_ENDPOINT
+            value: "${var.ai_gateway_endpoint}"
+          - name: AGENT_LLM_REASONING_EFFORT
+            value: "${var.agent_llm_reasoning_effort}"
           - name: MLFLOW_TRACING_ENABLED
             value: "${var.mlflow_tracing_enabled}"
           # MLflow experiment (optional; omitted when blank, same reason as above):
@@ -322,15 +321,15 @@ variables:
     description: "Databricks SQL Warehouse ID"
     lookup:
       warehouse: "Serverless Starter Warehouse"
-  model_serving_endpoint:
-    description: "Model Serving Endpoint for Agent LLM"
-    default: "databricks-claude-sonnet-4-6"
   embedding_endpoint:
     description: "Embedding model for semantic Context Catalog search: a Unity Catalog model reference called through the AI Gateway, e.g. system.ai.gte-large-en (must return 1024-dimension vectors; the app service principal must be allowed to use it). A bare serving-endpoint name is called directly."
     default: "system.ai.gte-large-en"
   ai_gateway_endpoint:
-    description: "AI Gateway model reference for the agent LLM, sent to /ai-gateway/mlflow/v1/chat/completions (e.g. system.ai.gpt-5-6-luna). Blank = call model_serving_endpoint directly."
-    default: ""
+    description: "AI Gateway model reference for the agent LLM, sent to /ai-gateway/mlflow/v1/chat/completions (e.g. system.ai.gpt-5-6-luna). Must not be blank (Apps reject empty env values, and the agent has no other model)."
+    default: "system.ai.gpt-5-6-luna"
+  agent_llm_reasoning_effort:
+    description: "Reasoning effort for the agent LLM: none | low | medium | high. gpt-5-6-luna needs none so tool calls work."
+    default: "none"
   mlflow_tracing_enabled:
     description: "Enable MLflow tracing for the agent (true/false)"
     default: "false"

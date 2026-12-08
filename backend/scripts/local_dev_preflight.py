@@ -145,8 +145,8 @@ def _report(settings, host: str, has_auth: bool) -> None:
     warehouse = (getattr(settings, 'DATABRICKS_WAREHOUSE_ID', '') or '').strip()
     _say(f"  {_status(bool(warehouse))} SQL warehouse id     {warehouse or '(unset - SQL tools/run_sql will be unavailable)'}")
 
-    agent_ep = (getattr(settings, 'AI_GATEWAY_ENDPOINT', '') or getattr(settings, 'MODEL_SERVING_AGENT_LLM_ENDPOINT', '') or '').strip()
-    _say(f"  {_status(bool(agent_ep))} Agent LLM endpoint   {agent_ep or '(unset - the chat agent will not respond)'}")
+    agent_ep = (getattr(settings, 'AI_GATEWAY_ENDPOINT', '') or '').strip()
+    _say(f"  {_status(bool(agent_ep))} AI Gateway model     {agent_ep or '(unset - set AI_GATEWAY_ENDPOINT; the chat agent will not respond)'}")
 
     # ./dev.sh runs against a bundled Postgres (LOCAL_POSTGRES=1) unless --sqlite; a configured
     # Lakebase/Postgres wins over both.

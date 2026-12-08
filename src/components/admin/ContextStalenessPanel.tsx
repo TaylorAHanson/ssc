@@ -148,7 +148,7 @@ export function ContextStalenessPanel({ onClose, onOpenDocument }: Props) {
                 />
                 <Fact
                   label="Links in messages"
-                  value={status.app_base_url_set ? 'On' : 'Off — set App base URL'}
+                  value={status.app_base_url_set ? 'On' : 'Off — app URL unknown (set automatically when deployed)'}
                   tone={status.app_base_url_set ? 'good' : 'warn'}
                 />
                 <Fact

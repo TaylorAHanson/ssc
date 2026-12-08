@@ -22,7 +22,7 @@ Before beginning the installation, ensure you have:
 - [ ] A **Databricks workspace** with Unity Catalog enabled.
 - [ ] **Account-level admin access** (or workspace admin access) to create a Service Principal for GitHub Actions.
 - [ ] A **Databricks Serverless SQL Warehouse** (used by Self-Service Hub to execute backend queries).
-- [ ] A **Model Serving Endpoint** running a Foundation Model (e.g., `databricks-gemini-2-5-flash`).
+- [ ] An **AI Gateway** model the app can query (e.g., `system.ai.gpt-5-6-luna`); the agent calls its model only through the gateway.
 
 ---
 
@@ -63,13 +63,14 @@ Code defaults for those settings live in `backend/app/core/default_config.py`. D
 ### Step 3.2: Update databricks.yml
 Open `databricks.yml` in the root of your repository and update the `variables` block to match your environment:
 - `lakebase_host` (The hostname of your Databricks Lakebase database)
-- `model_serving_endpoint` (the agent's LLM endpoint, e.g. `databricks-gpt-5-4-mini`)
+- `ai_gateway_endpoint` (default `system.ai.gpt-5-6-luna`) and `agent_llm_reasoning_effort` (default `none`, which `gpt-5-6-luna` needs for tool calls; set `low`/`medium`/`high` only for a reasoning model that accepts it with tools) — the agent's AI Gateway model. They are startup defaults; an admin can change both under *Admin → Settings → Agent*, and that wins.
 - `gitops_volume_path` (The Unity Catalog volume path you created in Step 2.1)
 
 **Governance & observability variables** (sensible defaults provided):
 - `agent_tool_opa_enforce` (default `true`) — enforce the agent-tool OPA policy in this environment (deny + approval gates actually halt mutating tools). The app starts an embedded OPA server automatically. Leave `true` for any deployed env; it is `false`/shadow only for local dev.
 - `workflow_authoring_locked` (default `false`; **`true` in the `prod` target**) — when `true`, in-place workflow (Workflow) authoring is disabled: no create/edit/publish/delete via the UI, API, or the agent. The only way to change workflows is an all-or-nothing **bundle import** (promotion). Build and prove workflows in lower envs, then promote the vetted bundle into prod. Reads, export, validate, and dry-run stay available.
-- `ai_gateway_endpoint` (default empty) — if set, the agent's LLM calls route through this AI Gateway endpoint (model routing/A-B, rate + cost limits, and input guardrails are configured **on the gateway**, not in app code). Leave empty to call `model_serving_endpoint` directly.
+- Every agent LLM call goes through the AI Gateway (`ai_gateway_endpoint` above): model routing/A-B, rate + cost limits, and input guardrails are configured **on the gateway**, not in app code. The old `model_serving_endpoint` variable is retired.
+- Links in emails and Teams cards use the app's own URL, which Databricks Apps supplies as `DATABRICKS_APP_URL`; there is nothing to set. To use a custom domain instead, add an `APP_BASE_URL` env entry.
 - `mlflow_tracing_enabled` (default `false`) / `mlflow_experiment` — enable one MLflow trace per agent turn into the given experiment.
 - `identity_provider` (default `noop`) — pluggable identity-group backend: `noop`, `rest` (SCIM/Entra/Okta), or `lmws`.
 - `telemetry_catalog` / `telemetry_schema` (per target, `REPLACE_WITH_...` placeholders) and `lakebase_cdf_tables` (default `none`; `default` in the `dev`, `stage` and `prod` targets) with `cdf_catalog` / `cdf_schema` — optional exports of the app's logs and of its Lakebase change history to Unity Catalog. See [Section 7](#7-optional-export-app-logs-and-lakebase-history-to-unity-catalog).
@@ -93,7 +94,7 @@ GRANT USE CATALOG ON CATALOG * TO `selfservice-cicd`;
 GRANT USE SCHEMA ON SCHEMA *.* TO `selfservice-cicd`;
 GRANT SELECT ON TABLE *.*.* TO `selfservice-cicd`;
 ```
-*(You will also need to ensure the Service Principal has "Can Query" access on your Model Serving endpoint, and "Can Use" access on your SQL Warehouse).*
+*(You will also need to ensure the Service Principal has "Can Use" access on your SQL Warehouse).*
 
 ### Step 4.3: Configure GitHub Environments
 1. In your GitHub repository, go to **Settings → Environments**.
@@ -137,7 +138,7 @@ After your first deployment completes successfully:
        permission=AclPermission.READ
    )
    ```
-2. **Model Serving:** Go to **Serving** → Your endpoint → **Permissions** → Add the App SP with **Can Query**.
+2. **AI Gateway model:** Allow the App SP to query the AI Gateway model set in `ai_gateway_endpoint` (and anything the gateway routes it to).
 3. **Database:** If using Lakebase, grant the App SP **Can Use** permissions on the Lakebase SQL instance.
 
 ### Step 5.3: Restart the App
@@ -147,7 +148,7 @@ Go back to **Compute → Apps**, select your app, and click **Stop**, followed b
 On startup the backend logs its governance posture. Confirm the logs show **ENFORCE** mode (not SHADOW) in production:
 ```
 GOVERNANCE: agent-tool OPA is in ENFORCE mode (mutating policy gates active).
-LLM routing: via AI Gateway endpoint '...'   # or "direct to Model Serving" if no gateway
+LLM routing: via AI Gateway endpoint '...'   # a warning instead means no AI Gateway model is set
 Observability: MLflow tracing ENABLED/disabled
 ```
 If you see `SHADOW mode`, set `agent_tool_opa_enforce: "true"` for the environment and redeploy.

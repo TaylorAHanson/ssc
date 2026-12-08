@@ -275,9 +275,9 @@ lists the stale published documents, grouped by owner. Each owner is
 
 **Run now** in the panel sends reminders straight away, even with scheduled
 reminders turned off. A document isn't reminded about again until the
-re-notify interval passes, it's edited, or it's marked reviewed. For the
-links to work, **App base URL** must be set under **Admin → Settings →
-Notifications**.
+re-notify interval passes, it's edited, or it's marked reviewed. The links
+in each message point at this app's own address, which is filled in
+automatically when the app is deployed; you don't need to set it.
 
 **Request review from owners** in the panel asks owners to review every
 published document that is stale **or has never been marked reviewed**, using

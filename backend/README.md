@@ -25,7 +25,8 @@ cp .env.example .env
 - `MODEL_SERVING_API_KEY` - Model serving API key
 - `DATABASE_HOST`, `DATABASE_PASSWORD` - (Optional) Lakebase connection details for local testing
 - `DATABRICKS_HOST`, `DATABRICKS_WORKSPACE_URL` - Databricks connection details
-- `MODEL_SERVING_AGENT_LLM_ENDPOINT`, `MODEL_SERVING_CLASSIFIER_ENDPOINT` - Model serving endpoints
+- `AI_GATEWAY_ENDPOINT` - AI Gateway model the agent calls (e.g. `system.ai.gpt-5-6-luna`)
+- `MODEL_SERVING_CLASSIFIER_ENDPOINT` - Classifier serving endpoint
 
 **Note**: The `.env` file must be in the `backend/` directory (same level as `requirements.txt`).
 
