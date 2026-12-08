@@ -846,6 +846,8 @@ class MetadataConfig(BaseModel):
     push_down_default: bool = True
     # Copying up needs every environment in between (METADATA_PROMOTE_IN_ORDER).
     promote_in_order: bool = True
+    # A catalog's or schema's own description is managed (METADATA_CONTAINER_DESCRIPTIONS).
+    container_descriptions: bool = True
     max_objects_per_change: int = 5000
     min_reason_length: int = 0
     min_justification_length: int = 10

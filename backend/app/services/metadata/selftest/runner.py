@@ -436,6 +436,7 @@ class _Runner:
             "METADATA_NEW_OBJECT_POLICY": getattr(settings, "METADATA_NEW_OBJECT_POLICY", "adopt"),
             "METADATA_NEW_OBJECT_QUIET_MINUTES": _quiet_minutes(),
             "METADATA_EXEMPT_KEYS": policy.exempt_keys(),
+            "METADATA_CONTAINER_DESCRIPTIONS": policy.manages_description("schema"),
         }
         for cid, key in (("g.mode", "mode"), ("g.catalogs", "catalogs"), ("g.schemas", "schemas"),
                          ("g.test_schema", "test_schema")):
@@ -455,7 +456,8 @@ class _Runner:
             self._done("g.sp_inside", "fail", "Not checked: its grants couldn't be read.")
         else:
             judged = checks.evaluate_grants(facts, manages=scope.manages, forbidden=opts.forbidden_catalogs,
-                                            test_catalog=self.catalog, test_schema=opts.schema_name)
+                                            test_catalog=self.catalog, test_schema=opts.schema_name,
+                                            container_descriptions=policy.manages_description("schema"))
             self._done("g.sp_outside", *judged["outside"], identity=self.sp,
                        catalogs={c: sorted(p) for c, p in sorted(facts.catalogs.items())},
                        metastore=sorted(facts.metastore_privileges))

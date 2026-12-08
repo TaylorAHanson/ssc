@@ -90,6 +90,7 @@ def test_write_grants_only_on_managed_catalogs_pass():
     {"metastore_owner": "app-123"},
     {"schema_grants": [("sales_prd", "gold", "APPLY TAG")]},
     {"table_grants": [("sales_prd", "gold", "orders", "MANAGE")]},
+    {"table_grants": [("sales_prd", "gold", "orders", "MODIFY")]},
     {"owned_schemas": [("finance", "raw")]},
     {"owned_tables": [("sales_prd", "gold", "orders")]},
 ])
@@ -442,3 +443,23 @@ def test_start_refuses_a_forbidden_list_that_names_the_test_schemas_catalog(dev_
                               forbidden_catalogs=["*_dev", "*_prd"], tag_key="mm_selftest")
     with pytest.raises(MetadataError, match="matches \\*_dev"):
         runner_mod.start(None, actor=Actor(id="admin@example.com", is_admin=True), options=options, obo_token=None)
+
+
+def test_select_and_modify_are_enough_for_descriptions_and_manage_only_warns():
+    facts = GrantFacts(principal="sp", catalogs={"sales_dev": {"USE_CATALOG"}},
+                       schemas={"sales_dev.bronze": {"USE_SCHEMA", "APPLY_TAG", "SELECT", "MODIFY"}})
+    judged = checks.evaluate_grants(facts, manages=manages_dev, forbidden=[], test_catalog="sales_dev",
+                                    test_schema="sales_dev.bronze")
+    assert judged["inside"][0] == "warn" and "schema or catalog itself" in judged["inside"][1]
+    facts.schemas["sales_dev.bronze"] = {"USE_SCHEMA", "APPLY_TAG", "MODIFY"}
+    judged = checks.evaluate_grants(facts, manages=manages_dev, forbidden=[], test_catalog="sales_dev",
+                                    test_schema="sales_dev.bronze")
+    assert judged["inside"][0] == "fail" and "SELECT" in judged["inside"][1] and "MANAGE" not in judged["inside"][1]
+
+
+def test_without_managed_schema_descriptions_manage_is_not_needed():
+    facts = GrantFacts(principal="sp", catalogs={"sales_dev": {"USE_CATALOG"}},
+                       schemas={"sales_dev.bronze": {"USE_SCHEMA", "APPLY_TAG", "SELECT", "MODIFY"}})
+    judged = checks.evaluate_grants(facts, manages=manages_dev, forbidden=[], test_catalog="sales_dev",
+                                    test_schema="sales_dev.bronze", container_descriptions=False)
+    assert judged["inside"][0] == "pass"

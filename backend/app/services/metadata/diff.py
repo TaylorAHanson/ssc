@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from typing import Dict, Iterable, List, Optional, Set, Tuple
 
+from app.services.metadata.policy import manages_description
 from app.services.metadata.sql import VIEW_TYPES, build_comment_statement, build_tag_statement
 from app.services.metadata.types import (
     COLUMN_SEPARATOR,
@@ -75,7 +76,8 @@ def diff(desired: DesiredState, observed: Optional[ObservedState], *, exempt_key
     want = _without(_desired_tags(desired), exempt)
     have = _without(_observed_tags(observed), exempt)
     before = _observed_comment(observed)
-    after = normalize_value(desired.comment.value)
+    # A catalog's or schema's own description isn't enforced with METADATA_CONTAINER_DESCRIPTIONS off.
+    after = normalize_value(desired.comment.value) if manages_description(desired.securable_type) else before
     return ObjectDiff(
         fqn_key=desired.fqn_key,
         name=desired.display_name or desired.key.display,
@@ -115,7 +117,7 @@ def drift_entries(
         ))
     want_comment = normalize_value(desired.comment.value)
     have_comment = _observed_comment(observed)
-    if want_comment != have_comment:
+    if want_comment != have_comment and manages_description(desired.securable_type):
         kind = "changed" if want_comment is not None and have_comment is not None else (
             "missing" if want_comment is not None else "extra")
         entries.append(DriftEntry(field="comment", desired=want_comment, observed=have_comment, kind=kind))

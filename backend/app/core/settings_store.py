@@ -827,6 +827,13 @@ EDITABLE_FIELDS: List[Dict[str, Any]] = [
              "between: from dev, stg can only be ticked once tst is, and prd once stg is. Applies to tags and "
              "descriptions, on Review and save, Copy to another environment, the API and the assistant. "
              "Copying down to a lower environment is never limited."},
+    {"group": "Metadata Manager", "section": "Tag policy", "key": "METADATA_CONTAINER_DESCRIPTIONS",
+     "label": "Manage catalog and schema descriptions", "type": "bool", "requires": ["features.metadata_v2"],
+     "help": "On = the description of a catalog or schema itself is managed here like any other, which needs "
+             "MANAGE (or ownership) for the governance service principal. Off = only table, view and column "
+             "descriptions are managed: catalog and schema descriptions are left as Unity Catalog has them, "
+             "aren't reported as out of sync, and can't be edited here. Their tags are still managed either "
+             "way (tags need only APPLY TAG). Table, view and column descriptions need SELECT and MODIFY."},
     {"group": "Metadata Manager", "section": "Limits", "key": "METADATA_MAX_OBJECTS_PER_CHANGE",
      "label": "Max objects per change", "type": "int", "min": 1, "max": 100000,
      "requires": ["features.metadata_v2"],

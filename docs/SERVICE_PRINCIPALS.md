@@ -103,7 +103,7 @@ Workspace + database:
 
 The **Preview Features** tracker also uses each target SP in its own workspace. The daily sync reads that workspace's preview list and values (`GET /api/2.1/settings-metadata` and `/api/2.1/settings/{name}`), which any workspace user can do. After a request is approved, it turns workspace previews on or off (`PATCH /api/2.1/settings/{name}`), which needs **workspace admin**. A workspace whose SP isn't admin falls back to a manual Implement task. Account-level previews are never changed by the app, because it has no account-admin credential.
 
-This SP is also the app's **governance identity**: every metastore-global governance read runs as it, pinned to the home host + `DATABRICKS_WAREHOUSE_ID` (see `get_governance_uc_provider`). That covers the data-asset cache sync behind Discover, data-contract (`dataset` tag) discovery, ODCS metadata drafting, and the Metadata Manager's reconciler (ADR-0006). The reconciler's sweep reads tags and descriptions from `information_schema` into the app's snapshot table, which is what the Metadata Manager page, API and MCP tools search; none of them query Unity Catalog live. Under `METADATA_RECONCILE_MODE=enforce` it also *writes*, as this SP, every catalog, schema, table, view and column tag (`ALTER … SET TAGS` / `UNSET TAGS`, which need `APPLY TAG`) and description (`COMMENT ON`, which needs ownership of the object, or `MANAGE`, `SELECT` and `MODIFY` on it: Unity Catalog refuses `COMMENT ON TABLE` on a table the principal doesn't own without `SELECT` and `MODIFY`, and `MODIFY` also allows writing data). Setting a governed tag also needs `ASSIGN` on that tag. When the SP lacks a grant, the run records the object as failed with the Unity Catalog error, retries it with backoff and alerts governance after repeated failures. Grant it `BROWSE` on every governed catalog or those features quietly return nothing — Unity Catalog metadata is permission-filtered, so a missing grant looks like "no tagged tables" rather than an error.
+This SP is also the app's **governance identity**: every metastore-global governance read runs as it, pinned to the home host + `DATABRICKS_WAREHOUSE_ID` (see `get_governance_uc_provider`). That covers the data-asset cache sync behind Discover, data-contract (`dataset` tag) discovery, ODCS metadata drafting, and the Metadata Manager's reconciler (ADR-0006). The reconciler's sweep reads tags and descriptions from `information_schema` into the app's snapshot table, which is what the Metadata Manager page, API and MCP tools search; none of them query Unity Catalog live. Under `METADATA_RECONCILE_MODE=enforce` it also *writes*, as this SP, every catalog, schema, table, view and column tag (`ALTER … SET TAGS` / `UNSET TAGS`, which need `APPLY TAG`) and description (`COMMENT ON`: for a table, view or column the principal doesn't own, `SELECT` and `MODIFY`, which grant on the schema since `MODIFY` can't be granted on a view directly, and `MODIFY` also allows writing data; for a schema or catalog's own description, `MANAGE` or ownership. Verified against Unity Catalog on 2026-12-08: `MODIFY` alone is refused for lack of `SELECT`). Setting a governed tag also needs `ASSIGN` on that tag. When the SP lacks a grant, the run records the object as failed with the Unity Catalog error, retries it with backoff and alerts governance after repeated failures. Grant it `BROWSE` on every governed catalog or those features quietly return nothing — Unity Catalog metadata is permission-filtered, so a missing grant looks like "no tagged tables" rather than an error.
 
 Pipelines and other systems that change tags through the Metadata API or MCP authenticate as **their own** service principals and need no Unity Catalog grants for it: the app checks their scope (Metadata Manager → System principals) and the reconciler applies the change as the governance SP above. They need only `CAN USE` on the app.
 
@@ -127,11 +127,14 @@ GRANT BROWSE, USE CATALOG, APPLY TAG ON CATALOG <catalog> TO `<cert-sp>`;
 GRANT USE SCHEMA ON CATALOG <catalog> TO `<cert-sp>`;       -- or per-schema
 GRANT USE CATALOG, USE SCHEMA, SELECT ON SCHEMA <DATA_QUALITY_ADOC_SCHEMA> TO `<cert-sp>`;
 -- Metadata Manager enforcement (METADATA_RECONCILE_MODE=enforce) only:
--- descriptions need ownership, or MANAGE plus SELECT and MODIFY (COMMENT ON TABLE
--- on a table it doesn't own is refused without them; MODIFY also allows writing
--- data, so grant it on the enforced schemas only), and each governed tag it sets
+-- table, view and column descriptions need SELECT and MODIFY (refused without
+-- either; MODIFY also allows writing data, so grant on the enforced schemas only,
+-- and on the schema since MODIFY can't be granted on a view). A schema's or catalog's
+-- own description also needs MANAGE (or ownership). Each governed tag it sets
 -- needs ASSIGN (granted on the tag under Catalog Explorer → Governed tags → Permissions).
--- GRANT MANAGE, SELECT, MODIFY ON SCHEMA <catalog>.<enforced_schema> TO `<cert-sp>`;
+-- GRANT SELECT, MODIFY ON SCHEMA <catalog>.<enforced_schema> TO `<cert-sp>`;
+-- GRANT MANAGE ON SCHEMA <catalog>.<enforced_schema> TO `<cert-sp>`;  -- only for schema descriptions;
+--   not needed with METADATA_CONTAINER_DESCRIPTIONS off (Manage catalog and schema descriptions)
 -- Only if the RBAC / access-controls check is enabled. Reading a table/view's
 -- grants (SHOW GRANTS) requires MANAGE on the securable, ownership, or metastore
 -- admin — workspace admin is NOT sufficient for arbitrary UC objects. Grant MANAGE
@@ -160,7 +163,8 @@ GRANT SELECT ON TABLE system.access.table_lineage TO `<cert-sp>`;
 | `USE CATALOG` | catalog | ‡ | ✓† | Required for tag writes (certification) |
 | `USE SCHEMA` | schema/catalog | ‡ | ✓† | Required for tag writes (certification) |
 | `APPLY TAG` | catalog/schema/table | ‡ | ✓† | Authorizes `ALTER … SET TAGS` / `UNSET TAGS` (certification, and Metadata Manager enforcement) |
-| `MANAGE` or ownership (Metadata Manager) | catalog / schema (inherits) | ‡ | ✓†‖ | `COMMENT ON` for descriptions the reconciler enforces |
+| `SELECT` + `MODIFY` (Metadata Manager) | enforced schema (inherits) | ‡ | ✓†‖ | `COMMENT ON TABLE` / `COLUMN` for table, view and column descriptions the reconciler enforces |
+| `MANAGE` or ownership (Metadata Manager) | catalog / schema | ‡ | ✓†‖ | Only for the description of a schema or catalog itself; not needed with `METADATA_CONTAINER_DESCRIPTIONS` off |
 | `ASSIGN` | each governed tag | ‡ | ✓†‖ | Set a governed tag (one with a Unity Catalog tag policy) |
 | `SELECT` | `DATA_QUALITY_ADOC_SCHEMA` | ‡ | ✓† | Read ADOC data-quality history |
 | `MANAGE` (RBAC check only) | catalog / schema (inherits) | ‡* | ✓*† | Read grants (`SHOW GRANTS`) for the access-controls check. Requires `MANAGE`, object ownership, or metastore admin — **workspace admin is not sufficient** for UC objects |

@@ -846,6 +846,9 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "push_down_default": True,
         # A change moves up one environment at a time: copying a dev change to stg also needs tst.
         "promote_in_order": True,
+        # Off = only table, view and column descriptions are managed; a catalog's or schema's own
+        # description is left as Unity Catalog has it (setting one needs MANAGE). Tags are unaffected.
+        "container_descriptions": True,
         "max_objects_per_change": 5000,
         # Preview reads the column masks and row filters keyed on the changed tags.
         "abac_check": True,

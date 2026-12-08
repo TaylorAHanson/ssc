@@ -983,6 +983,7 @@ class Settings(BaseSettings):
     METADATA_ENVIRONMENTS: List[dict] = copy.deepcopy(_metadata.get("environments", []))
     METADATA_PUSH_DOWN_DEFAULT: bool = _metadata.get("push_down_default", True)
     METADATA_PROMOTE_IN_ORDER: bool = _metadata.get("promote_in_order", True)
+    METADATA_CONTAINER_DESCRIPTIONS: bool = _metadata.get("container_descriptions", True)
     METADATA_MAX_OBJECTS_PER_CHANGE: int = _metadata.get("max_objects_per_change", 5000)
     METADATA_ABAC_CHECK: bool = _metadata.get("abac_check", True)
     METADATA_LINT_CHECK: bool = _metadata.get("lint_check", True)

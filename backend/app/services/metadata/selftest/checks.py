@@ -13,7 +13,9 @@ from typing import Callable, Dict, Iterable, List, Mapping, Optional, Sequence, 
 from app.services.metadata.types import COLUMN_SEPARATOR, ObservedState, PlanOutcome
 
 # Privileges that let a principal set or remove tags or descriptions.
-WRITE_PRIVILEGES = frozenset({"APPLY_TAG", "MANAGE", "ALL_PRIVILEGES"})
+# Privileges that let the principal write tags or descriptions. MODIFY (with SELECT, which is common)
+# is enough for table, view and column descriptions; checked live on 2026-12-08.
+WRITE_PRIVILEGES = frozenset({"APPLY_TAG", "MANAGE", "MODIFY", "ALL_PRIVILEGES"})
 _MAX_LINES = 200
 
 
@@ -141,7 +143,7 @@ class GrantFacts:
 
 def evaluate_grants(
     facts: GrantFacts, *, manages: Callable[[str], bool], forbidden: Sequence[str], test_catalog: str,
-    test_schema: Optional[str] = None,
+    test_schema: Optional[str] = None, container_descriptions: bool = True,
 ) -> Dict[str, Tuple[str, str, List[str]]]:
     """``outside`` (writes outside the managed catalogs) and ``inside`` (enough to run in the test catalog)."""
     me = {facts.principal.lower(), *(g.lower() for g in facts.groups)}
@@ -204,12 +206,14 @@ def evaluate_grants(
     missing = []
     if not ({"APPLY_TAG", "ALL_PRIVILEGES"} & privs) and not owns:
         missing.append("APPLY TAG")
-    if not ({"MANAGE", "ALL_PRIVILEGES"} & privs) and not owns:
-        missing.append("MANAGE (or ownership), for descriptions")
+    # Table, view and column descriptions (COMMENT ON TABLE / COLUMN) need SELECT and MODIFY; a schema's or
+    # catalog's own description needs MANAGE, which only warns since most deployments describe relations.
     if not ({"SELECT", "ALL_PRIVILEGES"} & privs) and not owns:
-        missing.append("SELECT (Unity Catalog refuses COMMENT ON TABLE without it)")
+        missing.append("SELECT (Unity Catalog refuses a table, view or column description without it)")
     if not ({"MODIFY", "ALL_PRIVILEGES"} & privs) and not owns:
-        missing.append("MODIFY (Unity Catalog refuses COMMENT ON TABLE without it; it also allows writing data)")
+        missing.append("MODIFY (Unity Catalog refuses a table, view or column description without it; it also "
+                       "allows writing data)")
+    no_manage = container_descriptions and not ({"MANAGE", "ALL_PRIVILEGES"} & privs) and not owns
     if not ({"USE_CATALOG", "ALL_PRIVILEGES"} & catalog_privs) and not owns:
         missing.append("USE CATALOG")
     if test_schema and test_schema in facts.schemas and not ({"USE_SCHEMA", "ALL_PRIVILEGES"} & privs) and not owns:
@@ -218,6 +222,12 @@ def evaluate_grants(
     if missing:
         out["inside"] = ("fail", f"On {where} the service principal lacks {', '.join(missing)}, so the write test "
                                  "(and enforcement) would fail there. Grant them on the enforced schema, not more.",
+                         [f"Effective on {where}: {held}"])
+    elif no_manage:
+        out["inside"] = ("warn", f"On {where} the service principal can sync tags and the descriptions of tables, "
+                                 "views and columns. Without MANAGE (or ownership) it can't change the description "
+                                 "of the schema or catalog itself, so those would fail if you set them here. Grant MANAGE, or turn off "
+                                 "Manage catalog and schema descriptions under Admin → Settings → Metadata Manager.",
                          [f"Effective on {where}: {held}"])
     else:
         out["inside"] = ("pass", f"On {where} the service principal holds what enforcement needs.",

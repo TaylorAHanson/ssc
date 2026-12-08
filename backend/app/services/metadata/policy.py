@@ -310,3 +310,18 @@ def tag_policy():
         max_key_length=default.max_key_length,
         max_value_length=default.max_value_length,
     )
+
+
+CONTAINER_TYPES = ("catalog", "schema")
+CONTAINER_DESCRIPTIONS_OFF = (
+    "Catalog and schema descriptions aren't managed here: they're left as Unity Catalog has them. An admin can "
+    "turn on Manage catalog and schema descriptions under Admin → Settings → Metadata Manager. Their tags can "
+    "still be changed."
+)
+
+
+def manages_description(securable_type: Optional[str]) -> bool:
+    """METADATA_CONTAINER_DESCRIPTIONS: off leaves a catalog's or schema's own description unmanaged."""
+    if (securable_type or "").lower() not in CONTAINER_TYPES:
+        return True
+    return bool(getattr(settings, "METADATA_CONTAINER_DESCRIPTIONS", True))

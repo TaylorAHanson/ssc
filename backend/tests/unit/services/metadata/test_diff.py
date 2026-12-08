@@ -266,3 +266,17 @@ def test_plan_sort_key_groups_a_relation_with_its_columns():
         items += d.plan(d.diff(want, None, exempt_keys=EXEMPT), observed=None)
 
     assert [i.fqn_key for i in sorted(items, key=d.plan_sort_key)] == ["c.s.t", "c.s.t::a", "c.s.t::b", "c.s.t2"]
+
+
+def test_schema_and_catalog_descriptions_are_ignored_when_not_managed(monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "METADATA_CONTAINER_DESCRIPTIONS", False)
+    for name, stype in (("c.s", "schema"), ("c", "catalog")):
+        want = desired(name, securable_type=stype, tags={"a": "1"}, comment="ours")
+        have = observed(name, securable_type=stype, comment="theirs")
+        diffed = d.diff(want, have, exempt_keys=[])
+        assert not diffed.comment_changed and diffed.to_set == {"a": "1"}
+        assert [e.field for e in d.drift_entries(want, have, exempt_keys=[])] == ["tag"]
+    table = d.diff(desired(comment="ours"), observed(comment="theirs"), exempt_keys=[])
+    assert table.comment_changed

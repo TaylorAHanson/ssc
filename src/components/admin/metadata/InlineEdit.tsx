@@ -91,7 +91,11 @@ export function TagsField({ seed, readOnly, compact }: { seed: TargetSeed; readO
 }
 
 /** The description as text, edited in place; the change stays unsaved until reviewed. `onSuggest` adds an AI suggest button. */
-export function DescriptionField({ seed, readOnly, compact, onSuggest }: { seed: TargetSeed; readOnly?: boolean; compact?: boolean; onSuggest?: () => void }) {
+export function DescriptionField({ seed, readOnly: readOnlyProp, compact, onSuggest }: { seed: TargetSeed; readOnly?: boolean; compact?: boolean; onSuggest?: () => void }) {
+  const { config } = useMetadata();
+  // With "Manage catalog and schema descriptions" off, those levels keep whatever Unity Catalog has.
+  const unmanaged = config.container_descriptions === false && (seed.securableType === 'catalog' || seed.securableType === 'schema');
+  const readOnly = readOnlyProp || unmanaged;
   const target = useTarget(seed);
   const setComment = useStagingStore((s) => s.setComment);
   const undoField = useStagingStore((s) => s.undoField);
@@ -146,6 +150,11 @@ export function DescriptionField({ seed, readOnly, compact, onSuggest }: { seed:
         >
           {suggesting && !value ? 'Writing a suggestion…' : value || (readOnly ? 'No description' : 'No description yet')}
         </p>
+        {unmanaged && (
+          <span className="mt-1 block text-xs text-gray-500">
+            Catalog and schema descriptions aren’t managed here; this is what Unity Catalog has. Tags can still be changed.
+          </span>
+        )}
         {aiSuggested && (
           <span className="mt-1 inline-flex items-center gap-1 rounded border border-violet-200 bg-violet-50 px-1.5 py-0.5 text-xs text-violet-800" title={AI_NOTE}>
             <Sparkles className="h-3 w-3" aria-hidden="true" /> AI suggestion

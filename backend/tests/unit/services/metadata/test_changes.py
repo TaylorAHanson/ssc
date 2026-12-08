@@ -1418,3 +1418,17 @@ def test_an_import_that_starts_managing_needs_a_recent_whole_read(db, fakes, fre
 
     submit(db, op("set_comment", comment="Orders."))
     assert not changes.preview_import(db, ImportRequest(rows=rows), ADMIN).blocked
+
+
+def test_schema_descriptions_are_refused_when_not_managed_but_their_tags_are_not(db, fakes, monkeypatch):
+    monkeypatch.setattr(settings, "METADATA_CONTAINER_DESCRIPTIONS", False)
+    pv = preview(db, op("set_comment", name="Sales_Dev.Bronze", comment="Raw data"))
+    assert pv.blocked and [f.code for f in pv.findings] == ["description_not_managed"]
+
+    fakes.observe("Sales_Dev.Bronze", comment="What UC has")
+    result = submit(db, op("set_tags", name="Sales_Dev.Bronze", tags={"domain": "sales"}))
+    assert result.status == "committed"
+    assert desired(db, "sales_dev.bronze").tags == {"domain": "sales"}
+
+    pv = preview(db, op("set_comment", comment="A table is fine"))
+    assert not pv.blocked

@@ -317,15 +317,18 @@ or **Skipped**:
 
 1. **Gates** (read only). The mode and scope settings are narrow and leave out
    the forbidden catalogs. The governance service principal holds no
-   `APPLY TAG`, `MANAGE` or ownership on anything outside this deployment's
+   `APPLY TAG`, `MODIFY`, `MANAGE` or ownership on anything outside this deployment's
    catalogs: this reads its real grants, including those that come through
    its groups or the metastore. Syncing isn't paused, the last full check read
    the catalog, and edits there can be saved without approval. It also checks
    that the principal holds what syncing needs on the test schema: `APPLY TAG`
-   for tags and, for descriptions on tables it doesn't own, `MANAGE`, `SELECT`
-   and `MODIFY`. Unity Catalog refuses `COMMENT ON TABLE` without the last two,
-   and `MODIFY` also lets the principal write data. If any gate fails, nothing
-   is written.
+   for tags and, for descriptions of tables, views and columns it doesn't own,
+   `SELECT` and `MODIFY` (Unity Catalog refuses the description without both,
+   and `MODIFY` also lets the principal write data, so grant them on the
+   enforced schemas only). `MANAGE` is only needed to describe a schema or
+   catalog itself; without it the check warns rather than fails, and with
+   **Manage catalog and schema descriptions** off it isn't checked at all. If any gate
+   fails, nothing is written.
 2. **Blast radius** (report only). A report-only check of the test catalog
    lists every tag and description that enforcement would remove or overwrite
    in the enforced schemas right now. These are usually values other people
@@ -525,6 +528,13 @@ Metadata Manager**:
   [Environments](#environments).
 - **Move changes up one environment at a time** (on by default): copying a
   change up needs every environment in between.
+- **Manage catalog and schema descriptions** (on by default): whether the
+  description of a catalog or schema itself is managed here. Writing one needs
+  `MANAGE` (or ownership) for the governance service principal, which is often
+  hard to get. Turn it off and only table, view and column descriptions are
+  managed: catalog and schema descriptions show as Unity Catalog has them,
+  can't be edited here and are never reported as out of sync. Their tags are
+  still managed either way, since tags need only `APPLY TAG`.
 - **Exempt tag keys**: keys the reconciler never touches.
   `system.certification_status` is on it, because OmniGuard owns it.
 - **Check access policies in previews**: whether a preview reads the column

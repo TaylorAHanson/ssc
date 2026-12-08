@@ -578,6 +578,8 @@ export interface MetadataConfig {
   push_down_default?: boolean;
   /** Copying up needs every environment in between. Absent from older servers. */
   promote_in_order?: boolean;
+  /** A catalog's or schema's own description is managed here. Absent from older servers. */
+  container_descriptions?: boolean;
   max_objects_per_change: number;
   min_reason_length: number;
   min_justification_length: number;

@@ -162,6 +162,19 @@ def _reason_findings(reason: str) -> List[Finding]:
     return []
 
 
+def _description_findings(items: Sequence[ChangeItem]) -> List[Finding]:
+    """Deny editing a catalog's or schema's own description with METADATA_CONTAINER_DESCRIPTIONS off.
+
+    Values UC already has, carried into a first desired row, aren't edits. A revert isn't checked:
+    what it restores on those levels is ignored by syncing anyway.
+    """
+    return [
+        _deny("description_not_managed", policy.CONTAINER_DESCRIPTIONS_OFF, fqn_key=item.fqn_key)
+        for item in items
+        if item.field == "comment" and not item.unchanged_in_uc and not policy.manages_description(item.securable_type)
+    ]
+
+
 def _change_findings(items: Sequence[ChangeItem], actor: Actor, reason: str) -> List[Finding]:
     """Checks on a change as a whole: the managed catalogs, the object limit and the reason."""
     if not items:
@@ -538,6 +551,7 @@ def _resolve_targets(
                           and not (w.named_comment if i.field == "comment" else i.key in w.named))
         items.extend(changed)
 
+    findings.extend(_description_findings(items))
     findings.extend(_change_findings(items, actor, reason))
     return _Resolved(items=items, findings=_unique_findings(findings), noop_count=noop, observed=seen,
                      seeded=seeded)
@@ -905,7 +919,7 @@ def _promote_targets(db: Session, request: PromoteRequest,
             ops: List[ChangeOp] = []
             if request.include_tags:
                 ops.append(ChangeOp(op="replace_tags", tags=dict(obj.tags), **common))
-            if request.include_comment:
+            if request.include_comment and policy.manages_description(obj.securable_type):
                 if obj.comment.value is not None:
                     ops.append(ChangeOp(op="set_comment", comment=obj.comment.value, **common))
                 else:

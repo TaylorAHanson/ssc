@@ -221,6 +221,7 @@ def _config(db: Session, user: User) -> MetadataConfig:
         environments=environments.environments(),
         push_down_default=environments.push_down_default(),
         promote_in_order=environments.promote_in_order(),
+        container_descriptions=policy.manages_description("schema"),
         max_objects_per_change=settings.METADATA_MAX_OBJECTS_PER_CHANGE,
         min_reason_length=settings.METADATA_MIN_REASON_LENGTH,
         min_justification_length=settings.METADATA_MIN_JUSTIFICATION_LENGTH,
