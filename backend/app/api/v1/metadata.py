@@ -219,6 +219,8 @@ def _config(db: Session, user: User) -> MetadataConfig:
         key_mode=settings.METADATA_KEY_MODE if settings.METADATA_KEY_MODE in ("open", "known_only") else "open",
         key_policies=policy.key_policies(),
         environments=environments.environments(),
+        push_down_default=environments.push_down_default(),
+        promote_in_order=environments.promote_in_order(),
         max_objects_per_change=settings.METADATA_MAX_OBJECTS_PER_CHANGE,
         min_reason_length=settings.METADATA_MIN_REASON_LENGTH,
         min_justification_length=settings.METADATA_MIN_JUSTIFICATION_LENGTH,
@@ -405,7 +407,7 @@ async def preview_change(
     with _http_errors():
         def run() -> ChangePreview:
             actor, browse = _browse(db, user)
-            return expand.preview(db, body, actor, browse=browse)
+            return expand.preview(db, changes.with_default_push_down(body), actor, browse=browse)
 
         return await asyncio.to_thread(run)
 
@@ -422,7 +424,8 @@ async def submit_change(
     with _http_errors():
         def run() -> ChangeResult:
             actor, browse = _scoped(db, user)
-            ask = body.model_copy(update={"idempotency_key": _with_key(body.idempotency_key, idempotency_key)})
+            ask = changes.with_default_push_down(body).model_copy(
+                update={"idempotency_key": _with_key(body.idempotency_key, idempotency_key)})
             result = expand.submit(db, ask, actor, source=_source(request, actor), browse=browse)
             logger.info("Metadata: %s (%s) submitted %d op(s): %s", actor.id, actor.actor_type, len(body.ops),
                         result.status)

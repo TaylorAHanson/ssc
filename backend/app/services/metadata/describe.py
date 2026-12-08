@@ -162,7 +162,20 @@ def prepare(db: Session, actor: Actor, request: DescribeRequest, *,
     if _securable_type(found) not in RELATION_TYPES:
         raise MetadataError("AI descriptions are written for a table or view.")
     require_can_describe(db, actor, found)
+    return _plan(found, key, request)
 
+
+def system_plan(db: Session, key: ObjectKey, *, columns: Sequence[str], include_table: bool) -> DescribePlan:
+    """The plan for automatic descriptions (``auto_describe``): every object is visible, no person is checked.
+
+    Raises NotFound when nothing is known about the table.
+    """
+    found = detail.object_detail(db, authz.system_actor(), key.name, browse=authz.BrowseScope(level="full"))
+    return _plan(found, key, DescribeRequest(object=key.fqn_key, columns=list(columns), mode="empty_only",
+                                             include_table=include_table))
+
+
+def _plan(found: ObjectDetail, key: ObjectKey, request: DescribeRequest) -> DescribePlan:
     desired = found.desired if found.desired is not None and found.desired.status == "active" else None
     seen = found.observed
     table_description = desired.comment.value if desired else (seen.comment if seen else None)

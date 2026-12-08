@@ -186,3 +186,26 @@ def test_counterparts_is_empty_without_a_pattern_match():
 ])
 def test_approval_rule(env, expected):
     assert environments.approval_rule(env) == expected
+
+
+def test_order_runs_lowest_to_highest_and_the_last_row_is_production():
+    assert environments.top_environment() == "shared"
+    assert environments.lower_than("prd") == ["dev", "tst"]
+    assert environments.lower_than("dev") == []
+    assert environments.lower_than("nope") == []
+
+
+def test_one_environment_has_no_top(monkeypatch):
+    monkeypatch.setattr(settings, "METADATA_ENVIRONMENTS", [{"key": "dev", "catalog_pattern": "{base}_dev"}])
+    assert environments.top_environment() is None
+    assert not environments.is_top("dev")
+
+
+def test_copying_up_must_not_skip_an_environment(monkeypatch):
+    assert environments.skipped_on_the_way_up("dev", ["prd"]) == {"prd": ["tst"]}
+    assert environments.skipped_on_the_way_up("dev", ["tst", "prd"]) == {}
+    assert environments.skipped_on_the_way_up("dev", ["shared"]) == {"shared": ["tst", "prd"]}
+    assert environments.skipped_on_the_way_up("prd", ["dev"]) == {}
+    assert environments.skipped_on_the_way_up(None, ["prd"]) == {}
+    monkeypatch.setattr(settings, "METADATA_PROMOTE_IN_ORDER", False)
+    assert environments.skipped_on_the_way_up("dev", ["prd"]) == {}

@@ -33,6 +33,7 @@ from app.db.metadata import SOURCE_ADOPT, SOURCE_IMPORT, SOURCE_REVERT, SOURCES,
 from app.services.metadata import (
     abac,
     authz,
+    auto_describe,
     environments,
     errors,
     lint,
@@ -46,6 +47,8 @@ from app.services.metadata import (
 )
 from app.services.metadata.report import APPROVAL, DENIED, DIRECT
 from app.services.metadata.types import (
+    COLUMN_SEPARATOR,
+    RELATION_TYPES,
     Actor,
     AdoptRequest,
     ChangeItem,
@@ -242,26 +245,67 @@ class _Resolved:
     seeded: Set[ItemRef] = field(default_factory=set)
 
 
+def _order_findings(source: Optional[str], targets: Sequence[str], what: str,
+                    fqn_key: Optional[str] = None) -> List[Finding]:
+    """Deny copying up past an environment the copy leaves out (METADATA_PROMOTE_IN_ORDER)."""
+    return [
+        _deny(
+            "promote_in_order",
+            f"To copy {what} from {source} to {target}, also copy {'it' if fqn_key else 'them'} to "
+            f"{' and '.join(missing)}: changes move up one environment at a time, so each can be tested "
+            "before the next.",
+            fqn_key=fqn_key,
+        )
+        for target, missing in environments.skipped_on_the_way_up(source, list(targets)).items()
+    ]
+
+
+def _unmanaged_copy_findings(skipped: Dict[Tuple[str, str], Dict[str, ObjectKey]]) -> List[Finding]:
+    out: List[Finding] = []
+    for (catalog, env), keys in skipped.items():
+        only = next(iter(keys.values())) if len(keys) == 1 else None
+        what = only.display if only else f"{len(keys)} objects"
+        out.append(Finding(
+            code="copy_outside_managed_catalogs", severity="warn", fqn_key=only.fqn_key if only else None,
+            message=(f"{what} {'isn' if only else 'aren'}'t copied to {env}: this deployment doesn't manage the "
+                     f"{catalog} catalog."),
+        ))
+    return out
+
+
 def _request_targets(request: ChangeRequest) -> Tuple[List[_Target], List[Finding]]:
     findings: List[Finding] = []
     envs = _environment_keys(request.environments, findings)
+    top = environments.top_environment() if request.push_down else None
     targets: List[_Target] = []
     uncopied: Dict[Tuple[str, str], Dict[str, ObjectKey]] = {}
+    unmanaged: Dict[Tuple[str, str], Dict[str, ObjectKey]] = {}
+    out_of_order: Dict[str, Set[str]] = {}
     for op in request.ops:
         key = _parse(op.name, op.column)
         targets.append(_Target(op=op, key=key))
-        if not envs:
-            continue
         own = environments.environment_of(key.catalog)
-        for env in envs:
+        pushed = environments.lower_than(own) if top is not None and environments.is_top(own) else []
+        wanted = [*envs, *(e for e in pushed if e not in envs)]
+        if not wanted:
+            continue
+        if envs and environments.skipped_on_the_way_up(own, envs):
+            out_of_order.setdefault(own or "", set()).add(key.catalog.lower())
+        for env in wanted:
             if env == own:
                 continue
             counterpart = environments.counterpart(key, env)
             if counterpart is None:
                 uncopied.setdefault((key.catalog.lower(), env), {})[key.fqn_key] = key
                 continue
+            if not scope.manages(counterpart.catalog):
+                # A copy (pushed down or ticked) is left out rather than blocking the whole change.
+                unmanaged.setdefault((counterpart.catalog.lower(), env), {})[key.fqn_key] = key
+                continue
             targets.append(_Target(op=op, key=counterpart, copied_from=own, source_fqn=key.fqn_key,
                                    repeats_source=True))
+    for own, catalogs in out_of_order.items():
+        findings.extend(_order_findings(own, envs, f"changes in {', '.join(sorted(catalogs))}"))
     for (catalog, env), keys in uncopied.items():
         only = next(iter(keys.values())) if len(keys) == 1 else None
         what = only.display if only else f"{len(keys)} objects in {catalog}"
@@ -271,7 +315,18 @@ def _request_targets(request: ChangeRequest) -> Tuple[List[_Target], List[Findin
                      f"isn't named by an environment pattern, so {env} is skipped for "
                      f"{'it' if only else 'them'}."),
         ))
+    findings.extend(_unmanaged_copy_findings(unmanaged))
     return targets, findings
+
+
+def with_default_push_down(request: ChangeRequest) -> ChangeRequest:
+    """For the API and assistant: a request naming neither ``environments`` nor ``push_down`` gets
+    METADATA_PUSH_DOWN_DEFAULT, so a production change is also made in the lower environments."""
+    if {"environments", "push_down"} & request.model_fields_set or request.environments:
+        return request
+    if not environments.push_down_default() or environments.top_environment() is None:
+        return request
+    return request.model_copy(update={"push_down": True})
 
 
 def _exempt_finding(fqn_key: str, key: str) -> Finding:
@@ -830,6 +885,7 @@ def _promote_targets(db: Session, request: PromoteRequest,
     findings: List[Finding] = []
     envs = _environment_keys(request.to_environments, findings)
     source_env = environments.environment_of(key.catalog)
+    findings.extend(_order_findings(source_env, envs, source.key.display, fqn_key=source.fqn_key))
     targets: List[_Target] = []
     for env in envs:
         if env == source_env:
@@ -1007,6 +1063,7 @@ def _adopt(
     skipped = len(present) - len(candidates)
     system = authz.system_actor()
     change_sets: List[ChangeSet] = []
+    undescribed = [] if merge else _undescribed_relations(candidates, desired)
     for start in range(0, len(candidates), ADOPT_BATCH_SIZE):
         items: List[ChangeItem] = []
         seeds: List[store.ObjectSeed] = []
@@ -1034,9 +1091,30 @@ def _adopt(
             if current is None:
                 seeds.append(store.ObjectSeed(key=obs.key, securable_type=obs.securable_type, object_state="exists"))
         if items or seeds:
+            batch = {o.fqn_key for o in candidates[start:start + ADOPT_BATCH_SIZE]}
+            # Committed with the adopt itself: a table only waits for descriptions once it is managed.
+            auto_describe.enqueue(db, [k for k in undescribed if k in batch])
             change_sets.append(store.write_items(db, items, actor=system, source=SOURCE_ADOPT, reason=reason,
                                                  securable_types=types, ensure_objects=seeds))
     return change_sets, skipped
+
+
+def _undescribed_relations(candidates: Sequence[ObservedState], desired: Dict[str, DesiredState]) -> List[str]:
+    """Newly adopted tables and views with no description, or with a column that has none
+    (for METADATA_AI_AUTO_DESCRIBE). Columns adopted without their table are left out."""
+    if not auto_describe.enabled():
+        return []
+    blank = lambda o: not (o.comment or "").strip()  # noqa: E731
+    out: Dict[str, None] = {}
+    relations = {o.fqn_key for o in candidates if o.securable_type in RELATION_TYPES and o.fqn_key not in desired}
+    for o in candidates:
+        if o.fqn_key in relations and blank(o):
+            out[o.fqn_key] = None
+        elif o.key.column_name and blank(o):
+            parent = o.fqn_key.partition(COLUMN_SEPARATOR)[0]
+            if parent in relations:
+                out[parent] = None
+    return list(out)
 
 
 def _adopt_result(change_sets: List[ChangeSet], skipped: int) -> ChangeResult:

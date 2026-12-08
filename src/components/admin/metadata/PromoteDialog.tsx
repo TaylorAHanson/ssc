@@ -3,7 +3,8 @@ import { previewPromote, submitPromote } from '../../../services/metadataApi';
 import type { ApprovalRouting, ObjectDetail, PromoteRequest } from '../../../types/metadata';
 import { EnvBadge } from './badges';
 import { useMetadata } from './context';
-import { objectLabel } from './format';
+import { blockedReason, defaultTicks, settleTicks } from './envOrder';
+import { envForCatalog, objectLabel } from './format';
 import { ReviewDialog } from './ReviewDialog';
 import { useReviewFlow } from './useReviewFlow';
 
@@ -12,10 +13,18 @@ export function PromoteDialog({ detail, onClose }: { detail: ObjectDetail; onClo
   const { bumpRefresh, config } = useMetadata();
   const name = [detail.key.catalog, detail.key.schema_name, detail.key.object_name].filter(Boolean).join('.');
   const column = detail.key.column_name ?? null;
-  const envs = Object.keys(detail.counterparts);
-  const strict = new Set(config.environments.filter((e) => e.approval === 'all').map((e) => e.key));
-  const relaxed = envs.filter((e) => !strict.has(e));
-  const [toEnvs, setToEnvs] = useState<string[]>((relaxed.length ? relaxed : envs).slice(0, 1));
+  const order = config.environments.map((e) => e.key);
+  const envs = Object.keys(detail.counterparts).sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  const own = envForCatalog(config, detail.key.catalog);
+  const sources = own ? [own] : [];
+  // From production: every lower environment. Otherwise the next one up (the one the rule allows), else the first.
+  const [toEnvs, setToEnvsRaw] = useState<string[]>(() => {
+    const down = defaultTicks(config, sources).filter((e) => envs.includes(e));
+    if (down.length) return down;
+    const next = envs.find((e) => order.indexOf(e) > order.indexOf(own ?? '') && !blockedReason(config, sources, [], e));
+    return [next ?? envs[0]].filter(Boolean);
+  });
+  const setToEnvs = (next: string[]) => setToEnvsRaw(settleTicks(config, sources, next));
   const [includeTags, setIncludeTags] = useState(true);
   const [includeComment, setIncludeComment] = useState(true);
   const [includeColumns, setIncludeColumns] = useState(detail.columns.length > 0);
@@ -65,18 +74,27 @@ export function PromoteDialog({ detail, onClose }: { detail: ObjectDetail; onClo
         <fieldset>
           <legend className="mb-1 text-sm font-medium text-gray-900">Copy to</legend>
           <div className="space-y-1">
-            {envs.map((env) => (
-              <label key={env} className="flex cursor-pointer items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={toEnvs.includes(env)}
-                  onChange={(e) => setToEnvs(e.target.checked ? [...toEnvs, env] : toEnvs.filter((x) => x !== env))}
-                  className="h-3.5 w-3.5 rounded border-gray-300 text-primary focus:ring-primary"
-                />
-                <EnvBadge env={env} />
-                <span className="font-mono text-xs text-gray-600">{detail.counterparts[env].replace('::', '.')}</span>
-              </label>
-            ))}
+            {envs.map((env) => {
+              const blocked = toEnvs.includes(env) ? null : blockedReason(config, sources, toEnvs, env);
+              return (
+                <label
+                  key={env}
+                  title={blocked ?? undefined}
+                  className={`flex items-center gap-2 text-sm ${blocked ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'}`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={toEnvs.includes(env)}
+                    disabled={!!blocked}
+                    onChange={(e) => setToEnvs(e.target.checked ? [...toEnvs, env] : toEnvs.filter((x) => x !== env))}
+                    className="h-3.5 w-3.5 rounded border-gray-300 text-primary focus:ring-primary"
+                  />
+                  <EnvBadge env={env} />
+                  <span className="font-mono text-xs text-gray-600">{detail.counterparts[env].replace('::', '.')}</span>
+                  {blocked && <span className="text-xs text-gray-500">{blocked}</span>}
+                </label>
+              );
+            })}
           </div>
         </fieldset>
         <fieldset className="flex flex-wrap gap-4 text-sm">

@@ -145,6 +145,19 @@ async def _safe_metadata_reconcile(semaphore: asyncio.Semaphore) -> None:
         except Exception as e:  # noqa: BLE001
             _note_metadata_reconcile_issue(f"Error in background metadata reconcile: {e}", exc_info=True)
 
+async def _safe_metadata_auto_describe(semaphore: asyncio.Semaphore) -> None:
+    """One pass of automatic descriptions for adopted tables (leader only); never overlapped, never raises."""
+    if semaphore.locked():
+        return
+    async with semaphore:
+        try:
+            from app.services.metadata import auto_describe
+
+            await auto_describe.drain_task()
+        except Exception as e:  # noqa: BLE001
+            logger.error(f"Error in background metadata auto-describe: {e}", exc_info=True)
+
+
 async def process_enforcement_sentinel_cron():
     """Check if it's time to run the enforcement sentinel and spawn it."""
     global _next_sentinel_time
@@ -309,6 +322,8 @@ async def start_poller():
     rbac_export_semaphore = asyncio.Semaphore(1)
     # A metadata reconcile pass can read and write many UC objects; keep one at a time.
     metadata_reconcile_semaphore = asyncio.Semaphore(1)
+    # Model calls for automatic descriptions; one pass at a time, apart from the reconciler's.
+    metadata_describe_semaphore = asyncio.Semaphore(1)
 
     # Elect a single active poller cluster-wide (no-op on SQLite). Replicas that
     # aren't the leader idle here so we don't run N copies of the poll cycle.
@@ -433,6 +448,8 @@ async def start_poller():
             # replica (turning syncing on or off) takes effect on the leader.
             if (_yaml_config.get("features", {}) or {}).get("metadata_v2", False):
                 _spawn_background(_safe_metadata_reconcile(metadata_reconcile_semaphore), "metadata_reconcile")
+                _spawn_background(_safe_metadata_auto_describe(metadata_describe_semaphore),
+                                  "metadata_auto_describe")
 
             # Pre-warm user profiles + prune retained user data. Self-throttled
             # (well below the poll interval) and detached, so a slow identity

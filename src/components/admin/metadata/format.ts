@@ -55,6 +55,7 @@ export const SOURCE_LABELS: Record<ChangeSource, string> = {
   import: 'Import',
   system: 'System',
   revert: 'Revert',
+  ai: 'AI-generated',
 };
 
 export const sourceLabel = (source: string | null | undefined): string =>

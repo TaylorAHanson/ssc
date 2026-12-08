@@ -49,6 +49,7 @@ from app.db.rbac import (
 )
 from app.db.metadata import (
     MetadataChangeSetModel,
+    MetadataDescribeQueueModel,
     MetadataEventModel,
     MetadataObjectModel,
     MetadataObservedModel,

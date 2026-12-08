@@ -841,6 +841,11 @@ DEFAULT_CONFIG: Dict[str, Any] = {
             {"key": "stg", "catalog_pattern": "{base}_stg", "catalogs": "", "approval": "sensitive"},
             {"key": "prd", "catalog_pattern": "{base}_prd", "catalogs": "", "approval": "sensitive"},
         ],
+        # The rows above run lowest to highest; the last one is production. A change made in
+        # production is also made in every lower environment unless the editor unticks them.
+        "push_down_default": True,
+        # A change moves up one environment at a time: copying a dev change to stg also needs tst.
+        "promote_in_order": True,
         "max_objects_per_change": 5000,
         # Preview reads the column masks and row filters keyed on the changed tags.
         "abac_check": True,
@@ -867,6 +872,11 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "ai_description_batch_size": 50,
         # House style appended to the instructions, e.g. "British spelling".
         "ai_description_guidance": "",
+        # Write descriptions with the model for tables that start being managed (adopted) with none,
+        # and for their columns without one. Saved directly, marked as AI-generated. Off by default.
+        "ai_auto_describe": False,
+        # Most tables described automatically per hour; the rest wait for the next hour.
+        "ai_auto_describe_per_hour": 60,
     },
 
     # Web lookup config for the search_databricks_docs tool.

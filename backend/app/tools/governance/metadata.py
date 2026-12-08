@@ -213,7 +213,17 @@ class MetadataChangeInput(BaseModel):
     )
     environments: List[str] = Field(
         default_factory=list,
-        description="Also apply each change to the same object in these environments (e.g. 'prd').",
+        description=(
+            "Also apply each change to the same object in these environments (e.g. 'prd'). Changes move up "
+            "one environment at a time: from dev, copying to 'stg' also needs 'tst'."
+        ),
+    )
+    push_down: Optional[bool] = Field(
+        default=None,
+        description=(
+            "Also make a change to a production object in every lower environment. Leave unset for the "
+            "deployment's default (usually on); false only when the user asks to change production alone."
+        ),
     )
 
 
@@ -234,12 +244,17 @@ class SubmitMetadataChangeInput(MetadataChangeInput):
 def _change_request(kwargs: Dict[str, Any], *, submit: bool):
     from app.services.metadata.types import ChangeRequest
 
-    payload = {"ops": kwargs.get("changes") or [], "reason": kwargs.get("reason") or "",
-               "environments": kwargs.get("environments") or []}
+    from app.services.metadata.changes import with_default_push_down
+
+    payload = {"ops": kwargs.get("changes") or [], "reason": kwargs.get("reason") or ""}
+    if kwargs.get("environments"):
+        payload["environments"] = kwargs["environments"]
+    if kwargs.get("push_down") is not None:
+        payload["push_down"] = bool(kwargs["push_down"])
     if submit:
         payload["on_approval_needed"] = kwargs.get("on_approval_needed") or "request"
         payload["idempotency_key"] = kwargs.get("idempotency_key")
-    return ChangeRequest.model_validate(payload)
+    return with_default_push_down(ChangeRequest.model_validate(payload))
 
 
 def _next_step(preview) -> str:

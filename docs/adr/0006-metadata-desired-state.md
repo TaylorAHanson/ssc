@@ -132,6 +132,11 @@ trail can flow into Delta.
   object's create-time tags and comment become its desired state (`source=adopt`, system
   actor), so tags a pipeline sets with `CREATE ... TAGS` aren't stripped. `ignore` leaves
   it unmanaged.
+  With `METADATA_AI_AUTO_DESCRIBE` on (amended 2026-12-07), an adopted relation with an
+  empty description, or empty column descriptions, is queued in
+  `metadata_describe_queue`; the poller leader fills them from a counterpart's desired
+  description (production first, `source=system`) or the model (`source=ai`), version-
+  checked so typed descriptions win, capped by `METADATA_AI_AUTO_DESCRIBE_PER_HOUR`.
 - **Modes:** `METADATA_RECONCILE_MODE` is `off`, `plan` (compute and record the plan,
   write nothing) or `enforce`.
 - **Circuit breaker:** a run that would make more than `METADATA_MAX_REMOVALS_PER_RUN`
@@ -202,6 +207,14 @@ It is fast and works for objects that don't exist yet.
   exist yet, and authorizes each target separately.
 - **Promote:** copies a lower environment's desired tags and comment to its counterpart as
   an ordinary change set (`replace_tags` + `set_comment`). Test in dev, then promote.
+- **Order (amended 2026-12-07):** `METADATA_ENVIRONMENTS` rows run lowest to highest;
+  the last is production. With `METADATA_PUSH_DOWN_DEFAULT` on, a production change is
+  also made in every lower environment: the UI starts with them ticked, and an API or
+  agent request that names neither `environments` nor `push_down` gets `push_down=true`
+  (only what the op changed is copied). With `METADATA_PROMOTE_IN_ORDER` on, copying up
+  (submit `environments` or promote `to_environments`) must include every environment in
+  between, else a `promote_in_order` deny. A copy whose counterpart catalog this
+  deployment doesn't manage is dropped with a warning instead of denying the change.
 - **Per-environment approval:** each environment's `approval` is `sensitive` (default:
   only sensitive changes need approval) or `all` (every change needs approval).
 - **Lower-environment deployments** (dev and stage apps) run

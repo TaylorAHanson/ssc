@@ -179,6 +179,22 @@ moment.
 style notes under **Admin → Settings → Metadata Manager → AI descriptions**
 (see [Settings](#settings)). When it's off, the buttons are hidden.
 
+**Describing new tables automatically.** With **Describe new tables
+automatically** on (it's off until an admin turns it on), a table that starts
+being managed here without a description gets one written for it, and so does
+each of its columns without one. This happens whether {{brand_name}} picked
+the table up by itself or an admin adopted it. The descriptions are saved
+straight away and synced to Unity Catalog, without anyone reviewing them
+first. Their **Activity** entry is marked *AI-generated*, so you can find them
+and correct any that are wrong. If the same table in another environment
+already has a description, production first, {{brand_name}} copies that one
+instead of asking the model, so the table reads the same everywhere. Only
+empty descriptions are filled: one somebody typed, even while the table was
+waiting its turn, is never replaced. At most **Tables described
+automatically per hour** (60 by default) are sent to the model each hour, so
+adopting a whole catalog is worked through over time rather than all at
+once.
+
 ## Tagging many objects at once
 
 - **A whole dataset.** Switch **Browse** from **Catalogs** to **Datasets**. A
@@ -409,15 +425,36 @@ change on the approval card.
 ## Environments
 
 One production deployment manages every environment's catalogs, for example
-`sales_dev` and `sales_prd`. To try a change safely, make it on the dev object
-first, then open it and choose **Details → Copy to another environment**:
-{{brand_name}} copies the dev values to the matching production object as a
-new change, with the same approval rules.
+`sales_dev`, `sales_tst`, `sales_stg` and `sales_prd`. Environments run from
+lowest to highest in the order they're listed under **Settings →
+Environments**, and the last one is production. Tags and descriptions move
+between them like this:
+
+- **A change made in production is copied down.** When everything you're
+  saving is in production, **Also make these changes in** starts with every
+  lower environment ticked, so dev, test and stage keep matching production.
+  Untick any environment that should keep its own value this time. Only what
+  you changed is copied: other tags and descriptions that differ in a lower
+  environment stay as they are. Changes through the API or the assistant are
+  copied down too, unless they name the environments themselves (or send
+  `push_down: false`).
+- **A change made lower down moves up one environment at a time.** A change
+  in dev stays in dev until you choose to copy it, so you can test it there.
+  Ticking **tst** then lets you tick **stg**, and ticking **stg** lets you
+  tick **prd**. An environment you can't tick yet is greyed out and says
+  which one to tick first. Unticking one unticks the ones above it. The same
+  rule applies to **Copy to another environment**, the API and the assistant.
+
+To copy an object's current values rather than a new change, open it and
+choose **Details → Copy to another environment**: {{brand_name}} copies its
+tags and description to the matching object in the environments you tick, as
+a new change with the same approval rules.
 
 To make a change in several environments at once, tick them under **Also make
 these changes in** on the **Review and save** step, or in **Edit many tables
 by name**. The preview updates to show the copies, and each environment's own
-approval rules apply. An object whose catalog isn't named by an environment
+approval rules apply. A copy to a catalog this deployment doesn't manage is
+left out, with a warning in the preview, rather than blocking the change. An object whose catalog isn't named by an environment
 pattern (a catalog listed by name, say) has no counterpart: it's changed where
 it is, and the preview warns that the other environments were skipped for it.
 A name pattern with the catalog in braces, such as `{sales}.bronze.*`, already
@@ -481,7 +518,13 @@ Metadata Manager**:
     until one is entered, and previews refuse a blank value from any source.
     Tags that already have a blank value are left as they are; they're only
     checked when someone changes them.
-- **Environments**: which catalogs belong to which environment.
+- **Environments**: which catalogs belong to which environment, listed from
+  lowest to highest; the last one is production.
+- **Copy production changes down** (on by default): a change made in
+  production starts with every lower environment ticked. See
+  [Environments](#environments).
+- **Move changes up one environment at a time** (on by default): copying a
+  change up needs every environment in between.
 - **Exempt tag keys**: keys the reconciler never touches.
   `system.certification_status` is on it, because OmniGuard owns it.
 - **Check access policies in previews**: whether a preview reads the column
@@ -500,6 +543,9 @@ Metadata Manager**:
   **Max columns per request** (200 by default) and **Columns per model call**
   (50 by default) control how a wide table is split up. **House style** adds
   your own notes to the model's instructions, such as "Use British spelling".
+  **Describe new tables automatically** (off by default) and **Tables
+  described automatically per hour** (60 by default) control the automatic
+  descriptions for newly managed tables.
 - **Max objects per change**: 5,000 by default.
 - **Wait after a new table changes**: a new table, or one dropped and
   recreated, is left alone until it has gone this many minutes without

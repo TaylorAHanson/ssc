@@ -981,6 +981,8 @@ class Settings(BaseSettings):
     )
     METADATA_PII_KEYS: List[str] = list(_metadata.get("pii_keys", ["pii"]))
     METADATA_ENVIRONMENTS: List[dict] = copy.deepcopy(_metadata.get("environments", []))
+    METADATA_PUSH_DOWN_DEFAULT: bool = _metadata.get("push_down_default", True)
+    METADATA_PROMOTE_IN_ORDER: bool = _metadata.get("promote_in_order", True)
     METADATA_MAX_OBJECTS_PER_CHANGE: int = _metadata.get("max_objects_per_change", 5000)
     METADATA_ABAC_CHECK: bool = _metadata.get("abac_check", True)
     METADATA_LINT_CHECK: bool = _metadata.get("lint_check", True)
@@ -992,6 +994,8 @@ class Settings(BaseSettings):
     METADATA_AI_DESCRIPTION_MAX_COLUMNS: int = _metadata.get("ai_description_max_columns", 200)
     METADATA_AI_DESCRIPTION_BATCH_SIZE: int = _metadata.get("ai_description_batch_size", 50)
     METADATA_AI_DESCRIPTION_GUIDANCE: str = _metadata.get("ai_description_guidance", "")
+    METADATA_AI_AUTO_DESCRIBE: bool = _metadata.get("ai_auto_describe", False)
+    METADATA_AI_AUTO_DESCRIBE_PER_HOUR: int = _metadata.get("ai_auto_describe_per_hour", 60)
 
     # Requesters can't approve their own requests (any workflow). Platform-wide.
     APPROVALS_DENY_SELF_APPROVAL: bool = True

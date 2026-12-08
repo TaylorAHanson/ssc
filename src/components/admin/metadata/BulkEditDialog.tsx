@@ -6,6 +6,7 @@ import { Textarea } from '../../ui/textarea';
 import { Notice } from '../../rbac/ui';
 import { isPattern, parseSheet, parseTagList, patternOp, patternProblem } from './bulk';
 import { useMetadata } from './context';
+import { defaultTicks, settleTicks } from './envOrder';
 import { TYPE_LABELS, envForCatalog, isRequiredTag, plural, settableKeys, tagProblem } from './format';
 import { ReviewDialog } from './ReviewDialog';
 import { useReviewFlow } from './useReviewFlow';
@@ -44,7 +45,8 @@ export function BulkEditDialog({ onClose, initialPattern = '' }: { onClose: () =
   const [sheet, setSheet] = useState('');
   const [reason, setReason] = useState('');
   const [routing, setRouting] = useState<ApprovalRouting>('request');
-  const [envs, setEnvs] = useState<string[]>([]);
+  // null until someone ticks or unticks one: then it starts from the defaults for the pattern's environment.
+  const [envChoice, setEnvs] = useState<string[] | null>(null);
   const flow = useReviewFlow<ChangeRequest>({
     preview: previewChange,
     submit: (r, idempotencyKey) => submitChange(r, { idempotencyKey }),
@@ -87,6 +89,11 @@ export function BulkEditDialog({ onClose, initialPattern = '' }: { onClose: () =
 
   // {sales}.bronze.* already names every environment, so there's nothing to copy to.
   const everyEnvironment = mode === 'pattern' && pattern.trim().startsWith('{');
+
+  const catalogPart = pattern.trim().split('.')[0] ?? '';
+  const sourceEnv = mode === 'pattern' && catalogPart && !isPattern(catalogPart) ? envForCatalog(config, catalogPart) : null;
+  const sourceEnvs = sourceEnv ? [sourceEnv] : [];
+  const envs = envChoice === null ? defaultTicks(config, sourceEnvs) : settleTicks(config, sourceEnvs, envChoice);
   const sentEnvs = everyEnvironment ? [] : envs;
   const request = (r = reason, route = routing, environments = sentEnvs): ChangeRequest => ({
     ops,
@@ -96,8 +103,6 @@ export function BulkEditDialog({ onClose, initialPattern = '' }: { onClose: () =
   });
   const opsKey = (r: ChangeRequest | null) => (r ? JSON.stringify([r.ops, r.environments ?? []]) : '');
   const stale = flow.state.step === 'preview' && opsKey(flow.state.request) !== opsKey(request());
-  const catalogPart = pattern.trim().split('.')[0] ?? '';
-  const sourceEnv = mode === 'pattern' && catalogPart && !isPattern(catalogPart) ? envForCatalog(config, catalogPart) : null;
   const envPatterns = config.environments.some((e) => e.catalog_pattern);
 
   const close = () => {
@@ -138,7 +143,7 @@ export function BulkEditDialog({ onClose, initialPattern = '' }: { onClose: () =
           ? undefined
           : {
               value: envs,
-              exclude: sourceEnv ? [sourceEnv] : [],
+              exclude: sourceEnvs,
               onChange: (next) => {
                 setEnvs(next);
                 if (flow.state.step === 'preview' && ops.length) flow.start(request(reason, routing, next));

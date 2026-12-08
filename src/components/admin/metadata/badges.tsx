@@ -19,7 +19,7 @@ export function ActorTypeBadge({ type }: { type: ActorType | null | undefined })
 
 export function SourceBadge({ source }: { source: string | null | undefined }) {
   if (!source) return null;
-  return <Badge tone={source === 'revert' ? 'amber' : 'gray'}>{sourceLabel(source)}</Badge>;
+  return <Badge tone={source === 'revert' ? 'amber' : source === 'ai' ? 'indigo' : 'gray'}>{sourceLabel(source)}</Badge>;
 }
 
 export function EnvBadge({ env }: { env: string | null | undefined }) {

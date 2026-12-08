@@ -814,6 +814,19 @@ EDITABLE_FIELDS: List[Dict[str, Any]] = [
          {"key": "approval", "label": "Approval", "type": "select", "required": True,
           "options": ["sensitive", "all"]},
      ]},
+    {"group": "Metadata Manager", "section": "Environments", "key": "METADATA_PUSH_DOWN_DEFAULT",
+     "label": "Copy production changes down", "type": "bool", "requires": ["features.metadata_v2"],
+     "help": "The environment rows run from lowest to highest, and the last one is production. On = a change "
+             "made in production is also made in every lower environment: Review and save starts with them "
+             "ticked, and the editor can untick any of them for that change. API and assistant changes that "
+             "don't name environments are copied down too (send push_down=false or an environments list to "
+             "choose). Only what the change sets is copied, so other differences in lower environments stay."},
+    {"group": "Metadata Manager", "section": "Environments", "key": "METADATA_PROMOTE_IN_ORDER",
+     "label": "Move changes up one environment at a time", "type": "bool", "requires": ["features.metadata_v2"],
+     "help": "On = a change copied to a higher environment must also be copied to every environment in "
+             "between: from dev, stg can only be ticked once tst is, and prd once stg is. Applies to tags and "
+             "descriptions, on Review and save, Copy to another environment, the API and the assistant. "
+             "Copying down to a lower environment is never limited."},
     {"group": "Metadata Manager", "section": "Limits", "key": "METADATA_MAX_OBJECTS_PER_CHANGE",
      "label": "Max objects per change", "type": "int", "min": 1, "max": 100000,
      "requires": ["features.metadata_v2"],
@@ -865,6 +878,18 @@ EDITABLE_FIELDS: List[Dict[str, Any]] = [
      "label": "House style", "type": "textarea", "requires": ["features.metadata_v2"],
      "help": "Optional style notes added to the model's instructions, such as 'Use British spelling' or "
              "'Start with a noun phrase, no trailing full stop'. Blank = concise plain-English descriptions."},
+    {"group": "Metadata Manager", "section": "AI descriptions", "key": "METADATA_AI_AUTO_DESCRIBE",
+     "label": "Describe new tables automatically", "type": "bool", "requires": ["features.metadata_v2"],
+     "help": "On = when a table starts being managed here (adopted) without a description, one is written for "
+             "it and for each of its columns without one, and saved straight away, marked as AI-generated in "
+             "its Activity. If the same table in another environment already has a description, that one is "
+             "copied instead. Needs AI-generated descriptions on. Descriptions typed by a person are never "
+             "replaced. Off by default."},
+    {"group": "Metadata Manager", "section": "AI descriptions", "key": "METADATA_AI_AUTO_DESCRIBE_PER_HOUR",
+     "label": "Tables described automatically per hour", "type": "int", "min": 1, "max": 10000,
+     "requires": ["features.metadata_v2"],
+     "help": "The most tables the automatic descriptions call the model for in an hour, so adopting a whole "
+             "catalog doesn't send thousands of calls at once. The rest wait their turn. Default 60."},
 
     # ===================================================================
     # Control Tower

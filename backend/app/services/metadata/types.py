@@ -26,7 +26,7 @@ SecurableType = Literal[
 RELATION_TYPES: tuple = ("table", "view", "materialized_view", "streaming_table", "metric_view")
 Level = Literal["catalog", "schema", "relation", "column"]
 ActorType = Literal["user", "service_principal", "system"]
-ChangeSource = Literal["ui", "api", "mcp", "agent", "adopt", "import", "system", "revert"]
+ChangeSource = Literal["ui", "api", "mcp", "agent", "adopt", "import", "system", "revert", "ai"]
 ObjectStatus = Literal["active", "deleted"]
 ObjectState = Literal["exists", "pending", "orphaned"]
 ApplyStatus = Literal["pending", "applied", "failed", "skipped"]
@@ -340,6 +340,10 @@ class ChangeRequest(BaseModel):
     reason: str = ""
     # Also apply each op to the same object in these environments (D5).
     environments: List[str] = Field(default_factory=list)
+    # Also apply each op on an object in the top (production) environment to every lower
+    # environment. The API and assistant default it to METADATA_PUSH_DOWN_DEFAULT when the
+    # caller names neither this nor ``environments``; internal callers get False.
+    push_down: bool = False
     # request = the whole change goes to approval if any item needs it; split = commit the
     # direct items and file the rest (an unmanaged object UC has is filed whole when any of its
     # items needs approval); reject = refuse with the reasons.
@@ -836,7 +840,12 @@ class MetadataConfig(BaseModel):
     exempt_keys: List[str]
     key_mode: Literal["open", "known_only"] = "open"
     key_policies: List[KeyPolicy] = Field(default_factory=list)
+    # Lowest to highest; the last is production.
     environments: List[EnvironmentInfo] = Field(default_factory=list)
+    # A production change starts with every lower environment ticked (METADATA_PUSH_DOWN_DEFAULT).
+    push_down_default: bool = True
+    # Copying up needs every environment in between (METADATA_PROMOTE_IN_ORDER).
+    promote_in_order: bool = True
     max_objects_per_change: int = 5000
     min_reason_length: int = 0
     min_justification_length: int = 10

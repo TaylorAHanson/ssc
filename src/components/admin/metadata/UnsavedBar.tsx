@@ -6,6 +6,7 @@ import type { ChangeRequest } from '../../../types/metadata';
 import { Button } from '../../ui/button';
 import { EnvBadge } from './badges';
 import { useMetadata } from './context';
+import { defaultTicks, settleTicks } from './envOrder';
 import { objectLabel, plural } from './format';
 import { objectPath } from './paths';
 import { ReviewDialog } from './ReviewDialog';
@@ -15,7 +16,7 @@ import { useReviewFlow } from './useReviewFlow';
 
 /** "N unsaved changes · Discard · Review and save", pinned to the bottom while anything is unsaved. */
 export function UnsavedBar() {
-  const { bumpRefresh } = useMetadata();
+  const { bumpRefresh, config } = useMetadata();
   const store = useStagingStore();
   const edited = stagedList(store).filter(hasEdits);
   const edits = edited.reduce((n, t) => n + editCount(t), 0);
@@ -54,7 +55,15 @@ export function UnsavedBar() {
             <Button size="sm" variant="ghost" onClick={store.clear} className="text-gray-600">
               Discard
             </Button>
-            <Button size="sm" onClick={() => flow.start(buildChangeRequest(store))}>
+            <Button
+              size="sm"
+              onClick={() => {
+                // Production changes start copied down; a choice made earlier is kept, minus any it no longer allows.
+                const envs = store.environmentsChosen ? settleTicks(config, sourceEnvs, store.environments) : defaultTicks(config, sourceEnvs);
+                store.setEnvironments(envs, store.environmentsChosen);
+                flow.start(buildChangeRequest(useStagingStore.getState()));
+              }}
+            >
               Review and save
             </Button>
           </div>
@@ -91,6 +100,7 @@ export function UnsavedBar() {
               ? {
                   value: store.environments,
                   exclude: sourceEnvs.length === 1 ? sourceEnvs : [],
+                  sources: sourceEnvs,
                   onChange: (envs) => {
                     store.setEnvironments(envs);
                     flow.start(buildChangeRequest(useStagingStore.getState()));

@@ -45,8 +45,10 @@ SOURCE_ADOPT = "adopt"
 SOURCE_IMPORT = "import"
 SOURCE_SYSTEM = "system"
 SOURCE_REVERT = "revert"
+# Written by the model without review: automatic descriptions for newly adopted tables.
+SOURCE_AI = "ai"
 SOURCES = (SOURCE_UI, SOURCE_API, SOURCE_MCP, SOURCE_AGENT, SOURCE_ADOPT, SOURCE_IMPORT, SOURCE_SYSTEM,
-           SOURCE_REVERT)
+           SOURCE_REVERT, SOURCE_AI)
 
 # Event actions.
 EVENT_TAG_SET = "tag_set"
@@ -253,6 +255,25 @@ class MetadataReconcileQueueModel(Base):
     reason: Mapped[str] = Column(String, nullable=False, default="change")
     requested_by: Mapped[Optional[str]] = Column(String, nullable=True)
     change_set_id: Mapped[Optional[str]] = Column(String, nullable=True)
+    attempts: Mapped[int] = Column(Integer, nullable=False, default=0)
+    last_error: Mapped[Optional[str]] = Column(Text, nullable=True)
+    enqueued_at: Mapped[datetime] = Column(DateTime, default=datetime.utcnow)
+    not_before: Mapped[datetime] = Column(DateTime, default=datetime.utcnow)
+
+
+class MetadataDescribeQueueModel(Base):
+    """Adopted tables waiting for automatic descriptions (METADATA_AI_AUTO_DESCRIBE). One row per relation."""
+
+    __tablename__ = "metadata_describe_queue"
+
+    __table_args__ = (
+        UniqueConstraint("fqn_key", name="uq_metadata_describe_queue_fqn"),
+        Index("ix_metadata_describe_queue_not_before", "not_before"),
+    )
+
+    id: Mapped[int] = Column(Integer, primary_key=True, autoincrement=True)
+    # A relation key; its columns are described with it.
+    fqn_key: Mapped[str] = Column(String, nullable=False)
     attempts: Mapped[int] = Column(Integer, nullable=False, default=0)
     last_error: Mapped[Optional[str]] = Column(Text, nullable=True)
     enqueued_at: Mapped[datetime] = Column(DateTime, default=datetime.utcnow)

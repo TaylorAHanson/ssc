@@ -155,3 +155,62 @@ def counterparts(key: ObjectKey) -> Dict[str, ObjectKey]:
 def approval_rule(environment: Optional[str]) -> Literal["sensitive", "all"]:
     env = _find(environment)
     return env.approval if env is not None else "sensitive"
+
+
+# --- Order: lowest to highest, the last row is production ---------------------------------
+
+
+def _index(environment: Optional[str]) -> Optional[int]:
+    wanted = (environment or "").strip().lower()
+    if not wanted:
+        return None
+    return next((i for i, e in enumerate(environments()) if e.key.lower() == wanted), None)
+
+
+def top_environment() -> Optional[str]:
+    """The last ``METADATA_ENVIRONMENTS`` row (production); None with fewer than two environments."""
+    envs = environments()
+    return envs[-1].key if len(envs) > 1 else None
+
+
+def is_top(environment: Optional[str]) -> bool:
+    top = top_environment()
+    return top is not None and (environment or "").strip().lower() == top.lower()
+
+
+def lower_than(environment: Optional[str]) -> List[str]:
+    """Every environment below ``environment``, lowest first; empty for an unknown one."""
+    index = _index(environment)
+    return [] if index is None else [e.key for e in environments()[:index]]
+
+
+def push_down_default() -> bool:
+    """METADATA_PUSH_DOWN_DEFAULT: a production change is also made in every lower environment by default."""
+    return bool(getattr(settings, "METADATA_PUSH_DOWN_DEFAULT", True))
+
+
+def promote_in_order() -> bool:
+    """METADATA_PROMOTE_IN_ORDER: a change moves up one environment at a time."""
+    return bool(getattr(settings, "METADATA_PROMOTE_IN_ORDER", True))
+
+
+def skipped_on_the_way_up(source: Optional[str], targets: List[str]) -> Dict[str, List[str]]:
+    """{target: the environments between ``source`` and it that ``targets`` leaves out}.
+
+    Only targets above ``source`` are checked, and only with METADATA_PROMOTE_IN_ORDER on:
+    copying a dev change to stg also needs tst. Copying down is never limited.
+    """
+    start = _index(source)
+    if start is None or not promote_in_order():
+        return {}
+    envs = environments()
+    wanted = {t.lower() for t in targets}
+    out: Dict[str, List[str]] = {}
+    for target in targets:
+        end = _index(target)
+        if end is None or end <= start + 1:
+            continue
+        missing = [e.key for e in envs[start + 1:end] if e.key.lower() not in wanted]
+        if missing:
+            out[target] = missing
+    return out

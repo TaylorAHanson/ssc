@@ -29,9 +29,15 @@ Unity Catalog matches.
   ("the sales bronze tables everywhere"), put the catalog part in braces:
   `{sales}.bronze.*` matches `sales_dev`, `sales_prd` and the rest.
 - To copy to another environment (for example after testing in dev), pass
-  `environments: ["prd"]` and the same changes apply to the matching objects there.
+  `environments: ["tst"]` and the same changes apply to the matching objects there.
+  Changes move up one environment at a time: copying a dev change to `stg` also needs
+  `tst`, and to `prd` also needs `tst` and `stg`. A `promote_in_order` finding means
+  an environment in between is missing; add it or ask the user.
   Objects without a counterpart there are changed only where they are; mention the
   preview's `no_counterpart` warning if there is one.
+- A change to a production object is also made in every lower environment by
+  default; the preview shows the copies. Tell the user, and pass `push_down: false`
+  only if they want production changed alone.
 
 ## Preview, confirm, then submit
 1. Call `preview_metadata_change` with the `changes` (and the reason once the user has

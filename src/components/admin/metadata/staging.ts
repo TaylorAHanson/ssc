@@ -139,6 +139,8 @@ interface StagingState {
   targets: Record<string, StagedTarget>;
   order: string[];
   environments: string[];
+  /** Someone ticked or unticked an environment; until then Review and save starts from the defaults. */
+  environmentsChosen: boolean;
   routing: ApprovalRouting;
   reason: string;
   setTag: (keys: string[], tagKey: string, value: string | null, seeds?: TargetSeed[]) => void;
@@ -153,7 +155,7 @@ interface StagingState {
   /** After a version conflict: take the current values as the new base, keeping the edits. */
   rebase: (conflicts: VersionConflictItem[]) => void;
   replaceBase: (seed: TargetSeed) => void;
-  setEnvironments: (envs: string[]) => void;
+  setEnvironments: (envs: string[], chosen?: boolean) => void;
   setRouting: (routing: ApprovalRouting) => void;
   setReason: (reason: string) => void;
 }
@@ -178,6 +180,7 @@ export const useStagingStore = create<StagingState>((set) => ({
   targets: {},
   order: [],
   environments: [],
+  environmentsChosen: false,
   routing: 'request',
   reason: '',
   setTag: (keys, tagKey, value, seeds) =>
@@ -251,7 +254,7 @@ export const useStagingStore = create<StagingState>((set) => ({
       delete targets[key];
       return { targets, order: state.order.filter((k) => k !== key) };
     }),
-  clear: () => set({ targets: {}, order: [], reason: '', environments: [] }),
+  clear: () => set({ targets: {}, order: [], reason: '', environments: [], environmentsChosen: false }),
   rebase: (conflicts) =>
     set((state) => {
       const targets = { ...state.targets };
@@ -275,7 +278,7 @@ export const useStagingStore = create<StagingState>((set) => ({
       if (!t) return {};
       return { targets: { ...state.targets, [seed.key]: { ...t, ...seed, declared: t.declared && !seed.managed } } };
     }),
-  setEnvironments: (environments) => set({ environments }),
+  setEnvironments: (environments, chosen = true) => set({ environments, environmentsChosen: chosen }),
   setRouting: (routing) => set({ routing }),
   setReason: (reason) => set({ reason }),
 }));

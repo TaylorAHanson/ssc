@@ -14,7 +14,7 @@ export type SecurableType =
 export const RELATION_TYPES: SecurableType[] = ['table', 'view', 'materialized_view', 'streaming_table', 'metric_view'];
 export type Level = 'catalog' | 'schema' | 'relation' | 'column';
 export type ActorType = 'user' | 'service_principal' | 'system';
-export type ChangeSource = 'ui' | 'api' | 'mcp' | 'agent' | 'adopt' | 'import' | 'system' | 'revert';
+export type ChangeSource = 'ui' | 'api' | 'mcp' | 'agent' | 'adopt' | 'import' | 'system' | 'revert' | 'ai';
 export type ObjectStatus = 'active' | 'deleted';
 export type ObjectState = 'exists' | 'pending' | 'orphaned';
 export type ApplyStatus = 'pending' | 'applied' | 'failed' | 'skipped';
@@ -182,6 +182,8 @@ export interface ChangeRequest {
   ops: ChangeOp[];
   reason?: string;
   environments?: string[];
+  /** Also make changes to production objects in every lower environment. */
+  push_down?: boolean;
   on_approval_needed?: ApprovalRouting;
   idempotency_key?: string | null;
 }
@@ -570,7 +572,12 @@ export interface MetadataConfig {
   exempt_keys: string[];
   key_mode: 'open' | 'known_only';
   key_policies: KeyPolicy[];
+  /** Lowest to highest; the last is production. */
   environments: EnvironmentInfo[];
+  /** A production change starts with every lower environment ticked. Absent from older servers. */
+  push_down_default?: boolean;
+  /** Copying up needs every environment in between. Absent from older servers. */
+  promote_in_order?: boolean;
   max_objects_per_change: number;
   min_reason_length: number;
   min_justification_length: number;

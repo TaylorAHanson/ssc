@@ -185,7 +185,21 @@ def fakes(db, monkeypatch):
     monkeypatch.setattr(settings, "METADATA_MAX_OBJECTS_PER_CHANGE", 500)
     monkeypatch.setattr(settings, "METADATA_MIN_REASON_LENGTH", 0)
     monkeypatch.setattr(settings, "METADATA_ADOPT_MAX_READ_AGE_MINUTES", 0)
+    # The real order (lowest to highest) for the environments the fakes know.
+    monkeypatch.setattr(settings, "METADATA_ENVIRONMENTS",
+                        [{"key": k, "catalog_pattern": "{base}" + v} for k, v in SUFFIXES.items()])
+    monkeypatch.setattr(settings, "METADATA_PUSH_DOWN_DEFAULT", True)
+    monkeypatch.setattr(settings, "METADATA_PROMOTE_IN_ORDER", True)
     return f
+
+
+@pytest.fixture
+def three_envs(fakes, monkeypatch):
+    """dev, tst and prd, lowest to highest."""
+    monkeypatch.setitem(SUFFIXES, "tst", "_tst")
+    monkeypatch.setattr(settings, "METADATA_ENVIRONMENTS", [
+        {"key": k, "catalog_pattern": "{base}_" + k} for k in ("dev", "tst", "prd")])
+    return fakes
 
 
 def op(kind, name=DEV, column=None, **kwargs):
@@ -410,6 +424,70 @@ def test_a_missing_counterpart_skips_that_object_with_a_warning(db, fakes):
     assert sorted(d.item.fqn_key for d in pv.items) == sorted(["main.s.t", DEV_KEY, PRD_KEY])
     assert [(f.code, f.severity, f.fqn_key) for f in pv.findings] == [("no_counterpart", "warn", "main.s.t")]
     assert "prd is skipped for it" in pv.findings[0].message
+
+
+TST_KEY = "sales_tst.bronze.orders"
+PRD = "Sales_Prd.Bronze.Orders"
+
+
+def test_copying_up_past_an_environment_is_denied(db, three_envs):
+    pv = preview(db, op("set_tags", tags={"a": "1"}), environments=["prd"])
+    assert pv.blocked and [f.code for f in pv.findings] == ["promote_in_order"]
+    assert "also copy them to tst" in pv.findings[0].message
+
+    pv = preview(db, op("set_tags", tags={"a": "1"}), environments=["tst", "prd"])
+    assert not pv.blocked
+    assert sorted(d.item.fqn_key for d in pv.items) == sorted([DEV_KEY, TST_KEY, PRD_KEY])
+
+
+def test_copying_up_out_of_order_is_allowed_when_the_rule_is_off(db, three_envs, monkeypatch):
+    monkeypatch.setattr(settings, "METADATA_PROMOTE_IN_ORDER", False)
+    pv = preview(db, op("set_tags", tags={"a": "1"}), environments=["prd"])
+    assert not pv.blocked and sorted(d.item.fqn_key for d in pv.items) == [DEV_KEY, PRD_KEY]
+
+
+def test_copying_down_is_never_limited(db, three_envs):
+    pv = preview(db, op("set_tags", name=PRD, tags={"a": "1"}), environments=["dev"])
+    assert not pv.blocked and sorted(d.item.fqn_key for d in pv.items) == [DEV_KEY, PRD_KEY]
+
+
+def test_push_down_copies_a_production_change_to_every_lower_environment(db, three_envs):
+    result = submit(db, op("set_tags", name=PRD, tags={"tier": "gold"}), push_down=True)
+    assert sorted(d.item.fqn_key for d in result.preview.items) == sorted([PRD_KEY, TST_KEY, DEV_KEY])
+    assert {d.item.fqn_key: d.item.copied_from for d in result.preview.items}[DEV_KEY] == "prd"
+    assert desired(db, DEV_KEY).tags == {"tier": "gold"}
+
+
+def test_push_down_leaves_changes_in_lower_environments_alone(db, three_envs):
+    pv = preview(db, op("set_tags", tags={"tier": "gold"}), push_down=True)
+    assert [d.item.fqn_key for d in pv.items] == [DEV_KEY]
+
+
+def test_push_down_skips_catalogs_this_deployment_does_not_manage(db, three_envs, monkeypatch):
+    monkeypatch.setattr(settings, "METADATA_RECONCILE_CATALOGS", ["*_prd", "*_tst"])
+    pv = preview(db, op("set_tags", name=PRD, tags={"a": "1"}), push_down=True)
+    assert not pv.blocked
+    assert sorted(d.item.fqn_key for d in pv.items) == [PRD_KEY, TST_KEY]
+    assert [(f.code, f.severity) for f in pv.findings] == [("copy_outside_managed_catalogs", "warn")]
+    assert "sales_dev" in pv.findings[0].message
+
+
+def test_the_api_default_turns_push_down_on_only_when_the_caller_names_neither(three_envs, monkeypatch):
+    plain = ChangeRequest.model_validate({"ops": [{"op": "set_tags", "name": PRD, "tags": {"a": "1"}}]})
+    assert changes.with_default_push_down(plain).push_down is True
+    for extra in ({"environments": []}, {"push_down": False}, {"environments": ["dev"]}):
+        named = ChangeRequest.model_validate({"ops": [{"op": "set_tags", "name": PRD, "tags": {"a": "1"}}], **extra})
+        assert changes.with_default_push_down(named).push_down is False
+    monkeypatch.setattr(settings, "METADATA_PUSH_DOWN_DEFAULT", False)
+    assert changes.with_default_push_down(plain).push_down is False
+
+
+def test_promote_up_past_an_environment_is_denied(db, three_envs):
+    submit(db, op("set_tags", tags={"tier": "gold"}))
+    pv = changes.preview_promote(db, PromoteRequest(name=DEV, to_environments=["prd"]), JANE)
+    assert pv.blocked and [f.code for f in pv.findings] == ["promote_in_order"]
+    pv = changes.preview_promote(db, PromoteRequest(name=DEV, to_environments=["tst"]), JANE)
+    assert not pv.blocked
 
 
 def test_missing_counterparts_in_one_catalog_collapse_into_one_warning(db, fakes):
