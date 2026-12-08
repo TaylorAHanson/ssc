@@ -5,15 +5,19 @@ Admins list each SP once under Admin -> Settings -> Service Principals (a name,
 the client-id / client-secret KEY names in the install-wide secret scope, and
 what it's for), and a feature picks one by name instead of carrying its own
 key names. Secret values and grants stay in Databricks; the app's own SP needs
-READ on the scope (``TARGET_WORKSPACE_SP_SECRET_SCOPE``), as for target workspaces.
+READ on the scope (``TARGET_WORKSPACE_SP_SECRET_SCOPE``, set on the same page).
 
-Used today by the Access Rules exports (``RBAC_EXPORT_SERVICE_PRINCIPAL``), so a
-dedicated SP can hold write access to the export volumes instead of the app's.
-:func:`usage` lists which identity each part of the app uses, for the settings page.
+Used by the Access Rules exports (``RBAC_EXPORT_SERVICE_PRINCIPAL``), so a
+dedicated SP can hold write access to the export volumes instead of the app's,
+and by each workspace on the same page (``WORKSPACE_SERVICE_PRINCIPALS``), whose
+SP OmniGuard, preview features and governance sign in as there (see
+``app.core.workspaces``). :func:`usage` lists which identity each part of the
+app uses, for the settings page.
 
-A named SP never falls back to the app's SP: if its secrets can't be read the
-caller gets :class:`ServicePrincipalError`, so a misconfiguration fails loudly
-instead of quietly writing as a different identity.
+A named SP never falls back to the app's SP here: if its secrets can't be read
+the caller gets :class:`ServicePrincipalError`, so a misconfiguration fails
+loudly instead of quietly writing as a different identity. (Workspace
+connections in ``app.core.workspaces`` keep their older, logged fallback.)
 """
 from __future__ import annotations
 
@@ -112,7 +116,7 @@ def credentials(name: str) -> Tuple[str, str]:
     scope = _scope()
     if not scope:
         raise ServicePrincipalError(
-            "No secret scope is set. Set Secret scope under Admin → Settings → Target Workspaces; "
+            f"No secret scope is set. Set Secret scope under {SETTINGS_PATH}; "
             "named service principals read their keys from it.")
     return _read_secret(scope, sp.client_id_key), _read_secret(scope, sp.client_secret_key)
 
@@ -164,20 +168,23 @@ def check(name: str) -> CheckResult:
 
 # --- Who uses which identity ----------------------------------------------------
 
-def _target_label(ws: Dict[str, Any]) -> Tuple[str, str]:
-    """``(identity, kind)`` for a target-workspace row, naming the SP list entry when the keys match one."""
-    cid, csec = (ws.get("client_id_key") or "").strip(), (ws.get("client_secret_key") or "").strip()
-    if not cid or not csec:
-        return APP_SP_LABEL, "app"
-    match = next((sp for sp in configured() if sp.client_id_key == cid and sp.client_secret_key == csec), None)
-    if match:
-        return f"{match.name} (from the list)", "named"
-    return f"Its own keys: {cid} / {csec}", "target"
+WORKSPACES_PATH = f"{SETTINGS_PATH} → Workspaces"
+
+
+def _workspace_label(ws: Dict[str, Any]) -> Tuple[str, str, bool, str]:
+    """``(identity, kind, ok, problem)`` for a workspace row on the Service Principals page."""
+    sp_name = str(ws.get("service_principal") or "").strip()
+    if not sp_name:
+        return APP_SP_LABEL, "app", True, ""
+    if get(sp_name) is None:
+        return (APP_SP_LABEL, "app", False,
+                f'"{sp_name}" isn\'t in the list above, so the app\'s service principal is used.')
+    return sp_name, "named", True, ""
 
 
 def usage() -> List[Dict[str, Any]]:
     """Which identity each part of the app runs as. Read from settings only; no secrets are read."""
-    from app.core.workspaces import _configured_target_workspaces
+    from app.core.workspaces import _configured_target_workspaces, monitored_workspace_names
 
     rows: List[Dict[str, Any]] = []
 
@@ -201,24 +208,30 @@ def usage() -> List[Dict[str, Any]]:
 
     targets = _configured_target_workspaces()
     by_name = {str(ws.get("name") or ""): ws for ws in targets}
+    monitored = monitored_workspace_names()
     for ws in targets:
-        identity, kind = _target_label(ws)
+        identity, kind, ok, problem = _workspace_label(ws)
+        name = str(ws.get("name") or "(unnamed)")
+        scanned = not monitored or name in monitored
         rows.append({
-            "feature": f"Target workspace {ws.get('name') or '(unnamed)'}",
-            "detail": "OmniGuard scans, preview features, workspace checks and dashboard names in that workspace.",
-            "identity": identity, "kind": kind, "ok": True, "problem": "",
-            "configured_in": "Admin → Settings → Target Workspaces",
+            "feature": f"Workspace {name}",
+            "detail": ("Monitored by OmniGuard. " if scanned else "Not monitored by OmniGuard. ")
+            + "Also used for preview features, workspace checks and dashboard names in that workspace.",
+            "identity": identity, "kind": kind, "ok": ok, "problem": problem,
+            "configured_in": WORKSPACES_PATH,
         })
 
     cert = (getattr(settings, "SENTINEL_DATA_CERT_WORKSPACE", "") or "").strip()
     gov_identity, gov_kind, gov_ok, gov_problem = APP_SP_LABEL, "app", True, ""
     if cert:
-        ws = by_name.get(cert)
+        ws = by_name.get(cert) or next(
+            (w for w in targets if str(w.get("host") or "").rstrip("/") == cert.rstrip("/")), None)
         if ws is None:
-            gov_ok, gov_problem = False, f'"{cert}" isn\'t a target workspace, so the app\'s service principal is used.'
+            gov_ok, gov_problem = False, (
+                f'"{cert}" isn\'t a workspace on this page, so the app\'s service principal is used.')
         else:
-            gov_identity, gov_kind = _target_label(ws)
-            gov_identity = f"{gov_identity}, via target workspace {cert}"
+            gov_identity, gov_kind, gov_ok, gov_problem = _workspace_label(ws)
+            gov_identity = f"{gov_identity}, via workspace {ws.get('name') or cert}"
     rows.append({
         "feature": "Governance",
         "detail": "Data certification, Metadata Manager tag and comment changes, and the data catalog and lineage sync.",

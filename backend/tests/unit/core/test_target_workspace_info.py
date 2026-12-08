@@ -1,4 +1,4 @@
-"""Listing target workspaces reads config only; credentials resolve only on connect."""
+"""Listing registered workspaces reads config only; credentials resolve only on connect."""
 import asyncio
 
 import pytest
@@ -7,19 +7,21 @@ from app.core import workspaces as ws
 from app.services import workspace_cache
 from app.tools.self_service.get_target_workspaces import get_target_workspaces as list_tool
 
-TARGETS = {
-    "target_workspaces": [
-        {
-            "name": "prod-a", "host": "https://A.cloud.databricks.com/", "environment": "prod",
-            "client_id_key": "sp_a_id", "client_secret_key": "sp_a_secret",
-        },
-        {
-            "name": "enterprise-hub", "host": "https://hub.cloud.databricks.com",
-            "environment": "prod", "client_id_key": "sp_hub_id",
-            "client_secret_key": "sp_hub_secret",
-        },
-    ],
-}
+SPS = [
+    {"name": "sp-a", "client_id_key": "sp_a_id", "client_secret_key": "sp_a_secret"},
+    {"name": "sp-hub", "client_id_key": "sp_hub_id", "client_secret_key": "sp_hub_secret"},
+]
+WORKSPACES = [
+    {"name": "prod-a", "host": "https://A.cloud.databricks.com/", "environment": "prod", "service_principal": "sp-a"},
+    {"name": "enterprise-hub", "host": "https://hub.cloud.databricks.com", "environment": "prod",
+     "service_principal": "sp-hub"},
+]
+
+
+def _targets(monkeypatch, workspaces=WORKSPACES):
+    monkeypatch.setattr(ws.settings, "SERVICE_PRINCIPALS", [dict(sp) for sp in SPS])
+    monkeypatch.setattr(ws.settings, "WORKSPACE_SERVICE_PRINCIPALS", [dict(w) for w in workspaces])
+    monkeypatch.setattr(ws.settings, "SENTINEL_MONITORED_WORKSPACES", [])
 
 
 @pytest.fixture
@@ -44,7 +46,7 @@ def no_cache(monkeypatch):
 
 
 def test_listing_reads_no_secrets(monkeypatch, secret_reads, no_cache):
-    monkeypatch.setattr(ws, "_yaml_config", TARGETS)
+    _targets(monkeypatch)
 
     infos = ws.get_target_workspace_info()
 
@@ -56,7 +58,7 @@ def test_listing_reads_no_secrets(monkeypatch, secret_reads, no_cache):
 
 
 def test_listing_enriches_from_the_cache_by_normalized_host(monkeypatch, secret_reads):
-    monkeypatch.setattr(ws, "_yaml_config", TARGETS)
+    _targets(monkeypatch)
     monkeypatch.setattr(workspace_cache, "cached_by_host", lambda: {
         "a.cloud.databricks.com": {"workspace_id": "111", "status": "RUNNING"},
     })
@@ -69,7 +71,7 @@ def test_listing_enriches_from_the_cache_by_normalized_host(monkeypatch, secret_
 
 
 def test_unreadable_cache_still_lists(monkeypatch, secret_reads):
-    monkeypatch.setattr(ws, "_yaml_config", TARGETS)
+    _targets(monkeypatch)
 
     def boom():
         raise RuntimeError("db down")
@@ -80,14 +82,14 @@ def test_unreadable_cache_still_lists(monkeypatch, secret_reads):
 
 
 def test_enrich_false_skips_the_cache(monkeypatch, secret_reads):
-    monkeypatch.setattr(ws, "_yaml_config", TARGETS)
+    _targets(monkeypatch)
     monkeypatch.setattr(workspace_cache, "cached_by_host", lambda: pytest.fail("cache read"))
 
     assert len(ws.get_target_workspace_info(enrich=False)) == 2
 
 
 def test_no_targets_falls_back_to_the_home_workspace(monkeypatch, secret_reads, no_cache):
-    monkeypatch.setattr(ws, "_yaml_config", {})
+    _targets(monkeypatch, [])
     monkeypatch.setattr(ws.settings, "DATABRICKS_HOST", "https://home.cloud.databricks.com")
     monkeypatch.setattr(ws.settings, "ENVIRONMENT", "dev")
 
@@ -99,7 +101,7 @@ def test_no_targets_falls_back_to_the_home_workspace(monkeypatch, secret_reads, 
 
 
 def test_the_agent_tool_lists_without_reading_secrets(monkeypatch, secret_reads):
-    monkeypatch.setattr(ws, "_yaml_config", TARGETS)
+    _targets(monkeypatch)
     monkeypatch.setattr(workspace_cache, "cached_by_host", lambda: {
         "hub.cloud.databricks.com": {"workspace_id": "222", "status": "RUNNING"},
     })
@@ -115,7 +117,7 @@ def test_the_agent_tool_lists_without_reading_secrets(monkeypatch, secret_reads)
 
 
 def test_get_workspace_config_resolves_only_the_match(monkeypatch, secret_reads):
-    monkeypatch.setattr(ws, "_yaml_config", TARGETS)
+    _targets(monkeypatch)
 
     by_name = ws.get_workspace_config("enterprise-hub")
     assert by_name.client_id == "value-of-sp_hub_id"
@@ -128,7 +130,7 @@ def test_get_workspace_config_resolves_only_the_match(monkeypatch, secret_reads)
 
 
 def test_full_resolution_still_reads_every_workspace(monkeypatch, secret_reads):
-    monkeypatch.setattr(ws, "_yaml_config", TARGETS)
+    _targets(monkeypatch)
 
     resolved = ws.get_target_workspaces()
 

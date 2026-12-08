@@ -42,7 +42,7 @@ export function Allowlist() {
     loadEntries();
     getTargetWorkspaces()
       .then(res => setTargetWorkspaces(res.workspaces || []))
-      .catch(err => console.error('Failed to load target workspaces:', err));
+      .catch(err => console.error('Failed to load monitored workspaces:', err));
   }, []);
 
   const resetForm = () => {
@@ -190,7 +190,7 @@ export function Allowlist() {
                     )}
                   </select>
                   <p className="text-[11px] text-gray-500">
-                    Must match a target workspace name so OmniGuard applies this exception when it scans that workspace.
+                    Must match a monitored workspace name so OmniGuard applies this exception when it scans that workspace.
                   </p>
                 </div>
                 <div className="space-y-2">

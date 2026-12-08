@@ -4,7 +4,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from pydantic import BaseModel
 
-from app.core.config import _yaml_config, settings
+from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -22,7 +22,7 @@ class WorkspaceConfig(BaseModel):
     client_secret: Optional[str] = None
     token: Optional[str] = None
     # Where the credentials came from (diagnostic only, never a secret value):
-    # "workspace_sp:<scope>" | "global_default" | "none". Lets
+    # "service_principal:<name>" | "global_default" | "none". Lets
     # `ping_workspaces`/logs show which SP a workspace resolved to without
     # exposing the secret.
     credential_source: Optional[str] = None
@@ -32,7 +32,7 @@ class WorkspaceConfig(BaseModel):
 
 
 class TargetWorkspaceInfo(BaseModel):
-    """A configured target workspace without credentials, for listing and pickers.
+    """A registered workspace without credentials, for listing and pickers.
 
     Has no credential fields, so it can't be handed to a client by mistake;
     resolve a :class:`WorkspaceConfig` with :func:`get_workspace_config` to
@@ -95,11 +95,14 @@ def _read_secret(scope: Optional[str], key: Optional[str]) -> Optional[str]:
     return value
 
 
+SETTINGS_PATH = "Admin -> Settings -> Service Principals"
+
+
 def _target_scope() -> str:
-    """The single, install-wide secret scope holding every target-workspace SP.
+    """The single, install-wide secret scope holding every named service principal.
 
     Sourced from ``settings.TARGET_WORKSPACE_SP_SECRET_SCOPE`` — set in
-    databricks.yml or edited live under Admin -> Settings -> Target Workspaces.
+    databricks.yml or edited live under Admin -> Settings -> Service Principals.
     The app's own SP must have READ on this scope.
     """
     return getattr(settings, "TARGET_WORKSPACE_SP_SECRET_SCOPE", "") or ""
@@ -110,16 +113,17 @@ def _resolve_credentials(
 ) -> Tuple[Optional[str], Optional[str], Optional[str], str]:
     """Resolve ``(client_id, client_secret, token, source)`` for one workspace.
 
-    Model: one secret scope per installation, and each workspace names the
-    secret KEYS of the service principal it uses inline (``client_id_key`` /
-    ``client_secret_key``). Workspaces that share an SP reference the same key
-    names. A workspace that leaves them blank falls back to the app's own
-    SP / PAT (``settings.DATABRICKS_*``).
+    Model: one secret scope per installation, one list of named service
+    principals (each naming its client-id / client-secret KEYS in that scope),
+    and each workspace picks one of them by name (``service_principal``).
+    Workspaces that share an SP pick the same name. A workspace with no SP
+    assigned uses the app's own SP / PAT (``settings.DATABRICKS_*``).
     """
+    from app.core import service_principals
+
     name = ws.get("name", "unknown")
     scope = _target_scope()
-    cid_key = ws.get("client_id_key")
-    csec_key = ws.get("client_secret_key")
+    sp_name = str(ws.get("service_principal") or "").strip()
 
     def _global_default(reason: str):
         """Fall back to the app's own SP / PAT, saying loudly WHY.
@@ -136,9 +140,8 @@ def _resolve_credentials(
             "Workspace '%s': falling back to the app's OWN service principal "
             "(global_default) — %s. App client_id=%s. If this workspace needs its "
             "OWN service principal, this will FAIL auth against a different "
-            "account/host; set client_id_key/client_secret_key + the secret scope "
-            "under Admin -> Settings -> Target Workspaces.",
-            name, reason, (app_cid[:4] + "***") if app_cid else "UNSET",
+            "account/host; assign one and set the secret scope under %s.",
+            name, reason, (app_cid[:4] + "***") if app_cid else "UNSET", SETTINGS_PATH,
         )
         return (
             app_cid,
@@ -147,10 +150,17 @@ def _resolve_credentials(
             "global_default",
         )
 
+    if not sp_name:
+        return _global_default("no service principal is assigned to this workspace")
+    sp = service_principals.get(sp_name)
+    if sp is None:
+        return _global_default(f"its service principal {sp_name!r} is not on the service principal list")
     if not scope:
         return _global_default("no TARGET_WORKSPACE_SP_SECRET_SCOPE is configured")
+    cid_key = sp.client_id_key
+    csec_key = sp.client_secret_key
     if not cid_key:
-        return _global_default(f"no client_id_key is set for this workspace (scope={scope})")
+        return _global_default(f"service principal {sp_name!r} has no client ID key (scope={scope})")
 
     cid = _read_secret(scope, cid_key)
     if not cid:
@@ -172,15 +182,49 @@ def _resolve_credentials(
         )
 
     logger.info(
-        "Workspace '%s': resolved a DEDICATED service principal from scope=%s "
+        "Workspace '%s': resolved service principal '%s' from scope=%s "
         "(client_id_key=%s -> client_id=%s***, client_secret_key=%s -> %s).",
-        name, scope, cid_key, cid[:4], csec_key, "present" if csec else "MISSING",
+        name, sp_name, scope, cid_key, cid[:4], csec_key, "present" if csec else "MISSING",
     )
-    return cid, csec, None, f"workspace_sp:{scope}"
+    return cid, csec, None, f"service_principal:{sp_name}"
 
 
 def _configured_target_workspaces() -> List[Dict[str, Any]]:
-    return _yaml_config.get("target_workspaces", []) or []
+    """The workspaces registered under Admin -> Settings -> Service Principals -> Workspaces."""
+    rows = getattr(settings, "WORKSPACE_SERVICE_PRINCIPALS", None) or []
+    return [r for r in rows if isinstance(r, dict) and r.get("host")]
+
+
+def monitored_workspace_names() -> List[str]:
+    """The names ticked under Admin -> Settings -> OmniGuard -> Monitored workspaces (may be empty)."""
+    names = getattr(settings, "SENTINEL_MONITORED_WORKSPACES", None) or []
+    return [str(n).strip() for n in names if str(n).strip()]
+
+
+def filter_monitored(workspaces: List[Any]) -> List[Any]:
+    """The workspaces OmniGuard scans, out of ``workspaces`` (configs, infos or rows, all with a name).
+
+    Nothing ticked = all of them (as before workspaces could be picked), and so
+    is the home-workspace fallback used while none is registered. Ticked names
+    that aren't among them are skipped with a warning; if none is, nothing is
+    scanned rather than everything, so auto-enforcement never reaches a
+    workspace nobody picked.
+    """
+    wanted = monitored_workspace_names()
+    if not wanted or not _configured_target_workspaces():
+        return list(workspaces)
+
+    def _name(w: Any) -> str:
+        return str(w.get("name") if isinstance(w, dict) else getattr(w, "name", ""))
+
+    picked = [w for w in workspaces if _name(w) in wanted]
+    missing = sorted(set(wanted) - {_name(w) for w in picked})
+    if missing:
+        logger.warning(
+            "OmniGuard: monitored workspace(s) %s are not registered under %s and are skipped.",
+            missing, SETTINGS_PATH,
+        )
+    return picked
 
 
 def _build_workspace_config(ws: Dict[str, Any]) -> WorkspaceConfig:
@@ -221,14 +265,15 @@ def _default_workspace_config() -> Optional[WorkspaceConfig]:
 
 def get_target_workspaces() -> List[WorkspaceConfig]:
     """
-    Get the configured target workspaces (Admin -> Settings -> Target Workspaces,
-    seeded by default_config.target_workspaces). Falls back to the default
-    workspace in settings if none are configured.
+    Get every registered workspace (Admin -> Settings -> Service Principals ->
+    Workspaces). Falls back to the default workspace in settings if none are
+    registered.
 
     Each workspace's credentials are resolved via :func:`_resolve_credentials`
-    using the install-wide secret scope + the workspace's inline SP key names.
-    Only call this when you're about to connect to every workspace; to list or
-    pick one, use :func:`get_target_workspace_info`, which reads no secrets.
+    from the named service principal assigned to it. Only call this when you're
+    about to connect to every workspace; to list or pick one, use
+    :func:`get_target_workspace_info`, which reads no secrets. OmniGuard scans
+    :func:`get_monitored_workspaces` instead.
     """
     workspaces = [_build_workspace_config(ws) for ws in _configured_target_workspaces()]
 
@@ -241,14 +286,36 @@ def get_target_workspaces() -> List[WorkspaceConfig]:
     return workspaces
 
 
+def get_monitored_workspaces() -> List[WorkspaceConfig]:
+    """The workspaces OmniGuard scans, with credentials resolved (reads secrets).
+
+    The registered workspaces ticked under OmniGuard (all of them when none is
+    ticked); the app's home workspace when none is registered at all.
+    """
+    if not _configured_target_workspaces():
+        return get_target_workspaces()
+    return [_build_workspace_config(ws) for ws in filter_monitored(_configured_target_workspaces())]
+
+
 def get_target_workspace_info(enrich: bool = True) -> List[TargetWorkspaceInfo]:
-    """The configured target workspaces' names and hosts, without credentials.
+    """The registered workspaces' names and hosts, without credentials.
 
     Reads config only, never the secret scope, so it costs no network calls.
     Same list and fallback as :func:`get_target_workspaces`. With ``enrich``,
     adds ``workspace_id`` / ``status`` from the cached account workspace list
     (one local DB read; skipped quietly if the cache is off or unreadable).
     """
+    return _workspace_infos(_configured_target_workspaces(), enrich)
+
+
+def get_monitored_workspace_info(enrich: bool = True) -> List[TargetWorkspaceInfo]:
+    """:func:`get_monitored_workspaces` without credentials (reads no secrets)."""
+    if not _configured_target_workspaces():
+        return get_target_workspace_info(enrich)
+    return _workspace_infos(filter_monitored(_configured_target_workspaces()), enrich)
+
+
+def _workspace_infos(rows: List[Dict[str, Any]], enrich: bool) -> List[TargetWorkspaceInfo]:
     infos = [
         TargetWorkspaceInfo(
             name=ws.get("name", "unknown"),
@@ -256,9 +323,9 @@ def get_target_workspace_info(enrich: bool = True) -> List[TargetWorkspaceInfo]:
             environment=ws.get("environment", "unknown"),
             workspace_type=resolve_workspace_type(ws.get("name", "unknown"), ws.get("type")),
         )
-        for ws in _configured_target_workspaces()
+        for ws in rows
     ]
-    if not infos:
+    if not infos and not _configured_target_workspaces():
         default = _default_workspace_config()
         if default is not None:
             infos.append(
@@ -333,8 +400,8 @@ def get_governance_uc_provider():
 
     Unity Catalog is account-level, so these jobs aren't tied to a workspace, but
     they DO need an identity that holds ``BROWSE`` on the governed catalogs.
-    That identity is the same one used for data certification: the SP of the
-    ``SENTINEL_DATA_CERT_WORKSPACE`` target workspace. We authenticate as that SP
+    That identity is the same one used for data certification: the SP assigned
+    to the ``SENTINEL_DATA_CERT_WORKSPACE`` workspace. We authenticate as that SP
     but stay pinned to the **home host + home warehouse** (the home workspace can
     see the whole metastore and is where ``DATABRICKS_WAREHOUSE_ID`` lives).
 
@@ -444,6 +511,18 @@ def uc_client_for(obo_token: Optional[str]):
     )
 
 
+def get_registered_workspace_config(host_or_name: str) -> Optional[WorkspaceConfig]:
+    """A registered workspace by host URL or name, credentials resolved; None if it isn't registered.
+
+    Unlike :func:`get_workspace_config` there is no fallback to the app's credentials.
+    """
+    wanted_host = (host_or_name or "").rstrip("/")
+    for ws in _configured_target_workspaces():
+        if (ws.get("host") or "").rstrip("/") == wanted_host or ws.get("name", "unknown") == host_or_name:
+            return _build_workspace_config(ws)
+    return None
+
+
 def get_workspace_config(host_or_name: str) -> Optional[WorkspaceConfig]:
     """
     Get the configuration for a specific workspace by host URL or name.
@@ -452,9 +531,9 @@ def get_workspace_config(host_or_name: str) -> Optional[WorkspaceConfig]:
     """
     wanted_host = host_or_name.rstrip("/")
     configured = _configured_target_workspaces()
-    for ws in configured:
-        if (ws.get("host") or "").rstrip("/") == wanted_host or ws.get("name", "unknown") == host_or_name:
-            return _build_workspace_config(ws)
+    registered = get_registered_workspace_config(host_or_name)
+    if registered is not None:
+        return registered
     if not configured:
         default = _default_workspace_config()
         if default is not None and (

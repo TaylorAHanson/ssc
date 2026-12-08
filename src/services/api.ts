@@ -491,6 +491,8 @@ export interface SettingColumn {
   label: string;
   type: 'string' | 'int' | 'bool' | 'select';
   options?: string[];
+  /** A select whose choices are the names in another (collection) setting; `options` is filled in. */
+  options_from?: string;
   required?: boolean;
   placeholder?: string;
   help?: string;
@@ -545,13 +547,18 @@ export interface SettingField {
   min?: number;
   max?: number;
   options?: string[];
-  /** A select whose choices are the names in another (collection) setting, e.g. SERVICE_PRINCIPALS. */
+  /**
+   * A select (or string_list, shown as checkboxes) whose choices are the names in another (collection)
+   * setting, e.g. SERVICE_PRINCIPALS.
+   */
   options_from?: string;
   /** Label for a select's blank choice. */
   placeholder?: string;
   // Present when type === 'collection'.
   columns?: SettingColumn[];
   add_label?: string;
+  /** A collection with its own editor instead of the generic table: 'workspaces' = the workspace list. */
+  editor?: 'workspaces';
   // Present when type === 'catalog': which visual editor to render.
   kind?: 'community_links' | 'embedded_apps';
   /** Optional sub-heading within the group's page. */
@@ -641,8 +648,8 @@ export interface ServicePrincipalUsageRow {
   feature: string;
   detail: string;
   identity: string;
-  /** named = from the Service principals list; target = a target workspace's own keys; app = the app's SP; user = the signed-in person. */
-  kind: 'named' | 'target' | 'app' | 'user';
+  /** named = from the Service principals list; app = the app's SP; user = the signed-in person. */
+  kind: 'named' | 'app' | 'user';
   ok: boolean;
   problem: string;
   configured_in: string;
@@ -672,6 +679,28 @@ async function settingsJson<T>(response: Response, what: string): Promise<T> {
 export async function getServicePrincipalUsage(): Promise<ServicePrincipalUsage> {
   const response = await fetch(`${API_BASE_URL}/settings/service-principals/usage`, { headers: getHeaders() });
   return settingsJson(response, 'load service principal usage');
+}
+
+/** One workspace from the account's cached workspace list. */
+export interface AccountWorkspace {
+  workspace_id: string | null;
+  workspace_name: string | null;
+  workspace_url: string;
+  status: string | null;
+}
+
+export interface AssignableWorkspaces {
+  /** Off when Data Catalog → Cache the account's workspace list is off. */
+  cache_enabled: boolean;
+  synced_at: string | null;
+  error: string;
+  workspaces: AccountWorkspace[];
+}
+
+/** The account's workspaces to assign service principals to (the cached list; never a live query). */
+export async function getAssignableWorkspaces(): Promise<AssignableWorkspaces> {
+  const response = await fetch(`${API_BASE_URL}/settings/service-principals/workspaces`, { headers: getHeaders() });
+  return settingsJson(response, 'load the workspace list');
 }
 
 /** Read a saved service principal's secrets and sign in as it. */

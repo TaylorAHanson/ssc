@@ -7,7 +7,6 @@ import { errorMessage } from '../../lib/errors';
 
 const KIND_STYLE: Record<ServicePrincipalUsageRow['kind'], { icon: typeof KeyRound; className: string }> = {
   named: { icon: KeyRound, className: 'bg-indigo-50 text-indigo-700 ring-indigo-200' },
-  target: { icon: ServerCog, className: 'bg-amber-50 text-amber-800 ring-amber-200' },
   app: { icon: ServerCog, className: 'bg-gray-100 text-gray-700 ring-gray-200' },
   user: { icon: User, className: 'bg-emerald-50 text-emerald-700 ring-emerald-200' },
 };

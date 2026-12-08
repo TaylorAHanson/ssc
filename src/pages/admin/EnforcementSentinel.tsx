@@ -397,7 +397,7 @@ export function EnforcementSentinel() {
     const handleRunSentinel = async () => {
         setIsRunning(true);
         try {
-            // '__all__' => scan every target workspace (empty list); otherwise
+            // '__all__' => scan every monitored workspace (empty list); otherwise
             // scope to the single selected workspace by name.
             const workspaces = workspaceSel === '__all__' ? [] : [workspaceSel];
             await api.createRequest('enforcement_sentinel', 'Manual OmniGuard Run', environment, {
@@ -571,7 +571,7 @@ export function EnforcementSentinel() {
                                                     }}
                                                     className="flex h-8 w-full rounded-md border border-input bg-white px-2 py-1 text-xs ring-offset-background focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                                                 >
-                                                    <option value="__all__">All target workspaces</option>
+                                                    <option value="__all__">All monitored workspaces</option>
                                                     {targetWorkspaces.map(w => (
                                                         <option key={w.name} value={w.name}>
                                                             {w.name}{w.environment ? ` (${w.environment})` : ''}
@@ -580,8 +580,8 @@ export function EnforcementSentinel() {
                                                 </select>
                                                 <p className="text-[11px] text-gray-500 leading-relaxed">
                                                     Scopes the <span className="font-medium text-gray-700">apps &amp; platform governance</span> policies
-                                                    (clusters, jobs, warehouses, dashboards, etc.). <span className="font-medium text-gray-700">All target workspaces</span> runs
-                                                    one aggregated scan across every configured workspace. Data certification is Unity Catalog&ndash;scoped and always
+                                                    (clusters, jobs, warehouses, dashboards, etc.). <span className="font-medium text-gray-700">All monitored workspaces</span> runs
+                                                    one aggregated scan across the workspaces picked under Settings → OmniGuard → Monitored workspaces. Data certification is Unity Catalog&ndash;scoped and always
                                                     runs once against the configured certification workspace, regardless of this selection.
                                                 </p>
                                             </div>

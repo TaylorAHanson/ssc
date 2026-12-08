@@ -35,6 +35,14 @@ from app.services.rbac.layout import SECURABLE_TYPES as RBAC_SECURABLE_TYPES
 
 logger = logging.getLogger(__name__)
 
+# The workspaces the app works in, each with its assigned service principal
+# (Service Principals page), and the subset OmniGuard scans (OmniGuard page).
+WORKSPACE_ASSIGNMENTS_KEY = "WORKSPACE_SERVICE_PRINCIPALS"
+MONITORED_WORKSPACES_KEY = "SENTINEL_MONITORED_WORKSPACES"
+# Retired: workspaces with their SP key names inline (the old Target Workspaces
+# page). A saved one is migrated once by ``migrate_target_workspaces``.
+LEGACY_TARGET_WORKSPACES_KEY = "collection:target_workspaces"
+
 
 # ---------------------------------------------------------------------------
 # Field specifications
@@ -526,6 +534,17 @@ EDITABLE_FIELDS: List[Dict[str, Any]] = [
     # Watch Tower
     # ===================================================================
     # --- OmniGuard ------------------------------------------------------
+    # Which workspaces it scans; their service principals are assigned on the
+    # Service Principals page, so this only picks names from that list.
+    {"group": "OmniGuard", "section": "Workspaces", "key": "SENTINEL_MONITORED_WORKSPACES",
+     "label": "Monitored workspaces", "type": "string_list", "options_from": "WORKSPACE_SERVICE_PRINCIPALS",
+     "requires": ["features.sentinel"],
+     "placeholder": "None ticked: OmniGuard scans every workspace listed.",
+     "help": "The workspaces OmniGuard scans on its schedule and by default when you run a scan. The list is "
+             "the workspaces under Service Principals → Workspaces, and each is scanned as the service principal "
+             "assigned to it there; add a workspace there first. Leave every box unticked to scan all of them. "
+             "Data certification is separate: it always runs once, as the data certification workspace's service "
+             "principal. Applies to the next scan."},
     {"group": "OmniGuard", "section": "Alerts & digest", "key": "GOVERNANCE_EMAIL_GROUP",
      "label": "Governance admin recipients", "type": "string",
      "help": "Who receives OmniGuard alerts + the daily digest. Comma-separate multiple addresses. Also the "
@@ -625,8 +644,9 @@ EDITABLE_FIELDS: List[Dict[str, Any]] = [
              "catalog turned on."},
     {"group": "Data Certification", "key": "SENTINEL_DATA_CERT_WORKSPACE",
      "label": "Data certification workspace",
-     "type": "string",
-     "help": "OmniGuard scans every target workspace for compute/apps/jobs, but data certification is Unity Catalog (metastore) scoped, so it runs ONCE against a single workspace. Enter the NAME of the target workspace that should run it, or leave blank to use the app's own home workspace. This workspace's service principal is ALSO the governance identity for other metastore-global reads — notably the data-asset cache sync that powers the data catalog — so it must have BROWSE on the scanned catalogs and CAN USE on the SQL warehouse. The DQ table + ADOC schema always come from the settings above."},
+     "type": "select", "options_from": "WORKSPACE_SERVICE_PRINCIPALS",
+     "placeholder": "The app's own (home workspace)",
+     "help": "OmniGuard scans each monitored workspace for compute/apps/jobs, but data certification is Unity Catalog (metastore) scoped, so it runs ONCE as a single workspace's service principal. Pick the workspace (from Service Principals → Workspaces) whose service principal should run it, or leave blank to use the app's own. It doesn't need to be monitored by OmniGuard. This workspace's service principal is ALSO the governance identity for other metastore-global reads — notably the data-asset cache sync that powers the data catalog — so it must have BROWSE on the scanned catalogs and CAN USE on the SQL warehouse. The DQ table + ADOC schema always come from the settings above."},
 
     # --- Metadata Manager -----------------------------------------------
     {"group": "Metadata Manager", "section": "Reconciler", "key": "METADATA_RECONCILE_MODE",
@@ -1258,17 +1278,26 @@ EDITABLE_FIELDS: List[Dict[str, Any]] = [
     # ===================================================================
     # Platform
     # ===================================================================
-    # --- Service Principals (named) --------------------------------------
-    # One list of the SPs the installation uses; features pick one by name.
-    # Key NAMES only; values stay in TARGET_WORKSPACE_SP_SECRET_SCOPE.
+    # --- Service Principals ----------------------------------------------
+    # One place for every identity the app can act as besides its own: the
+    # install-wide secret scope, the named SPs (key NAMES only; values stay in
+    # the scope), and the workspaces the app works in, each assigned one of
+    # those SPs. Secret VALUES, scope grants and workspace permissions stay in
+    # Databricks — those cannot be self-served.
+    {"group": "Service Principals", "key": "TARGET_WORKSPACE_SP_SECRET_SCOPE",
+     "label": "Secret scope",
+     "type": "string",
+     "help": "The single Databricks secret scope for this installation. It holds the client ID and client secret "
+             "of every service principal below. The app's own service principal needs READ on this scope. A value "
+             "here overrides databricks.yml at runtime (no redeploy)."},
     {"group": "Service Principals", "key": "SERVICE_PRINCIPALS",
      "label": "Service principals",
      "type": "collection", "unique": "name", "add_label": "Add service principal",
      "help": "Each service principal the app can act as, besides its own. Give it a name, and the names of the "
-             "keys holding its client ID and client secret in the secret scope set under Target Workspaces "
-             "(never the values). Features then pick it by name, such as Access Rules → Export service principal. "
-             "Adding one here grants nothing: give the service principal its permissions in Databricks. Save "
-             "before picking a new one elsewhere.",
+             "keys holding its client ID and client secret in the secret scope above (never the values). "
+             "Workspaces below and other settings then pick it by name, such as Access Rules → Export service "
+             "principal. Adding one here grants nothing: give the service principal its permissions in "
+             "Databricks. Save before picking a new one on another page.",
      "columns": [
          {"key": "name", "label": "Name", "type": "string", "required": True, "placeholder": "rbac-export-writer"},
          {"key": "client_id_key", "label": "Client ID secret key", "type": "string", "required": True,
@@ -1278,34 +1307,31 @@ EDITABLE_FIELDS: List[Dict[str, Any]] = [
          {"key": "purpose", "label": "What it's for", "type": "string",
           "placeholder": "Writes Access Rules exports to the RBAC volume"},
      ]},
-
-    # --- Target Workspaces & Service Principals -------------------------
-    # No-code config for which workspaces the app monitors and the per-env
-    # service-principal *key names*. Secret VALUES and scope grants stay in
-    # Databricks (create the scope, populate secrets, grant the app SP READ,
-    # and grant each SP access to its workspaces) — those cannot be self-served.
-    {"group": "Target Workspaces", "key": "TARGET_WORKSPACE_SP_SECRET_SCOPE",
-     "label": "Secret scope",
-     "type": "string",
-     "help": "The single Databricks secret scope for this installation. It holds every target-workspace service principal's credentials. The app's own SP needs READ on this scope. A value here overrides databricks.yml at runtime (no redeploy)."},
-    {"group": "Target Workspaces", "key": "collection:target_workspaces",
-     "label": "Target workspaces",
-     "type": "collection", "unique": "name", "add_label": "Add workspace",
-     "help": "Each workspace the app monitors and its service principal. The SP key fields name the client-id/secret keys inside the scope above (never the secret values). Workspaces that share an SP just reference the same key names; leave them blank to use the app's own SP. Adding a row does not grant access — the SP must already be authorized on the workspace in Databricks. Workspace type 'enterprise' turns on the stricter OmniGuard rules (no apps, Genie spaces or Lakebase in enterprise prod); Auto treats a workspace as enterprise only if its name contains 'enterprise'.",
+    # Rendered by the client's workspace editor ("editor"), which lists the
+    # cached account workspace list (services/workspace_cache.py) to pick from.
+    {"group": "Service Principals", "section": "Workspaces", "key": WORKSPACE_ASSIGNMENTS_KEY,
+     "label": "Workspaces",
+     "type": "collection", "editor": "workspaces", "unique": "name", "add_label": "Add a workspace that isn't listed",
+     "help": "The workspaces the app works in, and the service principal it signs in as in each: OmniGuard scans "
+             "(pick which under OmniGuard → Monitored workspaces), preview features, workspace checks and "
+             "dashboard names. The list comes from the account's workspace list, which the data catalog sync "
+             "saves. Add a workspace that isn't in it, such as one in another account, by its address. A "
+             "workspace with no service principal picked isn't used; \"The app's own\" signs in as the app, which "
+             "only works in the app's own account. Assigning one grants nothing: the service principal must "
+             "already have access to the workspace in Databricks. Workspace type Enterprise turns on the "
+             "stricter OmniGuard rules (no apps, Genie spaces or Lakebase in enterprise prod); Auto treats a "
+             "workspace as enterprise only if its name contains 'enterprise'.",
      "columns": [
-         {"key": "name", "label": "Name", "type": "string", "required": True,
-          "placeholder": "prod-domain-a"},
+         {"key": "name", "label": "Name", "type": "string", "required": True, "placeholder": "prod-domain-a"},
          {"key": "host", "label": "Host URL", "type": "string", "required": True,
           "placeholder": "https://adb-123....azuredatabricks.net"},
-         {"key": "environment", "label": "Environment", "type": "string", "required": True,
-          "placeholder": "prod"},
+         {"key": "environment", "label": "Environment", "type": "string", "required": True, "placeholder": "prod"},
          {"key": "type", "label": "Workspace type", "type": "select",
           "options": ["", "enterprise", "domain"], "placeholder": "Auto (from name)",
           "help": "Enterprise = stricter rules"},
-         {"key": "client_id_key", "label": "Client ID secret key", "type": "string",
-          "placeholder": "sp_prod_client_id", "help": "Secret key NAME — not the value"},
-         {"key": "client_secret_key", "label": "Client secret key", "type": "string",
-          "placeholder": "sp_prod_client_secret", "help": "Secret key NAME — not the value"},
+         {"key": "service_principal", "label": "Service principal", "type": "select",
+          "options_from": "SERVICE_PRINCIPALS", "placeholder": "The app's own"},
+         {"key": "workspace_id", "label": "Workspace ID", "type": "string"},
      ]},
 
     # --- Infrastructure (editable part; the read-only deploy-time panel is
@@ -1420,6 +1446,10 @@ RETIRED_KEYS = frozenset({
     "METADATA_CLAIM_ENABLED",
     "METADATA_CLAIM_TAG_KEY",
     "METADATA_INSTANCE_ID",
+    # Target Workspaces (workspaces with inline SP key names); now workspaces are
+    # assigned a named SP under Service Principals, and OmniGuard picks which to
+    # scan. migrate_target_workspaces moves a saved list over once at startup.
+    LEGACY_TARGET_WORKSPACES_KEY,
 })
 
 
@@ -1447,8 +1477,7 @@ SECTIONS: List[Dict[str, Any]] = [
     {"title": "Discover & Request", "groups": ["Agent", "Data Catalog", LEGACY_DASHBOARDS_GROUP]},
     {"title": "Requests & Approvals", "groups": ["Approvals", "Group Management (LMWS)", "App Code Review"]},
     {"title": "Learn & Share", "groups": ["Links & Embedded Apps", "Calendar", TRAINING_GROUP]},
-    {"title": "Watch Tower", "groups": ["OmniGuard", "Target Workspaces", "Data Certification", "Metadata Manager",
-                                        "Access Rules"]},
+    {"title": "Watch Tower", "groups": ["OmniGuard", "Data Certification", "Metadata Manager", "Access Rules"]},
     {"title": "Control Tower", "groups": ["Workflow Studio", "Context Catalog", "Preview Features"]},
     {"title": "Platform", "groups": ["Service Principals", "Infrastructure"]},
 ]
@@ -1493,8 +1522,9 @@ GROUP_DESCRIPTIONS: Dict[str, str] = {
         "requires a course."
     ),
     "OmniGuard": (
-        "The policy scanner for your target workspaces: who is alerted, when scans run, how hard they work, "
-        "and what may be remediated automatically."
+        "The policy scanner for your workspaces: which workspaces it monitors, who is alerted, when scans run, "
+        "how hard they work, and what may be remediated automatically. Each workspace's service principal is "
+        "assigned under Service Principals."
     ),
     "Data Certification": "Where data-quality history comes from, how often data contracts are redrafted, and which workspace runs certification.",
     "Metadata Manager": (
@@ -1515,16 +1545,11 @@ GROUP_DESCRIPTIONS: Dict[str, str] = {
         "account-level preview requests. The two approval gates themselves live on the Preview Feature "
         "Request workflow in Workflow Studio."
     ),
-    "Target Workspaces": (
-        "The workspaces the app monitors, mainly scanned by OmniGuard (Data Certification's workspace "
-        "setting also refers to them by name), plus the one secret scope holding each workspace's "
-        "service-principal credentials. This stores names/coordinates only; the actual secret values "
-        "live in the scope and access grants are made in Databricks. Changes apply immediately."
-    ),
     "Service Principals": (
-        "The service principals the app can act as besides its own, and which identity each part of the app "
-        "uses. Credentials are read from the secret scope set under Target Workspaces; permissions are granted "
-        "in Databricks."
+        "The service principals the app can act as besides its own, the workspaces it works in and which "
+        "service principal it uses in each, and which identity each part of the app uses. Only key names are "
+        "stored here: credentials are read from the secret scope, and permissions are granted in Databricks. "
+        "Changes apply immediately."
     ),
     "Infrastructure": (
         "Runtime timeouts, what the browser writes to the app log, and the Terramate provisioning "
@@ -1771,12 +1796,17 @@ def _coerce_bool(value: Any) -> bool:
     return str(value).strip().lower() in {"1", "true", "yes", "on"}
 
 
-def _coerce_collection(field: Dict[str, Any], value: Any) -> List[Dict[str, Any]]:
+def _coerce_collection(
+    field: Dict[str, Any], value: Any, batch: Optional[Dict[str, Any]] = None,
+) -> List[Dict[str, Any]]:
     """Validate + normalize a list-of-rows field against its ``columns`` schema.
 
     Required columns must be non-empty; empty optional columns are dropped so the
     stored config stays tidy. Unknown columns are ignored. An optional
-    ``unique`` column key enforces no duplicate values across rows.
+    ``unique`` column key enforces no duplicate values across rows. A select
+    column with ``options_from`` takes its choices from that collection's names
+    (read from ``batch`` on a save); loading a saved value (``batch`` None) keeps
+    it as is, like a select field.
     """
     label = field.get("label", field["key"])
     if value is None:
@@ -1809,17 +1839,20 @@ def _coerce_collection(field: Dict[str, Any], value: Any) -> List[Dict[str, Any]
                         raise ValueError(f"{label}: '{col['label']}' must be an integer (row {idx})")
             elif ctype == "select":
                 cval = "" if raw is None else str(raw).strip()
-                if cval not in col.get("options", []):
+                if col.get("options_from") and batch is None:
+                    pass  # A saved name whose row has gone is kept; the feature reports it.
+                elif cval not in _select_options(col, batch):
                     raise ValueError(
                         f"{label}: '{col['label']}' must be one of "
-                        f"{[o for o in col.get('options', []) if o]} (row {idx})"
+                        f"{[o for o in _select_options(col, batch) if o]} (row {idx})"
                     )
             else:
                 cval = "" if raw is None else str(raw).strip()
 
             is_empty = cval is None or (isinstance(cval, str) and cval == "")
             if col.get("required") and is_empty:
-                raise ValueError(f"{label}: '{col['label']}' is required (row {idx})")
+                named = _s(row.get(unique_key)) if unique_key and ck != unique_key else ""
+                raise ValueError(f"{label}: '{col['label']}' is required (row {idx}{': ' + named if named else ''})")
             # Keep required cells (even if bool/0) and non-empty optional cells.
             if col.get("required") or not is_empty:
                 out[ck] = cval
@@ -1831,7 +1864,29 @@ def _coerce_collection(field: Dict[str, Any], value: Any) -> List[Dict[str, Any]
             seen.add(uval)
         cleaned.append(out)
 
+    if field.get("key") == WORKSPACE_ASSIGNMENTS_KEY:
+        _normalize_workspace_rows(label, cleaned, check_duplicates=batch is not None)
     return cleaned
+
+
+def _normalize_workspace_rows(label: str, rows: List[Dict[str, Any]], check_duplicates: bool) -> None:
+    """Give each workspace's host a scheme and no trailing slash; on a save, refuse a host listed twice.
+
+    A duplicate saved before this check (the old Target Workspaces allowed one) is
+    kept at startup, so loading never drops a workspace.
+    """
+    from app.services.workspace_cache import normalize_host
+
+    seen: Dict[str, str] = {}
+    for row in rows:
+        host = str(row.get("host") or "").strip().rstrip("/")
+        if host and "://" not in host:
+            host = f"https://{host}"
+        row["host"] = host
+        key = normalize_host(host)
+        if check_duplicates and key in seen:
+            raise ValueError(f"{label}: {row.get('name')} and {seen[key]} have the same host ({host})")
+        seen.setdefault(key, str(row.get("name") or ""))
 
 
 def _s(value: Any) -> str:
@@ -1839,8 +1894,14 @@ def _s(value: Any) -> str:
     return "" if value is None else str(value).strip()
 
 
-def _coerce_string_list(field: Dict[str, Any], value: Any) -> List[str]:
-    """A flat list of non-empty, trimmed, de-duplicated strings."""
+def _coerce_string_list(
+    field: Dict[str, Any], value: Any, batch: Optional[Dict[str, Any]] = None,
+) -> List[str]:
+    """A flat list of non-empty, trimmed, de-duplicated strings.
+
+    With ``options_from``, each item must be one of that collection's names when
+    saving; a saved list is loaded as is (``batch`` None).
+    """
     label = field.get("label", field["key"])
     if value is None:
         return []
@@ -1851,6 +1912,14 @@ def _coerce_string_list(field: Dict[str, Any], value: Any) -> List[str]:
         s = _s(item)
         if s and s not in out:
             out.append(s)
+    if field.get("options_from") and batch is not None:
+        options = [o for o in _select_options(field, batch) if o]
+        unknown = [s for s in out if s not in options]
+        if unknown:
+            raise ValueError(
+                f"{label}: {', '.join(unknown)} {'is' if len(unknown) == 1 else 'are'} not one of: "
+                f"{', '.join(options) or '(none yet)'}"
+            )
     if field.get("item_check") == "catalog_schema":
         from app.services.metadata.scope import schema_pattern_problem
 
@@ -1972,12 +2041,76 @@ def _select_options(field: Dict[str, Any], batch: Optional[Dict[str, Any]] = Non
     return [""] + [str(r.get("name")) for r in rows if isinstance(r, dict) and r.get("name")]
 
 
+def _option_sources(field: Dict[str, Any]) -> List[str]:
+    """The settings a field takes choices from: its own ``options_from`` and its columns'."""
+    sources = [field["options_from"]] if field.get("options_from") else []
+    sources += [c["options_from"] for c in field.get("columns") or [] if c.get("options_from")]
+    return sources
+
+
+def _dependency_depth(field: Dict[str, Any], _seen: frozenset = frozenset()) -> int:
+    """0 for a field that picks from nothing; else one more than the deepest setting it picks from.
+
+    A save coerces fields in this order, so a pick can name a row added in the
+    same save even through a chain (monitored workspace -> workspace -> SP).
+    """
+    depth = 0
+    for source in _option_sources(field):
+        spec = _EDITABLE_BY_KEY.get(source)
+        if spec is not None and source not in _seen:
+            depth = max(depth, 1 + _dependency_depth(spec, _seen | {source}))
+    return depth
+
+
+def _names(rows: Any) -> List[str]:
+    return [str(r.get("name")) for r in rows or [] if isinstance(r, dict) and r.get("name")]
+
+
+def _check_workspace_references(coerced: Dict[str, Any]) -> None:
+    """Refuse a save that would leave another setting picking a workspace or SP that no longer exists.
+
+    A field that picks from a list is checked when it is saved itself; this
+    covers the other direction, removing or renaming the row it picks, which
+    would otherwise quietly stop OmniGuard scanning a workspace or switch a
+    workspace (or the governance identity) to the app's own service principal.
+    """
+    if WORKSPACE_ASSIGNMENTS_KEY in coerced:
+        before = _names(_current_value(WORKSPACE_ASSIGNMENTS_KEY))
+        after = _names(coerced[WORKSPACE_ASSIGNMENTS_KEY])
+        if MONITORED_WORKSPACES_KEY not in coerced:
+            gone = [n for n in (_current_value(MONITORED_WORKSPACES_KEY) or []) if n not in after]
+            if gone:
+                raise ValueError(
+                    f"{', '.join(gone)} {'is' if len(gone) == 1 else 'are'} monitored by OmniGuard. Untick "
+                    "it under OmniGuard → Monitored workspaces before removing or renaming it here."
+                )
+        if "SENTINEL_DATA_CERT_WORKSPACE" not in coerced:
+            cert = _s(_current_value("SENTINEL_DATA_CERT_WORKSPACE"))
+            if cert and cert in before and cert not in after:
+                raise ValueError(
+                    f"{cert} is the data certification workspace. Pick another under Data Certification → "
+                    "Data certification workspace before removing or renaming it here."
+                )
+    if "SERVICE_PRINCIPALS" in coerced and WORKSPACE_ASSIGNMENTS_KEY not in coerced:
+        sps = _names(coerced["SERVICE_PRINCIPALS"])
+        using = [
+            f"{r.get('name')} ({r.get('service_principal')})"
+            for r in _current_value(WORKSPACE_ASSIGNMENTS_KEY) or []
+            if isinstance(r, dict) and r.get("service_principal") and r.get("service_principal") not in sps
+        ]
+        if using:
+            raise ValueError(
+                f"Workspaces still use a service principal you removed or renamed: {', '.join(using)}. "
+                "Pick another for them under Workspaces in the same save."
+            )
+
+
 def _coerce(field: Dict[str, Any], value: Any, batch: Optional[Dict[str, Any]] = None) -> Any:
     ftype = field.get("type", "string")
     if ftype == "collection":
-        return _coerce_collection(field, value)
+        return _coerce_collection(field, value, batch)
     if ftype == "string_list":
-        return _coerce_string_list(field, value)
+        return _coerce_string_list(field, value, batch)
     if ftype == "catalog":
         return _coerce_catalog(field, value)
     if ftype == "bool":
@@ -2134,10 +2267,6 @@ def _reset_cron_schedule(key: str) -> None:
 
 def _apply(key: str, coerced: Any) -> None:
     """Apply a coerced value to the live in-process config so it takes effect."""
-    if key == "collection:target_workspaces":
-        # Whole-list replacement; workspaces.py reads this on every call.
-        _yaml_config["target_workspaces"] = coerced
-        return
     if key.startswith("features."):
         name = key[len("features."):]
         features = _yaml_config.setdefault("features", {})
@@ -2165,8 +2294,6 @@ def _apply(key: str, coerced: Any) -> None:
 
 
 def _current_value(key: str) -> Any:
-    if key == "collection:target_workspaces":
-        return _yaml_config.get("target_workspaces") or []
     if key.startswith("features."):
         return (_yaml_config.get("features") or {}).get(key[len("features."):])
     if key.startswith("ui.tabs."):
@@ -2287,6 +2414,157 @@ def _field_requires(field: Dict[str, Any]) -> List[str]:
 
 
 # ---------------------------------------------------------------------------
+# One-time migration: Target Workspaces -> Service Principals + OmniGuard
+# ---------------------------------------------------------------------------
+
+MIGRATED_BY = "migration: Target Workspaces moved to Service Principals"
+_KEY_SUFFIXES = ("_client_id", "-client-id", "_clientid", "-clientid", "_id", "-id")
+
+
+def _sp_name_for_keys(client_id_key: str, fallback: str, taken: set) -> str:
+    """A name for a migrated SP: its client-ID key without the "_client_id" ending, made unique."""
+    base = client_id_key
+    for suffix in _KEY_SUFFIXES:
+        if base.lower().endswith(suffix) and len(base) > len(suffix):
+            base = base[: -len(suffix)]
+            break
+    base = base.strip("_- ") or fallback
+    name, n = base, 2
+    while name in taken:
+        name, n = f"{base}-{n}", n + 1
+    return name
+
+
+def plan_target_workspace_migration(
+    legacy_rows: List[Any], service_principals: List[Any],
+) -> Dict[str, Any]:
+    """How a saved Target Workspaces list maps onto the new settings. Pure; reads no settings.
+
+    Each legacy row named its SP's secret KEYS inline. Every distinct key pair
+    becomes one named service principal (reusing a listed one with the same
+    keys), each workspace is assigned it by name, and every workspace is
+    monitored, so OmniGuard scans exactly what it scanned before. A row with no
+    keys keeps using the app's own SP. A row with only one of the two keys never
+    authenticated (OAuth needs both); it is moved without an SP, and a warning
+    says so. Returns ``{service_principals, workspaces, monitored, added}``.
+    """
+    sps = [dict(r) for r in service_principals or [] if isinstance(r, dict)]
+    taken = set(_names(sps))
+    by_keys = {(_s(r.get("client_id_key")), _s(r.get("client_secret_key"))): _s(r.get("name")) for r in sps}
+    users: Dict[str, List[str]] = {}
+    added: List[Dict[str, Any]] = []
+    workspaces: List[Dict[str, Any]] = []
+    for raw in legacy_rows or []:
+        if not isinstance(raw, dict) or not _s(raw.get("name")) or not _s(raw.get("host")):
+            logger.warning("Target workspace migration: skipping a row without a name or host: %r",
+                           {k: v for k, v in (raw or {}).items() if "key" not in k} if isinstance(raw, dict) else raw)
+            continue
+        name = _s(raw["name"])
+        if any(w["name"] == name for w in workspaces):
+            logger.warning("Target workspace migration: skipping a second workspace named %r.", name)
+            continue
+        cid, csec = _s(raw.get("client_id_key")), _s(raw.get("client_secret_key"))
+        sp_name = ""
+        if cid and csec:
+            sp_name = by_keys.get((cid, csec)) or ""
+            if not sp_name:
+                sp_name = _sp_name_for_keys(cid, name, taken)
+                taken.add(sp_name)
+                by_keys[(cid, csec)] = sp_name
+                new_sp = {"name": sp_name, "client_id_key": cid, "client_secret_key": csec}
+                sps.append(new_sp)
+                added.append(new_sp)
+            users.setdefault(sp_name, []).append(name)
+        elif cid or csec:
+            logger.warning(
+                "Target workspace migration: workspace %r had only one of its two service principal keys, "
+                "so it could never sign in as that SP. It is moved with no service principal (the app's own); "
+                "assign one under Admin -> Settings -> Service Principals.", name,
+            )
+        row: Dict[str, Any] = {
+            "name": name,
+            "host": _s(raw["host"]),
+            "environment": _s(raw.get("environment")) or "unknown",
+        }
+        if _s(raw.get("type")).lower() in ("enterprise", "domain"):
+            row["type"] = _s(raw.get("type")).lower()
+        if sp_name:
+            row["service_principal"] = sp_name
+        workspaces.append(row)
+    for sp in added:
+        sp["purpose"] = f"Moved from Target Workspaces; used by {', '.join(users.get(sp['name'], []))}"
+    return {
+        "service_principals": sps,
+        "workspaces": workspaces,
+        "monitored": [w["name"] for w in workspaces],
+        "added": added,
+    }
+
+
+def migrate_target_workspaces(db: Session) -> bool:
+    """Move a saved Target Workspaces list to Service Principals + OmniGuard, once. Never raises.
+
+    Runs at startup, before overrides load. Skipped when there is no saved list
+    or the workspaces under Service Principals have been saved (by this
+    migration or an admin), so it never overwrites newer settings. Writes the
+    named SPs, the workspace assignments and, unless an admin already picked
+    some, the monitored workspaces, in one commit. The old row is left in place
+    (ignored as retired), so rolling back to an earlier release still finds it.
+    """
+    from app.db.app_setting import AppSettingModel
+
+    def _row(key: str):
+        return db.query(AppSettingModel).filter(AppSettingModel.key == key).first()
+
+    try:
+        legacy = _row(LEGACY_TARGET_WORKSPACES_KEY)
+        if legacy is None or not isinstance(legacy.value, list) or not legacy.value:
+            return False
+        if _row(WORKSPACE_ASSIGNMENTS_KEY) is not None:
+            return False
+        sp_row = _row("SERVICE_PRINCIPALS")
+        existing = sp_row.value if sp_row is not None and isinstance(sp_row.value, list) else (
+            getattr(settings, "SERVICE_PRINCIPALS", None) or [])
+        plan = plan_target_workspace_migration(legacy.value, existing)
+        # Coerced exactly as startup loads them, so no migrated row is later skipped as invalid.
+        sps = _coerce(_EDITABLE_BY_KEY["SERVICE_PRINCIPALS"], plan["service_principals"])
+        workspaces = _coerce(_EDITABLE_BY_KEY[WORKSPACE_ASSIGNMENTS_KEY], plan["workspaces"])
+        monitored = _coerce(_EDITABLE_BY_KEY[MONITORED_WORKSPACES_KEY], plan["monitored"])
+
+        if plan["added"]:
+            if sp_row is None:
+                db.add(AppSettingModel(key="SERVICE_PRINCIPALS", value=sps, updated_by=MIGRATED_BY))
+            else:
+                sp_row.value = sps
+                sp_row.updated_by = MIGRATED_BY
+        db.add(AppSettingModel(key=WORKSPACE_ASSIGNMENTS_KEY, value=workspaces, updated_by=MIGRATED_BY))
+        monitored_saved = _row(MONITORED_WORKSPACES_KEY) is not None
+        if not monitored_saved:
+            db.add(AppSettingModel(key=MONITORED_WORKSPACES_KEY, value=monitored, updated_by=MIGRATED_BY))
+        db.commit()
+    except Exception as e:  # noqa: BLE001 - never block boot; the old list stays for a retry next start
+        db.rollback()
+        logger.warning(
+            "Could not move the saved Target Workspaces to Service Principals (another replica may have "
+            "done it first): %s", e,
+        )
+        return False
+
+    logger.info(
+        "Moved %d target workspace(s) to Admin -> Settings -> Service Principals -> Workspaces, adding %d "
+        "named service principal(s)%s.",
+        len(workspaces), len(plan["added"]),
+        "" if monitored_saved else f" and marking {len(monitored)} as monitored by OmniGuard",
+        extra={"data": {
+            "workspaces": [w["name"] for w in workspaces],
+            "service_principals_added": [sp["name"] for sp in plan["added"]],
+            "monitored": [] if monitored_saved else monitored,
+        }},
+    )
+    return True
+
+
+# ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
 
@@ -2296,9 +2574,12 @@ def load_overrides(db: Session) -> int:
     Returns the number of overrides applied. Never raises — a bad row is logged
     and skipped so a single malformed override can't block boot. Rows for
     retired settings (``RETIRED_KEYS``) are left in the table but ignored.
+    A saved Target Workspaces list is first moved to its replacement settings
+    (:func:`migrate_target_workspaces`).
     """
     from app.db.app_setting import AppSettingModel
 
+    migrate_target_workspaces(db)
     applied = 0
     try:
         rows = db.query(AppSettingModel).all()
@@ -2376,9 +2657,10 @@ def set_many(db: Session, changes: Dict[str, Any], updated_by: Optional[str] = N
     # (no partial application).
     coerced: Dict[str, Any] = {}
     fields = {key: _validate_key(key) for key in changes}
-    # Selects whose choices come from another setting go last, so they can pick a row added in this save.
-    for key in sorted(changes, key=lambda k: bool(fields[k].get("options_from"))):
+    # Fields whose choices come from another setting go after it, so they can pick a row added in this save.
+    for key in sorted(changes, key=lambda k: _dependency_depth(fields[k])):
         coerced[key] = _coerce(fields[key], changes[key], coerced)
+    _check_workspace_references(coerced)
 
     for key, value in coerced.items():
         _apply(key, value)
@@ -2392,6 +2674,15 @@ def set_many(db: Session, changes: Dict[str, Any], updated_by: Optional[str] = N
     return get_state()
 
 
+def _column_state(col: Dict[str, Any], rows: Any) -> Dict[str, Any]:
+    """A collection column for the page, with an ``options_from`` column's choices filled in."""
+    if not col.get("options_from"):
+        return col
+    options = _select_options(col)
+    saved = [_s(r.get(col["key"])) for r in rows or [] if isinstance(r, dict)]
+    return {**col, "options": options + [v for v in dict.fromkeys(saved) if v and v not in options]}
+
+
 def get_state() -> Dict[str, Any]:
     """Return the full editable spec + current values + read-only fields.
 
@@ -2403,10 +2694,15 @@ def get_state() -> Dict[str, Any]:
     fields: List[Dict[str, Any]] = []
     for f in EDITABLE_FIELDS:
         entry = {**f, "requires": _field_requires(f), "value": _current_value(f["key"])}
-        if f.get("options_from"):
+        if f.get("options_from") and f.get("type") == "string_list":
+            # Listed names only; the page flags a saved name that's no longer listed.
+            entry["options"] = [o for o in _select_options(f) if o]
+        elif f.get("options_from"):
             options = _select_options(f)
             current = entry["value"] or ""
             entry["options"] = options + ([current] if current and current not in options else [])
+        if any(c.get("options_from") for c in f.get("columns") or []):
+            entry["columns"] = [_column_state(c, entry["value"]) for c in f["columns"]]
         fields.append(entry)
 
     for name, val in sorted(_features_cfg().items()):

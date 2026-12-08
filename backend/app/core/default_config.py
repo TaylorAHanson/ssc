@@ -26,23 +26,26 @@ from typing import Any, Dict
 
 DEFAULT_CONFIG: Dict[str, Any] = {
     # -------------------------------------------------------------------
-    # Target workspaces the app monitors/operates on. One secret scope per
-    # installation (settings.TARGET_WORKSPACE_SP_SECRET_SCOPE, from databricks.yml
-    # or Admin -> Settings); each entry names, inline, the secret KEYS of the
-    # service principal it uses. Empty by default. Edited live under
-    # Admin -> Settings -> Target Workspaces. Each entry:
-    #   {name, host, environment, client_id_key, client_secret_key}
-    # Blank SP keys fall back to the app's own SP (settings.DATABRICKS_*).
+    # The workspaces the app works in (OmniGuard, preview features, workspace
+    # checks) and the named service principal each one signs in as. Edited live
+    # under Admin -> Settings -> Service Principals -> Workspaces, picked from the
+    # cached account workspace list. Each entry:
+    #   {name, host, environment, type, service_principal, workspace_id}
+    # A blank service_principal uses the app's own SP (settings.DATABRICKS_*).
+    # Which of them OmniGuard scans is settings.SENTINEL_MONITORED_WORKSPACES.
+    # Replaces the retired "target_workspaces" list, whose rows carried their SP
+    # key names inline; settings_store migrates a saved one at startup.
     # -------------------------------------------------------------------
-    "target_workspaces": [],
+    "workspace_service_principals": [],
 
     # -------------------------------------------------------------------
     # Named service principals (Admin -> Settings -> Service Principals).
     # One list of the SPs this installation uses, so a feature can pick an SP
     # by name instead of holding its own key names. Credentials live in the
-    # same secret scope as the target workspaces' (TARGET_WORKSPACE_SP_SECRET_SCOPE).
+    # install-wide secret scope (TARGET_WORKSPACE_SP_SECRET_SCOPE).
     # Each entry: {name, client_id_key, client_secret_key, purpose}.
-    # Used today by Access Rules exports (rbac.export_service_principal).
+    # Used by Access Rules exports (rbac.export_service_principal) and by each
+    # workspace in workspace_service_principals.
     # -------------------------------------------------------------------
     "service_principals": [],
 

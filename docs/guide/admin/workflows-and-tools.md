@@ -359,7 +359,7 @@ The catalog address, sync schedule and course languages are under
 ## Preview Features
 
 **Preview Features** lists the Databricks Beta, Public Preview and visible
-Private Preview features available in your target workspaces, refreshed daily.
+Private Preview features available in your workspaces (those under **Admin → Settings → Service Principals → Workspaces**), refreshed daily.
 **Account previews** and **Workspace previews** are on separate tabs.
 
 - Select **Request** to ask for a preview to be turned on in one or more
