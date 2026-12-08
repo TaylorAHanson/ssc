@@ -43,8 +43,12 @@ def test_grant_and_revoke_change_every_check():
 
 
 def test_super_admin_holds_everything_whatever_the_overrides():
+    """Every capability Super Admin holds implicitly survives any override; approval steps addressed to
+    another role aren't among them (only break-glass, when switched on, lets it act on those)."""
     caps.set_overrides({c.id: ((), caps.default_roles(c.id)) for c in caps.all_capabilities()})
-    assert caps.capabilities_for(SUPER_ROLES) == [c.id for c in caps.all_capabilities()]
+    held = caps.capabilities_for(SUPER_ROLES)
+    assert held == [c.id for c in caps.all_capabilities() if caps.super_admin_holds(c.id)]
+    assert "approvals.application" not in held and "roles.manage" in held
 
 
 def test_locked_groups_and_unknown_entries_are_ignored():
