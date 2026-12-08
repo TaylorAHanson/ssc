@@ -13,6 +13,12 @@ Format rules (the app parses this file, so keep to them):
   before), and what the reader will notice or should do now.
 - Anything above the first `##` heading (this preamble) is not shown in the app.
 
+## 3.14.2 — 2026-12-08
+
+### Fixed
+
+- **Ask in Genie One now opens a page that works.** The button sent you to account-level Genie One, which has no page for asking a question, so it opened a "Page not found" error. It now opens the Genie One of a production workspace you can use, with the question already asked. You get the workspace an admin prefers when you have access to it; it starts as enterprise-ws-prd. Otherwise you get any other production workspace you can use. If you have no production workspace, the question shows with only a Copy button. Admins can change the preferred workspaces under **Admin → Settings → Links & Embedded Apps → Workspace for Ask in Genie One**.
+
 ## 3.14.1 — 2026-12-08
 
 ### Fixed

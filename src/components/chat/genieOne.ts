@@ -3,7 +3,9 @@
  * fence tagged `genie-one`; the chat renders that fence as a card with Copy and,
  * when allowed, a link that opens Genie One with the question filled in.
  *
- * The link uses Genie One's `q` query parameter, which isn't documented. If
+ * The link uses Genie One's `q` query parameter, which isn't documented and only
+ * works on a workspace's own Genie One (`<host>/one/chat`): account-level Genie One
+ * on accounts.cloud.databricks.com has no `/one/chat` page and returns 404. If
  * Genie One ever ignores it, the link still opens Genie One and the question is
  * still on the card to copy. An admin can turn the link off in Admin → Settings
  * (`links.genie_one_prefill`), which leaves Copy only.

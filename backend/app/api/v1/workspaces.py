@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.api import deps
 from app.core.feature_flags import is_feature_enabled
-from app.core.links import genie_one_url
+from app.core.links import genie_one_ask_workspaces, genie_one_prefill, genie_one_url
 from app.models.user import User
 from app.services import my_workspaces
 
@@ -52,3 +52,40 @@ def list_my_workspaces(
         "access_rules_enabled": True,
         "groups_known": groups_known,
     }
+
+
+@router.get("/genie-one-ask")
+def genie_one_ask_target(
+    db: Session = Depends(deps.get_db),
+    current_user: User = Depends(deps.get_current_user),
+) -> Any:
+    """Where the chat's "Ask in Genie One" button sends the caller: one workspace's own Genie One.
+
+    Account-level Genie One has no address that asks a question, so the button opens
+    the Genie One of a workspace the caller can use: the first of
+    ``links.genie_one_ask_workspaces`` they hold, else a production one. ``url`` is
+    blank when they have neither (or Access Rules are off); the card then offers Copy only.
+    """
+    none = {"workspace": "", "url": ""}
+    if not genie_one_prefill() or not is_feature_enabled("rbac"):
+        return none
+    groups = my_workspaces.user_groups(current_user.entitlements, current_user.email)
+    picked = my_workspaces.genie_one_ask_workspace(
+        my_workspaces.workspaces_for(db, groups), genie_one_ask_workspaces(),
+    )
+    if not picked:
+        return none
+    return {"workspace": picked["name"], "url": _with_workspace_id(picked["genie_one_url"], picked["host"])}
+
+
+def _with_workspace_id(url: str, host: str) -> str:
+    """``url`` with ``?o=<workspace id>`` when the cached workspace list knows it, as Genie One's own links have."""
+    try:
+        from app.services import workspace_cache
+
+        hit = workspace_cache.cached_by_host().get(workspace_cache.normalize_host(host))
+    except Exception as e:  # noqa: BLE001 - the address works without it
+        logger.debug("No workspace ID for %s's Genie One link: %s", host, e)
+        hit = None
+    workspace_id = (hit or {}).get("workspace_id")
+    return f"{url}?o={workspace_id}" if workspace_id else url

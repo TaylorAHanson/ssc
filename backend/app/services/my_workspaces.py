@@ -115,6 +115,44 @@ def environment_options() -> Dict[str, Any]:
     return {"environments": options, "default_environment": default}
 
 
+_PROD_SPELLINGS = {"prd", "prod", "production"}
+
+
+def _prod_environments() -> set:
+    """Every spelling of the production environment: its Access Rules key and aliases, plus the usual ones."""
+    out = set(_PROD_SPELLINGS)
+    for env in settings.RBAC_ENVIRONMENTS or []:
+        spellings = {_fold((env or {}).get("key")), *(_fold(a) for a in str((env or {}).get("aliases") or "").split(","))}
+        if spellings & _PROD_SPELLINGS:
+            out |= {s for s in spellings if s}
+    return out
+
+
+def _is_prod(workspace: Dict[str, Any], prod: set) -> bool:
+    """Production by its Access Rules environment, or by a prd/prod/production word in its name."""
+    if any(_fold(e) in prod for e in workspace.get("environments") or []):
+        return True
+    return bool(set(re.split(r"[^a-z0-9]+", str(workspace.get("name") or "").lower())) & _PROD_SPELLINGS)
+
+
+def genie_one_ask_workspace(
+    workspaces: List[Dict[str, Any]], preferred: Iterable[str],
+) -> Optional[Dict[str, Any]]:
+    """The workspace whose Genie One "Ask in Genie One" opens, from the person's own workspaces.
+
+    The first ``preferred`` name they can use (names matched loosely), else their first
+    production workspace by name, else None. Only workspaces with a known address count.
+    """
+    usable = [w for w in workspaces if w.get("host")]
+    by_key = {_name_key(w["name"]): w for w in usable}
+    for name in preferred:
+        hit = by_key.get(_name_key(name))
+        if hit:
+            return hit
+    prod = _prod_environments()
+    return next((w for w in usable if _is_prod(w, prod)), None)
+
+
 def workspaces_for(db: Session, groups: List[str]) -> List[Dict[str, Any]]:
     """One entry per workspace a group in ``groups`` holds a rule on, sorted by name."""
     if not groups:

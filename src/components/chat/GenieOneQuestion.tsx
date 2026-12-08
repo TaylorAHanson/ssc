@@ -1,19 +1,42 @@
 /**
  * The agent's suggested Genie One question, as a card: the question, Copy, and
- * (when a Genie One address is set and the admin hasn't turned it off) an
- * "Ask in Genie One" link that opens Genie One with the question filled in.
+ * (when the person can use a suitable workspace and the admin hasn't turned it
+ * off) an "Ask in Genie One" link that opens that workspace's Genie One with the
+ * question filled in. The backend picks the workspace (`/workspaces/genie-one-ask`).
  * See `genieOne.ts` for the link format and why it fails open.
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Check, Copy, ExternalLink, Sparkles } from 'lucide-react';
 import { useBrandingStore } from '../../stores/brandingStore';
+import { getGenieOneAskTarget, type GenieOneAskTarget } from '../../services/api';
 import { genieOneAskUrl } from './genieOne';
 
+// One lookup per page load, shared by every card: the workspace depends only on who's signed in.
+let targetPromise: Promise<GenieOneAskTarget> | null = null;
+const NO_TARGET: GenieOneAskTarget = { workspace: '', url: '' };
+
+function loadTarget(): Promise<GenieOneAskTarget> {
+    targetPromise ??= getGenieOneAskTarget().catch(() => {
+        targetPromise = null; // try again on the next card
+        return NO_TARGET;
+    });
+    return targetPromise;
+}
+
 export function GenieOneQuestion({ question }: { question: string }) {
-    const baseUrl = useBrandingStore((s) => s.genieOneUrl);
     const prefill = useBrandingStore((s) => s.genieOnePrefill);
     const [copied, setCopied] = useState(false);
-    const askUrl = prefill ? genieOneAskUrl(baseUrl, question) : null;
+    const [target, setTarget] = useState<GenieOneAskTarget>(NO_TARGET);
+    useEffect(() => {
+        if (!prefill) return;
+        let live = true;
+        void loadTarget().then((t) => live && setTarget(t));
+        return () => {
+            live = false;
+        };
+    }, [prefill]);
+    // A workspace's own Genie One: account-level Genie One has no address that asks a question.
+    const askUrl = prefill ? genieOneAskUrl(target.url, question) : null;
 
     const copy = async () => {
         try {
@@ -38,7 +61,7 @@ export function GenieOneQuestion({ question }: { question: string }) {
                         href={askUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        title="Opens Genie One in a new tab and asks this question"
+                        title={`Opens Genie One in ${target.workspace} in a new tab and asks this question`}
                         className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white no-underline hover:opacity-90"
                     >
                         Ask in Genie One

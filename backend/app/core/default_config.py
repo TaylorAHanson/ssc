@@ -122,6 +122,10 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         # Whether the chat's "Ask in Genie One" link pre-fills the agent's suggested
         # question (Genie One's undocumented `q` parameter). Off shows Copy only.
         "genie_one_prefill": True,
+        # Which workspace's own Genie One that link opens (account-level Genie One has no
+        # pre-fill address). The first of these the user can use, by name; else any
+        # production workspace they can use; else no link, only Copy.
+        "genie_one_ask_workspaces": ["enterprise-ws-prd"],
         # Command Center app address for the Discover "Create widget in Command
         # Center" button (features.command_center_widgets). Blank falls back to
         # the embedded app with id "command_center"; no address hides the button.

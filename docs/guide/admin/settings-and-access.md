@@ -298,9 +298,14 @@ visit most often:
   assistant links each workspace's own Genie One instead. **Pre-fill the question
   in Genie One links** (on by default) gives the assistant's suggested Genie One
   questions an **Ask in Genie One** button that opens Genie One with the question
-  already asked. It relies on a Genie One link format Databricks hasn't documented,
-  so if it stops working the button still opens Genie One, and you can turn it off
-  to leave only **Copy**. **Support contact**
+  already asked. Account-level Genie One can't be opened with a question, so the
+  button opens a workspace's own Genie One. **Workspace for Ask in Genie One**
+  lists the workspaces to use, most preferred first. Each person gets the first
+  of these their Access Rules give them a workspace rule on. Failing that, they
+  get any production workspace they can use. With no production workspace, they
+  see only **Copy**. The pre-fill relies on a Genie One link format Databricks
+  hasn't documented, so if it stops working the button still opens Genie One,
+  and you can turn it off to leave only **Copy**. **Support contact**
   holds the name, email and hours or channel of whoever handles day-to-day
   help. It shows on the **Team & Support** tab of every dataset in Discover,
   and the assistant gives it when someone asks who to contact. It is blank

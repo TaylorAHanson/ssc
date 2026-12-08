@@ -229,3 +229,75 @@ def test_a_running_workspace_wins_over_cancelled_ones_with_its_name(db):
     seed(db, workspace="enterprise_ws_dev", principals="g_analysts")
     [ws] = my_workspaces.workspaces_for(db, ["g_analysts"])
     assert ws["host"] == "https://ent-ws-dev.example.com"
+
+
+# --- "Ask in Genie One": which workspace's Genie One the button opens ---
+
+def _ask(db, monkeypatch, *, preferred=("enterprise-ws-prd",), prefill=True, rbac=True, groups=("g_analysts",)):
+    from app.api.v1 import workspaces as api
+
+    monkeypatch.setattr(api, "is_feature_enabled", lambda name: rbac)
+    monkeypatch.setattr(api, "genie_one_prefill", lambda: prefill)
+    monkeypatch.setattr(api, "genie_one_ask_workspaces", lambda: list(preferred))
+    monkeypatch.setattr(settings, "WORKSPACE_CACHE_ENABLED", True)
+    monkeypatch.setattr("app.services.workspace_cache.get_lakebase_session", lambda: _NoClose(db))
+    return api.genie_one_ask_target(db=db, current_user=_user(*groups))
+
+
+class _NoClose:
+    """The test session, kept open when the workspace cache reader closes it."""
+
+    def __init__(self, db):
+        self._db = db
+
+    def __getattr__(self, name):
+        return (lambda: None) if name == "close" else getattr(self._db, name)
+
+
+def test_ask_prefers_the_named_workspace_and_adds_its_workspace_id(db, monkeypatch):
+    seed(db, workspace="domain-ws-prd", principals="g_analysts", sheet=WS_PRD)
+    seed(db, workspace="enterprise_ws_prd", principals="g_analysts", sheet=WS_PRD)
+    cache(db, "domain-ws-prd", "https://domain-ws-prd.cloud.databricks.com")
+    cache(db, "enterprise-ws-prd", "https://enterprise-ws-prd.cloud.databricks.com/")
+
+    out = _ask(db, monkeypatch)
+    assert out == {"workspace": "enterprise_ws_prd",
+                   "url": "https://enterprise-ws-prd.cloud.databricks.com/one?o=enterprise-ws-prd"}
+
+
+def test_ask_falls_back_to_any_production_workspace_never_dev(db, monkeypatch):
+    seed(db, workspace="analytics-dev", principals="g_analysts", sheet=WS_DEV)
+    seed(db, workspace="sales-main", principals="g_analysts", sheet=WS_PRD)
+    cache(db, "analytics-dev", "https://analytics-dev.cloud.databricks.com")
+    cache(db, "sales-main", "https://sales-main.cloud.databricks.com")
+
+    assert _ask(db, monkeypatch)["workspace"] == "sales-main"
+
+
+def test_a_prd_word_in_the_name_counts_as_production():
+    found = my_workspaces.genie_one_ask_workspace(
+        [{"name": "ops-dev", "host": "https://a", "environments": []},
+         {"name": "ops_prd", "host": "https://b", "environments": []},
+         {"name": "reproduce", "host": "https://c", "environments": []}],
+        [],
+    )
+    assert found["name"] == "ops_prd"
+
+
+def test_ask_offers_nothing_without_a_production_workspace(db, monkeypatch):
+    seed(db, workspace="analytics-dev", principals="g_analysts", sheet=WS_DEV)
+    cache(db, "analytics-dev", "https://analytics-dev.cloud.databricks.com")
+    assert _ask(db, monkeypatch) == {"workspace": "", "url": ""}
+
+
+def test_a_production_workspace_without_an_address_is_skipped(db, monkeypatch):
+    seed(db, workspace="enterprise-ws-prd", principals="g_analysts", sheet=WS_PRD)
+    assert _ask(db, monkeypatch)["url"] == ""
+
+
+def test_ask_offers_nothing_when_prefill_or_access_rules_are_off(db, monkeypatch):
+    seed(db, workspace="enterprise-ws-prd", principals="g_analysts", sheet=WS_PRD)
+    cache(db, "enterprise-ws-prd", "https://enterprise-ws-prd.cloud.databricks.com")
+    assert _ask(db, monkeypatch, prefill=False)["url"] == ""
+    assert _ask(db, monkeypatch, rbac=False)["url"] == ""
+    assert _ask(db, monkeypatch)["url"].startswith("https://enterprise-ws-prd.cloud.databricks.com/one")

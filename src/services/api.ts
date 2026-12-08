@@ -3683,6 +3683,18 @@ export async function listMyWorkspaces(): Promise<MyWorkspaceList> {
   return response.json();
 }
 
+/** Where "Ask in Genie One" sends the current user: one workspace's Genie One, or blank for Copy only. */
+export interface GenieOneAskTarget {
+  workspace: string;
+  url: string;
+}
+
+export async function getGenieOneAskTarget(): Promise<GenieOneAskTarget> {
+  const response = await fetch(`${API_BASE_URL}/workspaces/genie-one-ask`, { headers: getHeaders() });
+  if (!response.ok) throw await pinError(response, 'find your Genie One workspace');
+  return response.json();
+}
+
 /** The current user's pins, newest first. */
 export async function listPins(): Promise<PinnedAssetList> {
   const response = await fetch(`${API_BASE_URL}/pins`, { headers: getHeaders() });

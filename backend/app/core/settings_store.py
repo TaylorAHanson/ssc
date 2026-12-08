@@ -492,9 +492,17 @@ EDITABLE_FIELDS: List[Dict[str, Any]] = [
     {"group": "Links & Embedded Apps", "key": "yaml:links.genie_one_prefill",
      "label": "Pre-fill the question in Genie One links", "type": "bool",
      "help": "When the assistant suggests a question to ask in Genie One, its Ask in Genie One button opens "
-             "Genie One with that question already asked. This uses a Genie One link format Databricks "
-             "hasn't documented, so it could stop working. If the button opens Genie One without the question, or a page that won't load, "
-             "turn this off to show only a Copy button next to the question. Needs the Genie One link above."},
+             "Genie One with that question already asked. Account-level Genie One can't be opened that way, so "
+             "the button opens a workspace's own Genie One, chosen below. This uses a Genie One link format "
+             "Databricks hasn't documented, so it could stop working. If the button opens Genie One without the "
+             "question, or a page that won't load, turn this off to show only a Copy button next to the question."},
+    {"group": "Links & Embedded Apps", "key": "yaml:links.genie_one_ask_workspaces",
+     "label": "Workspace for Ask in Genie One", "type": "string_list", "add_label": "Add workspace",
+     "help": "Which workspace's Genie One the Ask in Genie One button opens, by workspace name, most preferred "
+             "first. Each person gets the first one their Access Rules give them a workspace or workspace "
+             "entitlement rule on. If they have none of these, any production workspace they can use is picked "
+             "instead; with no production workspace they get only the Copy button. Empty means any production "
+             "workspace."},
     {"group": "Links & Embedded Apps", "key": "yaml:links.command_center_url", "label": "Command Center link",
      "type": "string", "placeholder": "https://...", "requires": ["features.command_center_widgets"],
      "help": "The address of the Command Center app. Discover's Create widget in Command Center button "

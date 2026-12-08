@@ -26,6 +26,15 @@ def genie_one_prefill() -> bool:
     return value is not False and value is not None
 
 
+def genie_one_ask_workspaces() -> list[str]:
+    """Workspace names to open "Ask in Genie One" in, most preferred first."""
+    links = _yaml_config.get("links") or {}
+    raw = links.get("genie_one_ask_workspaces") if isinstance(links, dict) else None
+    if isinstance(raw, str):
+        raw = raw.split(",")
+    return [str(n).strip() for n in (raw or []) if str(n or "").strip()]
+
+
 def command_center_url() -> str:
     """The Command Center app's base address, or "" when none is configured.
 
