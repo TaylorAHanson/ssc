@@ -10,7 +10,7 @@ import uuid
 import logging
 import time
 from app.api import identity
-from app.core import capabilities
+from app.core import capabilities, capability_overrides
 from app.core.logging_formatter import note_request_identity
 from app.models.user import User
 from app.db.role_mapping import RoleMappingModel
@@ -159,6 +159,8 @@ def resolve_user(
     registered service principals (ADR-0006 D7), and only routes that opt in with
     ``allow_service_principals`` accept one. Raises HTTPException 401 / 403.
     """
+    # Pick up permission edits saved on another replica (cheap: at most every 30 s).
+    capability_overrides.refresh_if_stale(db)
     fwd = forwarded or {}
     principal_user = _principal_user(db, fwd, obo_token) if identity.identifiers(fwd) else None
     if principal_user is not None:

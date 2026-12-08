@@ -81,6 +81,9 @@ async def lifespan(app: FastAPI):
                 settings_store.load_overrides(db)
             except Exception as e:
                 logger.warning(f"Settings override load skipped: {e}")
+            # Super Admin edits to which roles hold each permission (Settings -> Role Permissions).
+            from app.core import capability_overrides
+            capability_overrides.load(db)
             # Seed DB-backed Workflows from the legacy filesystem instructions once
             # (idempotent) so "workflows as data" has content on first boot.
             try:

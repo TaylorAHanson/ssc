@@ -17,8 +17,11 @@ Rules:
   (``also_from_setting``), e.g. ``METADATA_EDITOR_ROLES``. Those settings stay the
   source of truth for their extra roles; the registry only notes the link.
 
-The registry is read-only at runtime: changing it is a code change, reviewed like any
-other authorization change.
+The roles listed on each capability are the in-code defaults. A Super Admin can change
+which roles hold a capability on Settings -> Role Permissions; those edits are stored as overrides
+(``app.core.capability_overrides``) and applied on top of the defaults here, so every
+check below already honours them. Super Admin's column is never editable, and the
+Approvals and Assistant tools groups stay fixed (see ``EDIT_LOCKED_GROUPS``).
 """
 from __future__ import annotations
 
@@ -275,12 +278,101 @@ _CAPABILITIES: Tuple[Capability, ...] = (
 
 CAPABILITIES: Dict[str, Capability] = {c.id: c for c in _CAPABILITIES}
 
+# Groups whose rows can't be edited on Role Permissions, with the reason shown instead.
+# Approval steps are routed by approval type as well as by these rows, and assistant
+# tools are gated per tool on the Tool registry, so a tick here wouldn't do what it says.
+EDIT_LOCKED_GROUPS: Dict[str, str] = {
+    GROUP_APPROVALS: "Who acts on approval steps follows the approval rules, so these rows "
+                     "can't be changed here.",
+    GROUP_CHAT_TOOLS: "Who may use each assistant tool is set on the Tool registry page.",
+}
+
+# Roles an override may add or remove (Super Admin always holds everything).
+EDITABLE_ROLES: Tuple[str, ...] = tuple(r for r in ROLE_LABELS if r != SUPER_ADMIN)
+
+# Capability id -> (granted, revoked): roles added to / removed from the in-code
+# default. Replaced wholesale by ``set_overrides``; read on every check.
+_overrides: Dict[str, Tuple[Tuple[str, ...], Tuple[str, ...]]] = {}
+
 
 def get_capability(capability_id: str) -> Capability:
     try:
         return CAPABILITIES[capability_id]
     except KeyError:
         raise ValueError(f"Unknown capability '{capability_id}'") from None
+
+
+def edit_locked_reason(capability_id: str) -> Optional[str]:
+    """Why a capability's row can't be edited, or None when it can."""
+    return EDIT_LOCKED_GROUPS.get(get_capability(capability_id).group)
+
+
+def default_roles(capability_id: str) -> List[str]:
+    """The in-code roles holding a capability besides Super Admin."""
+    return [r for r in get_capability(capability_id).roles if r != SUPER_ADMIN]
+
+
+def granted_roles(capability_id: str) -> List[str]:
+    """Roles holding a capability besides Super Admin, after overrides, not counting settings."""
+    default = default_roles(capability_id)
+    granted, revoked = _overrides.get(capability_id, ((), ()))
+    out = [r for r in default if r not in revoked]
+    out += [r for r in EDITABLE_ROLES if r in granted and r not in out]
+    return sorted(out, key=lambda r: ROLE_LABELS.index(r) if r in ROLE_LABELS else len(ROLE_LABELS))
+
+
+def override_for(capability_id: str) -> Optional[Tuple[Tuple[str, ...], Tuple[str, ...]]]:
+    """The (granted, revoked) override for a capability, or None when it's at its default."""
+    return _overrides.get(capability_id)
+
+
+def override_delta(capability_id: str, roles: Iterable[object]) -> Tuple[Tuple[str, ...], Tuple[str, ...]]:
+    """The (granted, revoked) pair that turns the default into ``roles`` (Super Admin dropped).
+
+    Raises ValueError for an unknown capability, a locked row or an unknown role.
+    """
+    reason = edit_locked_reason(capability_id)
+    if reason:
+        raise ValueError(f"'{get_capability(capability_id).label}' can't be edited: {reason}")
+    wanted: List[str] = []
+    for r in roles or []:
+        label = canonical_role(r)
+        if not label or label == SUPER_ADMIN:
+            continue
+        if label not in EDITABLE_ROLES:
+            raise ValueError(f"Unknown role '{r}'.")
+        if label not in wanted:
+            wanted.append(label)
+    default = default_roles(capability_id)
+    granted = tuple(r for r in EDITABLE_ROLES if r in wanted and r not in default)
+    revoked = tuple(r for r in EDITABLE_ROLES if r in default and r not in wanted)
+    return granted, revoked
+
+
+def normalize_overrides(
+    overrides: Dict[str, Tuple[Iterable[str], Iterable[str]]],
+) -> Dict[str, Tuple[Tuple[str, ...], Tuple[str, ...]]]:
+    """Overrides cleaned up: unknown ids, locked rows, unknown roles and no-op entries dropped."""
+    clean: Dict[str, Tuple[Tuple[str, ...], Tuple[str, ...]]] = {}
+    for capability_id, (granted, revoked) in (overrides or {}).items():
+        cap = CAPABILITIES.get(capability_id)
+        if cap is None or cap.group in EDIT_LOCKED_GROUPS:
+            continue
+        g = tuple(r for r in EDITABLE_ROLES if r in {canonical_role(x) for x in granted or ()})
+        v = tuple(r for r in EDITABLE_ROLES if r in {canonical_role(x) for x in revoked or ()})
+        if g or v:
+            clean[capability_id] = (g, v)
+    return clean
+
+
+def set_overrides(overrides: Dict[str, Tuple[Iterable[str], Iterable[str]]]) -> None:
+    """Replace every override at once (see ``normalize_overrides``)."""
+    global _overrides
+    _overrides = normalize_overrides(overrides)
+
+
+def current_overrides() -> Dict[str, Tuple[Tuple[str, ...], Tuple[str, ...]]]:
+    return dict(_overrides)
 
 
 def setting_roles(capability_id: str) -> List[str]:
@@ -303,8 +395,7 @@ def setting_roles(capability_id: str) -> List[str]:
 
 def roles_for(capability_id: str, *, include_setting: bool = True) -> List[str]:
     """Roles holding a capability besides Super Admin, in role order then setting order."""
-    cap = get_capability(capability_id)
-    out = [r for r in cap.roles if r != SUPER_ADMIN]
+    out = granted_roles(capability_id)
     if include_setting:
         out += [r for r in setting_roles(capability_id) if r not in out and r != SUPER_ADMIN]
     return out
@@ -315,7 +406,7 @@ def has_capability(roles: Optional[Iterable[object]], capability_id: str) -> boo
     held = canonical_roles(roles)
     if _fold(SUPER_ADMIN) in held:
         return True
-    if any(_fold(r) in held for r in cap.roles):
+    if any(_fold(r) in held for r in granted_roles(capability_id)):
         return True
     return bool(cap.also_from_setting) and any(_fold(r) in held for r in setting_roles(capability_id))
 

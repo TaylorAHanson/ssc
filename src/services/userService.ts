@@ -21,6 +21,17 @@ function getHeaders(contentType: string = 'application/json'): Record<string, st
     return headers;
 }
 
+/** An Error carrying the backend's `detail` message when it sent one, else `fallback`. */
+async function failure(response: Response, fallback: string): Promise<Error> {
+    try {
+        const body = await response.json();
+        if (body && typeof body.detail === 'string' && body.detail) return new Error(body.detail);
+    } catch {
+        // not JSON; use the fallback
+    }
+    return new Error(fallback);
+}
+
 export const userService = {
     async getMe(roleOverride: string | null = null): Promise<User> {
         const headers = getHeaders();
@@ -42,6 +53,28 @@ export const userService = {
             headers: getHeaders()
         });
         if (!response.ok) throw new Error('Failed to load role capabilities');
+        return response.json();
+    },
+
+    /** Set which roles (besides Super Admin) hold each capability. All or nothing. */
+    async updateCapabilityRoles(changes: Record<string, string[]>): Promise<CapabilityGrid> {
+        const response = await fetch(`${API_BASE_URL}/roles/capabilities`, {
+            method: 'PUT',
+            headers: getHeaders(),
+            body: JSON.stringify({ capabilities: changes }),
+        });
+        if (!response.ok) throw await failure(response, 'Failed to save the permission changes');
+        return response.json();
+    },
+
+    /** Put capabilities back to their defaults; omit the ids to reset every customised one. */
+    async resetCapabilityRoles(capabilityIds?: string[]): Promise<CapabilityGrid> {
+        const response = await fetch(`${API_BASE_URL}/roles/capabilities/reset`, {
+            method: 'POST',
+            headers: getHeaders(),
+            body: JSON.stringify(capabilityIds ? { capability_ids: capabilityIds } : {}),
+        });
+        if (!response.ok) throw await failure(response, 'Failed to reset the permissions');
         return response.json();
     },
 
@@ -69,7 +102,7 @@ export const userService = {
             headers: getHeaders(),
             body: JSON.stringify({ external_role: externalRole, internal_role: internalRole }),
         });
-        if (!response.ok) throw new Error('Failed to update role mapping');
+        if (!response.ok) throw await failure(response, 'Failed to update role mapping');
         return response.json();
     },
 
@@ -78,6 +111,6 @@ export const userService = {
             method: 'DELETE',
             headers: getHeaders()
         });
-        if (!response.ok) throw new Error('Failed to delete role mapping');
+        if (!response.ok) throw await failure(response, 'Failed to delete role mapping');
     }
 };
