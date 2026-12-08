@@ -121,6 +121,7 @@ export function StringListField({
   onChange: (v: string[]) => void;
 }) {
   const items = value || [];
+  if (field.options_from) return <StringChecklistField field={field} value={items} onChange={onChange} />;
   return (
     <div className="space-y-3 pb-4 border-b border-gray-100 last:border-0">
       <FieldHeader field={field} />
@@ -140,6 +141,52 @@ export function StringListField({
       <Button variant="outline" size="sm" onClick={() => onChange([...items, ''])}>
         <Plus className="w-4 h-4 mr-1" /> {field.add_label || 'Add'}
       </Button>
+    </div>
+  );
+}
+
+/**
+ * A string list picked from another setting's names (`options_from`), as checkboxes, e.g. OmniGuard's
+ * monitored workspaces. A ticked name that's no longer offered is flagged so it can be unticked.
+ */
+function StringChecklistField({
+  field,
+  value,
+  onChange,
+}: {
+  field: SettingField;
+  value: string[];
+  onChange: (v: string[]) => void;
+}) {
+  const options = (field.options || []).filter(Boolean);
+  const offered = new Set(options);
+  for (const v of value) if (!offered.has(v)) options.push(v);
+  const toggle = (name: string, on: boolean) =>
+    onChange(on ? [...value, name] : value.filter((v) => v !== name));
+  return (
+    <div className="space-y-3 pb-4 border-b border-gray-100 last:border-0">
+      <FieldHeader field={field} />
+      {options.length === 0 ? (
+        <p className="text-sm text-gray-400 italic">Nothing to pick yet.</p>
+      ) : (
+        <div className="grid gap-1.5 sm:grid-cols-2 max-w-2xl">
+          {options.map((name) => (
+            <label key={name} className="flex items-center gap-2 text-sm text-gray-800">
+              <input
+                type="checkbox"
+                className="h-4 w-4"
+                checked={value.includes(name)}
+                onChange={(e) => toggle(name, e.target.checked)}
+              />
+              <span className="truncate">{name}</span>
+              {!offered.has(name) && <span className="text-xs text-amber-700">no longer listed — untick it</span>}
+            </label>
+          ))}
+        </div>
+      )}
+      {options.length > 0 && value.length === 0 && field.placeholder && (
+        <p className="text-xs text-gray-500">{field.placeholder}</p>
+      )}
     </div>
   );
 }

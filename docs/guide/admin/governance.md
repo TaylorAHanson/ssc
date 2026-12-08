@@ -7,14 +7,25 @@ tools, see the [Governance operating guide](../../GOVERNANCE.md).
 
 ## OmniGuard
 
-**OmniGuard** scans your target workspaces for policy violations.
+**OmniGuard** scans your monitored workspaces for policy violations.
+
+Pick which workspaces it monitors under **Admin → Settings → OmniGuard →
+Monitored workspaces**. The choices are the workspaces under **Admin →
+Settings → Service Principals → Workspaces**, and OmniGuard signs in to each
+as the service principal assigned to it there, so add a workspace and its
+service principal there first. With nothing ticked, OmniGuard scans every
+workspace on that list; with no workspace on it at all, it scans
+{{brand_name}}'s own workspace. Data certification doesn't depend on this
+choice: it runs once per scan, as the service principal of the workspace set
+under **Data Certification → Data certification workspace**.
 
 - **Run Scan** checks every resource against every policy. Safe, reversible
   fixes, such as certifying or uncertifying data or warning its owner, are
   applied automatically. Anything destructive is never automated: it's listed
   for you to review. Scans also run on a schedule; the next run is shown on the
   page.
-- **Advanced options** narrows a scan to one workspace or environment.
+- **Advanced options** narrows a scan to one monitored workspace or
+  environment.
 - **Email Digest** emails a summary of the findings.
 - **Run History** lists past scans with how many violations each found. The
   bin icon on a row deletes that run, which also stops a scan that's still in

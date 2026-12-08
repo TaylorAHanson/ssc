@@ -81,21 +81,25 @@ def test_section_layout():
         ("Discover & Request", ["Agent", "Data Catalog", ss.LEGACY_DASHBOARDS_GROUP]),
         ("Requests & Approvals", ["Approvals", "Group Management (LMWS)", "App Code Review"]),
         ("Learn & Share", ["Links & Embedded Apps", "Calendar", ss.TRAINING_GROUP]),
-        ("Watch Tower", ["OmniGuard", "Target Workspaces", "Data Certification", "Metadata Manager",
-                         "Access Rules"]),
+        ("Watch Tower", ["OmniGuard", "Data Certification", "Metadata Manager", "Access Rules"]),
             ("Control Tower", ["Workflow Studio", "Context Catalog", "Preview Features"]),
         ("Platform", ["Service Principals", "Infrastructure"]),
     ]
 
 
-def test_target_workspaces_is_not_gated():
-    # Data Certification also reads the target-workspace list, so it must stay
-    # editable even while OmniGuard is off.
-    assert "Target Workspaces" not in ss.GROUP_REQUIRES
+def test_workspaces_and_service_principals_are_not_gated():
+    # Data Certification, preview features and the data catalog also use the
+    # workspaces and their service principals, so they stay editable while
+    # OmniGuard is off. Only OmniGuard's pick of which to monitor is gated.
+    assert "Service Principals" not in ss.GROUP_REQUIRES
     by_key = {f["key"]: f for f in ss.get_state()["fields"]}
-    for key in ("TARGET_WORKSPACE_SP_SECRET_SCOPE", "collection:target_workspaces"):
-        assert by_key[key]["group"] == "Target Workspaces"
+    for key in ("TARGET_WORKSPACE_SP_SECRET_SCOPE", "SERVICE_PRINCIPALS", ss.WORKSPACE_ASSIGNMENTS_KEY):
+        assert by_key[key]["group"] == "Service Principals"
         assert by_key[key]["requires"] == []
+    assert by_key[ss.MONITORED_WORKSPACES_KEY]["group"] == "OmniGuard"
+    assert by_key[ss.MONITORED_WORKSPACES_KEY]["requires"] == ["features.sentinel"]
+    assert ss.LEGACY_TARGET_WORKSPACES_KEY in ss.RETIRED_KEYS
+    assert ss.LEGACY_TARGET_WORKSPACES_KEY not in by_key
 
 
 def test_removed_groups_are_gone():

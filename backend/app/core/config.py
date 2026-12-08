@@ -375,16 +375,23 @@ class Settings(BaseSettings):
     DATABRICKS_HTTP_TIMEOUT_SECONDS: int = int(os.getenv("DATABRICKS_HTTP_TIMEOUT_SECONDS", "60"))
     DATABRICKS_RETRY_TIMEOUT_SECONDS: int = int(os.getenv("DATABRICKS_RETRY_TIMEOUT_SECONDS", "120"))
 
-    # The single, install-wide secret scope holding every target-workspace SP's
-    # credentials. Each target workspace names its own SP key pair inline (see
-    # target_workspaces in Admin -> Settings). Settable in databricks.yml or
-    # edited live in the admin Settings page; read at runtime (never injected as
-    # plaintext). Blank => target workspaces fall back to the app's own SP.
+    # The single, install-wide secret scope holding every named service
+    # principal's credentials (Admin -> Settings -> Service Principals). Settable
+    # in databricks.yml or edited live in the admin Settings page; read at runtime
+    # (never injected as plaintext). Blank => workspaces fall back to the app's own SP.
     TARGET_WORKSPACE_SP_SECRET_SCOPE: str = ""
 
     # Named service principals, credentials in the scope above (Admin -> Settings
     # -> Service Principals). See app/core/service_principals.py.
     SERVICE_PRINCIPALS: List[dict] = copy.deepcopy(_yaml_config.get("service_principals", []) or [])
+
+    # The workspaces the app works in and the named service principal each one
+    # uses (Admin -> Settings -> Service Principals -> Workspaces). Each row:
+    # {name, host, environment, type, service_principal, workspace_id}. A blank
+    # service_principal means the app's own SP. See app/core/workspaces.py.
+    WORKSPACE_SERVICE_PRINCIPALS: List[dict] = copy.deepcopy(
+        _yaml_config.get("workspace_service_principals", []) or []
+    )
 
     # Databricks Job Runner (classic compute) — used by BaseDatabricksJobStateMachine
     # for workloads that need control-plane network connectivity (email, LDAP, etc.).
@@ -749,6 +756,10 @@ class Settings(BaseSettings):
     # blank = the app's own home workspace (settings.DATABRICKS_*). The DQ
     # warehouse + ADOC schema always come from the global settings.
     SENTINEL_DATA_CERT_WORKSPACE: str = os.getenv("SENTINEL_DATA_CERT_WORKSPACE", "")
+    # Names of the workspaces OmniGuard scans, picked from the workspaces on
+    # Admin -> Settings -> Service Principals (Admin -> Settings -> OmniGuard).
+    # Empty = every one of those workspaces.
+    SENTINEL_MONITORED_WORKSPACES: List[str] = []
     # Automated App policy enforcement
     SENTINEL_AUTO_ENFORCE_APPS: bool = os.getenv("SENTINEL_AUTO_ENFORCE_APPS", "false").lower() == "true"
     SENTINEL_AUTO_ENFORCE_MAX_APPS_PER_RUN: int = int(os.getenv("SENTINEL_AUTO_ENFORCE_MAX_APPS_PER_RUN", "3"))

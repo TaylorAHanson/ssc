@@ -1365,9 +1365,9 @@ def _deleted_run_result(request_id: str, phase: str) -> Dict[str, Any]:
 
 
 async def run_discovery(request) -> Dict[str, Any]:
-    """Discover resources across all target workspaces and evaluate OPA policies.
+    """Discover resources across the monitored workspaces and evaluate OPA policies.
 
-    A single run scans every configured target workspace for workspace-scoped
+    A single run scans every monitored workspace for workspace-scoped
     resources (compute, jobs, apps, ...) and runs the Unity-Catalog-scoped data
     certification pass ONCE against the configured certification workspace
     (``SENTINEL_DATA_CERT_WORKSPACE``; blank = the app's home workspace). All
@@ -1381,7 +1381,7 @@ async def run_discovery(request) -> Dict[str, Any]:
     every later write failed with "SSL connection has been closed unexpectedly".
     Each DB touch below opens its own short-lived session instead.
     """
-    from app.core.workspaces import get_target_workspaces
+    from app.core.workspaces import filter_monitored, get_target_workspaces
     from app.providers.databricks.handlers import DatasetResourceHandler
     from app.providers.opa.client import OpaProvider
 
@@ -1394,30 +1394,38 @@ async def run_discovery(request) -> Dict[str, Any]:
     state_ctx = request.state_context or {}
     dataset_id = state_ctx.get("dataset_id")
     requested_policies = state_ctx.get("policies", []) or []
-    # Optional subset of workspaces to scan (names or hosts). Empty = all
-    # configured target workspaces.
+    # Optional subset of workspaces to scan (names or hosts). Empty = the
+    # monitored workspaces (Admin -> Settings -> OmniGuard).
     requested_workspaces = state_ctx.get("workspaces") or []
 
     # Single timestamp for the whole run so every product's "Last Policy Run"
     # equals the run's date on the Sentinel page (the request's created_at).
     scan_time = getattr(request, "created_at", None) or datetime.utcnow()
 
-    # Resolve the workspace set. get_target_workspaces() already falls back to
-    # the app's home workspace when none are configured. This reads per-workspace
-    # SP secrets (SDK calls), so it can take a moment — log first so 'discovering'
-    # isn't silent while credentials resolve.
-    logger.info("Sentinel: resolving target workspaces and credentials...")
+    # Resolve the workspace set: every registered workspace (Admin -> Settings ->
+    # Service Principals -> Workspaces; get_target_workspaces() falls back to the
+    # app's home workspace when none is registered), of which a run scans the
+    # monitored ones. A run that names workspaces may pick any registered one.
+    # This reads per-workspace SP secrets (SDK calls), so it can take a moment —
+    # log first so 'discovering' isn't silent while credentials resolve.
+    logger.info("Sentinel: resolving workspaces and credentials...")
     all_ws = get_target_workspaces()
     if requested_workspaces:
         req = {str(x) for x in requested_workspaces}
         scan_ws = [w for w in all_ws if w.name in req or w.host in req]
         if not scan_ws:
             logger.warning(
-                "Sentinel: requested workspaces %s matched none; scanning all.", req
+                "Sentinel: requested workspaces %s matched none; scanning the monitored workspaces.", req
             )
-            scan_ws = list(all_ws)
+            scan_ws = filter_monitored(all_ws)
     else:
-        scan_ws = list(all_ws)
+        scan_ws = filter_monitored(all_ws)
+    if not scan_ws and not dataset_id:
+        logger.warning(
+            "Sentinel: no workspace to scan — none of the workspaces ticked under Admin -> Settings -> "
+            "OmniGuard -> Monitored workspaces is on the Service Principals page. Only data "
+            "certification runs."
+        )
 
     # Consolidated pre-scan diagnostic: one line per workspace showing exactly
     # which credentials it resolved to (dedicated SP vs the app's own SP) BEFORE
@@ -1437,8 +1445,8 @@ async def run_discovery(request) -> Dict[str, Any]:
         logger.warning(
             "Sentinel: %d workspace(s) resolved to the app's OWN service principal "
             "(global_default): %s. If any of these are meant to use a dedicated SP, "
-            "auth there will fail — fix the secret scope / key names under "
-            "Admin -> Settings -> Target Workspaces.",
+            "auth there will fail — assign the service principal (and check the secret "
+            "scope / key names) under Admin -> Settings -> Service Principals.",
             len(fallbacks), fallbacks,
         )
 
@@ -1454,8 +1462,9 @@ async def run_discovery(request) -> Dict[str, Any]:
         cert_cfg = next((w for w in all_ws if w.name == cert_name or w.host == cert_name), None)
         if cert_cfg is None:
             logger.warning(
-                "Sentinel: SENTINEL_DATA_CERT_WORKSPACE=%r not found among target "
-                "workspaces; using the home workspace for data certification.",
+                "Sentinel: SENTINEL_DATA_CERT_WORKSPACE=%r is not a workspace under "
+                "Admin -> Settings -> Service Principals; using the home workspace for "
+                "data certification.",
                 cert_name,
             )
     if cert_cfg is not None:

@@ -282,21 +282,42 @@ visit most often:
   course languages to keep), and the upload for a CSV of training completions
   from your learning system. Uploaded completions update people's progress on
   the **Training** page and satisfy any workflow step that requires a course.
-- **Target Workspaces**: the Databricks workspaces that OmniGuard scans and
-  Data Certification checks.
-- **Service Principals**: the service principals {{brand_name}} can act as
-  besides its own. Each row has a name, the names of the keys holding its
-  client ID and client secret in the secret scope set under **Target
-  Workspaces** (never the values), and a note on what it's for. Other settings
-  pick one by name, such as **Access Rules → Export service principal**.
-  Adding a row grants nothing; give the service principal its permissions in
-  Databricks. Save the list before picking a new row elsewhere.
+- **Service Principals** (under **Platform**): every identity {{brand_name}}
+  can act as besides its own, and the workspaces it works in.
+  - **Secret scope** is the one Databricks secret scope that holds every
+    service principal's client ID and client secret. {{brand_name}}'s own
+    service principal needs READ on it.
+  - **Service principals** lists them. Each row has a name, the names of the
+    keys holding its client ID and client secret in the secret scope (never
+    the values), and a note on what it's for. Workspaces and other settings
+    pick one by name, such as **Access Rules → Export service principal**.
+    Adding a row grants nothing; give the service principal its permissions
+    in Databricks. Save the list before picking a new row on another page.
+  - **Workspaces** lists the account's workspaces, taken from the workspace
+    list the data catalog sync saves, so you pick them rather than type them.
+    Choose the service principal {{brand_name}} signs in as in each one, its
+    environment and its workspace type. A workspace set to **Not used** isn't
+    used at all; **The app's own** signs in as {{brand_name}}, which only
+    works in its own account. Add a workspace that isn't listed, such as one
+    in another account, by its address. These workspaces are the ones
+    OmniGuard can monitor, the preview feature tracker reads, and Data
+    Certification can run as. Search the list, or tick **Only workspaces in
+    use** to hide the rest. You can't remove a workspace that OmniGuard
+    monitors or that runs data certification until you pick another there.
   - **Check** signs in as a saved service principal and shows who it is, or
     what's wrong: a key name that isn't in the scope, a scope {{brand_name}}
     can't read, or a client ID and secret that don't belong together.
   - **Who uses which service principal** lists each part of {{brand_name}},
-    the identity it runs as and where to change it, from the saved settings.
-    A row picking a service principal that isn't in the list is flagged.
+    including each workspace and whether OmniGuard monitors it, the identity
+    it runs as and where to change it, from the saved settings. A row picking
+    a service principal that isn't in the list is flagged.
+
+  Workspaces used to be set up under **Watch Tower → Target Workspaces**,
+  each with its own key names. That page is gone. On upgrade, each set of key
+  names became a service principal on this list, each workspace was assigned
+  it, and every workspace was ticked under **OmniGuard → Monitored
+  workspaces**, so scans, preview features and data certification carry on
+  as before.
 - **Infrastructure → Logging**: **Log page views and browser errors** writes
   each page a person opens, and any error their browser hits, to
   {{brand_name}}'s own log, with their email and app roles. It's on by

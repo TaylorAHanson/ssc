@@ -210,11 +210,11 @@ This is a **configuration** problem, not a data problem, and it's almost always 
 | "not entitled" / authorization error | The credentials are valid but the service principal isn't allowed on that workspace. | Application Admin (grant the SP access to the workspace). |
 | Network / timeout | The app can't reach that workspace at all (networking). | Application Admin / infrastructure. |
 
-As a Governance Admin, your job is to **notice the Issues flag and escalate** — don't treat a failed workspace as compliant. The fix lives in **Admin → Settings → Target Workspaces** and in Databricks itself; see the runbook in §9.
+As a Governance Admin, your job is to **notice the Issues flag and escalate** — don't treat a failed workspace as compliant. The fix lives in **Admin → Settings → Service Principals** and in Databricks itself; see the runbook in §9.
 
-### 5.6 Target workspaces (Application Admin)
+### 5.6 Monitored workspaces (Application Admin)
 
-The Sentinel scans whatever is listed in **Admin → Settings → Target Workspaces**. Each entry names a workspace and the service principal it uses. If the list is **empty**, the Sentinel scans only the workspace the app itself runs in, using the app's own identity. Because Unity Catalog data is shared across a metastore (not per-workspace), **data certification runs once** against a single designated workspace, configurable there too.
+The workspaces the app works in, and the service principal it signs in as in each, are listed in **Admin → Settings → Service Principals → Workspaces**, picked from the account's workspace list (or added by address). The Sentinel scans the ones ticked under **Admin → Settings → OmniGuard → Monitored workspaces**; with none ticked it scans all of them. If no workspace is listed at all, the Sentinel scans only the workspace the app itself runs in, using the app's own identity. Because Unity Catalog data is shared across a metastore (not per-workspace), **data certification runs once**, as the service principal of the workspace picked under **Admin → Settings → Data Certification**, whether or not that workspace is monitored.
 
 ---
 
@@ -252,7 +252,8 @@ The platform is designed so you rarely need an engineer. **Admin → Settings** 
 | :--- | :--- | :--- |
 | **Watch Tower → OmniGuard** | Who receives Sentinel alerts and the daily digest (comma-separated emails); the digest **hour** and **timezone**; the scan schedule and auto-enforcement. | This is how you route governance signal to the right people at the right time. |
 | **General → Notifications** | Email delivery and rejection emails. | Makes sure governance emails actually arrive and link back correctly. |
-| **Watch Tower → Target Workspaces** | Which workspaces the Sentinel scans and their service-principal key names. | Controls the scope of *all* platform governance. |
+| **Platform → Service Principals** | The secret scope, the named service principals (key names only), and the workspaces the app works in with the service principal each one uses. | Controls which identity *all* platform governance runs as. |
+| **Watch Tower → OmniGuard → Monitored workspaces** | Which of those workspaces the Sentinel scans. | Controls the scope of the Sentinel's scans and enforcement. |
 | **Watch Tower → Data Certification** | The quality table, contract sync schedule, and which workspace runs data certification. | Controls where certification runs. |
 | **General → Features & Navigation** | Which capabilities are on and which sidebar pages are shown. | Turning a capability off hides its pages and its settings. |
 | **General → Appearance** | Names, logo, colors, and the site-wide system banner. | Announce maintenance, freezes, or policy changes to everyone. |
@@ -375,10 +376,10 @@ Open the run in **Watch Tower → Sentinel**, find the violation, and use **Revi
 **Admin → Settings → OmniGuard** (under *Alerts & digest*): edit the recipient list (comma-separated), the digest hour, and the timezone. Takes effect immediately.
 
 **…figure out why a workspace shows "0 findings — not confirmed clean"?**
-Open the run and read the **Scan issues** panel. It states the network reachability, the credentials used, and the exact reason (e.g. `invalid_client`). Then, as Application Admin: confirm the target workspace's service principal in **Admin → Settings → Target Workspaces**, and in Databricks verify the service principal exists in that workspace, its OAuth secret is current, and it's authorized there. Re-run the scan to confirm the panel clears. (If you're comfortable, you can test the exact credentials in a Databricks notebook before re-running — ask engineering for the snippet.)
+Open the run and read the **Scan issues** panel. It states the network reachability, the credentials used, and the exact reason (e.g. `invalid_client`). Then, as Application Admin: confirm the workspace's service principal in **Admin → Settings → Service Principals** (its **Check** button signs in as it), and in Databricks verify the service principal exists in that workspace, its OAuth secret is current, and it's authorized there. Re-run the scan to confirm the panel clears. (If you're comfortable, you can test the exact credentials in a Databricks notebook before re-running — ask engineering for the snippet.)
 
 **…add a new workspace to be governed?** *(Application Admin)*
-In Databricks: create/choose the service principal, store its credential in the shared secret scope, and grant it access to the workspace. Then in **Admin → Settings → Target Workspaces**: add a row with the workspace name, host URL, environment, and the *key names* of its credentials. Run a manual Sentinel scan scoped to just that workspace to confirm it authenticates before relying on it.
+In Databricks: create/choose the service principal, store its credential in the shared secret scope, and grant it access to the workspace. Then in **Admin → Settings → Service Principals**: add the service principal with the *key names* of its credentials (if it isn't listed yet), and under **Workspaces** pick it for the workspace (add the workspace by address if it isn't in the account's list) and set its environment. Tick the workspace under **Admin → Settings → OmniGuard → Monitored workspaces**. Run a manual Sentinel scan scoped to just that workspace to confirm it authenticates before relying on it.
 
 **…announce a change freeze or maintenance to everyone?**
 **Admin → Settings → Appearance** (under *System banner*): turn it on, pick a style, and write the message.

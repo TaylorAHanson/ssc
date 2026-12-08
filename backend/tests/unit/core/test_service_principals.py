@@ -4,7 +4,7 @@ import base64
 import pytest
 
 from app.core import service_principals, settings_store
-from app.core.config import _yaml_config, settings
+from app.core.config import settings
 
 SP = {"name": "rbac-writer", "client_id_key": "w_id", "client_secret_key": "w_secret", "purpose": "exports"}
 
@@ -16,7 +16,8 @@ def _isolated(monkeypatch):
     monkeypatch.setattr(settings, "RBAC_EXPORT_SERVICE_PRINCIPAL", "")
     monkeypatch.setattr(settings, "SENTINEL_DATA_CERT_WORKSPACE", "")
     monkeypatch.setattr(settings, "DATABRICKS_HOST", "https://home.cloud.databricks.com")
-    monkeypatch.setitem(_yaml_config, "target_workspaces", [])
+    monkeypatch.setattr(settings, "WORKSPACE_SERVICE_PRINCIPALS", [])
+    monkeypatch.setattr(settings, "SENTINEL_MONITORED_WORKSPACES", [])
     service_principals._secret_cache.clear()
     yield
     service_principals._secret_cache.clear()
@@ -97,18 +98,23 @@ def test_usage_shows_the_export_sp_and_flags_a_missing_one():
     assert not export["ok"] and "gone" in export["problem"]
 
 
-def test_usage_names_list_entries_used_by_target_workspaces_and_governance(monkeypatch):
-    monkeypatch.setitem(_yaml_config, "target_workspaces", [
-        {"name": "prod", "host": "https://p", "environment": "prod", "client_id_key": "w_id", "client_secret_key": "w_secret"},
-        {"name": "dev", "host": "https://d", "environment": "dev", "client_id_key": "d_id", "client_secret_key": "d_secret"},
+def test_usage_names_the_sp_each_workspace_and_governance_use(monkeypatch):
+    monkeypatch.setattr(settings, "WORKSPACE_SERVICE_PRINCIPALS", [
+        {"name": "prod", "host": "https://p", "environment": "prod", "service_principal": "rbac-writer"},
+        {"name": "dev", "host": "https://d", "environment": "dev", "service_principal": "gone"},
         {"name": "sandbox", "host": "https://s", "environment": "dev"},
     ])
+    monkeypatch.setattr(settings, "SENTINEL_MONITORED_WORKSPACES", ["prod"])
     monkeypatch.setattr(settings, "SENTINEL_DATA_CERT_WORKSPACE", "prod")
     rows = {r["feature"]: r for r in service_principals.usage()}
-    assert rows["Target workspace prod"]["identity"] == "rbac-writer (from the list)"
-    assert rows["Target workspace dev"]["kind"] == "target"
-    assert rows["Target workspace sandbox"]["kind"] == "app"
-    assert rows["Governance"]["identity"].startswith("rbac-writer") and rows["Governance"]["ok"]
+    assert rows["Workspace prod"]["identity"] == "rbac-writer" and rows["Workspace prod"]["kind"] == "named"
+    assert rows["Workspace prod"]["detail"].startswith("Monitored by OmniGuard")
+    assert not rows["Workspace dev"]["ok"] and '"gone"' in rows["Workspace dev"]["problem"]
+    assert rows["Workspace dev"]["detail"].startswith("Not monitored")
+    assert rows["Workspace sandbox"]["kind"] == "app"
+    assert rows["Governance"]["identity"] == "rbac-writer, via workspace prod" and rows["Governance"]["ok"]
+    # Nothing about a secret is ever listed, not even key names.
+    assert "w_id" not in repr(rows) and "w_secret" not in repr(rows)
 
     monkeypatch.setattr(settings, "SENTINEL_DATA_CERT_WORKSPACE", "missing")
     gov = next(r for r in service_principals.usage() if r["feature"] == "Governance")

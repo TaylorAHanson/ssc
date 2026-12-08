@@ -36,6 +36,7 @@ import { RolePermissions } from './RoleCapabilityGrid';
 import { LegacyDashboards } from './LegacyDashboards';
 import { TrainingUpload } from '../../components/admin/TrainingUpload';
 import { ServicePrincipalUsage } from '../../components/admin/ServicePrincipalUsage';
+import { WorkspaceAssignments } from '../../components/admin/WorkspaceAssignments';
 import { StringListField, CommunityLinksEditor, EmbeddedAppsEditor } from './catalogEditors';
 import {
   LEGACY_DASHBOARDS_GROUP,
@@ -59,9 +60,11 @@ const CARD_PAGES: Record<string, (state: SettingsState) => ReactNode> = {
   [SERVICE_PRINCIPALS_GROUP]: (state) => <ServicePrincipalUsage key={servicePrincipalUsageKey(state)} />,
 };
 
+const SERVICE_PRINCIPALS_KEY = 'SERVICE_PRINCIPALS';
 // The saved settings the "who uses which" table is built from.
 const SERVICE_PRINCIPAL_USAGE_KEYS = [
-  'SERVICE_PRINCIPALS', 'RBAC_EXPORT_SERVICE_PRINCIPAL', 'collection:target_workspaces', 'SENTINEL_DATA_CERT_WORKSPACE',
+  SERVICE_PRINCIPALS_KEY, 'RBAC_EXPORT_SERVICE_PRINCIPAL', 'WORKSPACE_SERVICE_PRINCIPALS',
+  'SENTINEL_MONITORED_WORKSPACES', 'SENTINEL_DATA_CERT_WORKSPACE',
 ];
 const servicePrincipalUsageKey = (state: SettingsState) =>
   JSON.stringify(SERVICE_PRINCIPAL_USAGE_KEYS.map((k) => state.fields.find((f) => f.key === k)?.value ?? null));
@@ -262,6 +265,22 @@ export const Settings = () => {
 
   const renderField = (f: SettingField) => {
     const set = (v: FieldValue) => setValue(f.key, v);
+    if (f.type === 'collection' && f.editor === 'workspaces') {
+      // Offers the service principal list as edited on this page, so a new one can be assigned before saving.
+      const spField = fieldsByKey.get(SERVICE_PRINCIPALS_KEY);
+      const spNames = ((spField ? valueOf(spField) : []) as CollectionRow[])
+        .map((r) => String(r.name ?? '').trim())
+        .filter(Boolean);
+      return (
+        <WorkspaceAssignments
+          key={f.key}
+          field={f}
+          value={(valueOf(f) as CollectionRow[]) || []}
+          onChange={set}
+          servicePrincipals={spNames}
+        />
+      );
+    }
     if (f.type === 'collection') {
       return <CollectionField key={f.key} field={f} value={(valueOf(f) as CollectionRow[]) || []} onChange={set} />;
     }

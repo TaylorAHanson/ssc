@@ -174,6 +174,65 @@ async def test_requested_subset_scopes_the_scan(db_session):
     assert req.state_context["workspaces_scanned"] == ["prod-domain-b"]
 
 
+def _registered(monkeypatch, monitored):
+    """Register prod-domain-a/b under Service Principals and tick ``monitored`` under OmniGuard."""
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "WORKSPACE_SERVICE_PRINCIPALS", [
+        {"name": "prod-domain-a", "host": "https://a.databricks.net", "environment": "prod"},
+        {"name": "prod-domain-b", "host": "https://b.databricks.net", "environment": "prod"},
+    ])
+    monkeypatch.setattr(settings, "SENTINEL_MONITORED_WORKSPACES", monitored)
+
+
+async def _discover(db_session, state_context):
+    workspaces = [
+        _ws("prod-domain-a", "https://a.databricks.net"),
+        _ws("prod-domain-b", "https://b.databricks.net"),
+    ]
+    req = _make_request(db_session, state_context)
+    plist = _patches(workspaces, db_session)
+    for p in plist:
+        p.start()
+    try:
+        result = await sentinel.run_discovery(req)
+    finally:
+        for p in plist:
+            p.stop()
+    return req, result
+
+
+@pytest.mark.asyncio
+async def test_a_default_scan_covers_only_the_monitored_workspaces(db_session, monkeypatch):
+    _registered(monkeypatch, ["prod-domain-a"])
+    req, result = await _discover(db_session, {})
+    assert [v["workspace"]["name"] for v in result["violations"]] == ["prod-domain-a"]
+    assert req.state_context["workspaces_scanned"] == ["prod-domain-a"]
+
+
+@pytest.mark.asyncio
+async def test_nothing_ticked_scans_every_registered_workspace(db_session, monkeypatch):
+    _registered(monkeypatch, [])
+    req, _ = await _discover(db_session, {})
+    assert set(req.state_context["workspaces_scanned"]) == {"prod-domain-a", "prod-domain-b"}
+
+
+@pytest.mark.asyncio
+async def test_a_named_scan_may_pick_a_registered_but_unmonitored_workspace(db_session, monkeypatch):
+    _registered(monkeypatch, ["prod-domain-a"])
+    req, _ = await _discover(db_session, {"workspaces": ["prod-domain-b"]})
+    assert req.state_context["workspaces_scanned"] == ["prod-domain-b"]
+
+
+@pytest.mark.asyncio
+async def test_monitored_names_that_are_all_gone_scan_nothing_rather_than_everything(db_session, monkeypatch):
+    # Auto-enforcement must never reach a workspace nobody picked.
+    _registered(monkeypatch, ["removed-workspace"])
+    req, result = await _discover(db_session, {})
+    assert result["violations"] == []
+    assert req.state_context.get("workspaces_scanned") in ([], None)
+
+
 @pytest.mark.asyncio
 async def test_run_deleted_mid_scan_stops_before_data_certification(db_session):
     """An admin deleting a run mid-scan stops it at the next phase boundary, so
