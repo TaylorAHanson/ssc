@@ -24,7 +24,7 @@ import {
   type OdcsTable,
   type OdcsTeamMember,
 } from '../types/odcs';
-import { useBrandingStore } from '../stores/brandingStore';
+import { useBrandingStore, useNavLabel } from '../stores/brandingStore';
 import {
   appUrl,
   assetWorkspaceUrl,
@@ -92,6 +92,7 @@ export function DataDiscovery() {
   const navigate = useNavigate();
   const location = useLocation();
   const databricksWorkspaceUrl = useBrandingStore((s) => s.databricksWorkspaceUrl);
+  const pageTitle = useNavLabel('data_discovery', 'Discover');
 
   // Resources from cache
   const { data: domainsHierarchy, loading: hierarchyLoading } = useDomainHierarchy();
@@ -801,7 +802,7 @@ export function DataDiscovery() {
       {/* Page header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-1">
         <div>
-          <h1 className="text-3xl font-bold text-gray-900 mb-1">Discover</h1>
+          <h1 className="text-3xl font-bold text-gray-900 mb-1">{pageTitle}</h1>
           <p className="text-gray-600 text-sm">
             Browse business domains, discover metric views, and explore data lineage.
           </p>

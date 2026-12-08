@@ -222,6 +222,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
             "community_links": True,
             "guide": True,
             "admin": True,
+            "analytics": True,
             "reports": False,
             "certification": True,
             "odps": True,

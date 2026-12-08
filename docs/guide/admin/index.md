@@ -15,7 +15,12 @@ Admin screens appear in two sidebar sections, depending on your role:
 | Watch Tower | **Metadata Manager** | Super and application admins, governance admins and the **Browse roles** see every object. Data owners see and edit only the objects they own. |
 | Watch Tower | **Access Rules** | Super and governance admins, viewer roles and members of the access rule approver groups |
 | Control Tower | **Admin** | Super and application admins. Governance admins see only its **Feedback** tab. |
+| Control Tower | **Analytics** | Super and application admins |
 | Control Tower | **Context Catalog**, **Workflow Studio**, **Tool Registry**, **Preview Features**, **Training Studio** | Super, application and governance admins. Governance admins see the Tool Registry read-only. |
+
+These are the default section and page names. An admin can rename them and
+move pages between sections under [Sidebar](settings-and-access.md#sidebar);
+who sees each page stays the same wherever it is.
 
 Roles come from the groups people belong to. See
 [Role Mappings](settings-and-access.md#role-mappings) to change who gets
@@ -24,19 +29,23 @@ what each role can do.
 
 ## The Admin page
 
-**Admin** in the Control Tower section opens the **Admin Dashboard**. Its tabs
-are:
+**Admin** in the Control Tower section opens the **Admin** page. Its tabs are:
 
-- **Dashboard**: charts of requests over time, by status and by type, and how
-  long they take. **Needs attention** lists stuck requests, recent failures and
-  the oldest requests waiting for approval. Click any number or chart to filter
-  the request list below it, and click a request to open its details.
-  Scheduled runs, such as policy scans, are hidden unless you switch them on.
 - **Settings**: everything you can configure without a redeploy, including
-  the legacy dashboard mappings and training-completion uploads. See
-  [Settings, features and access](settings-and-access.md).
+  the sidebar layout, the legacy dashboard mappings and training-completion
+  uploads. See [Settings, features and access](settings-and-access.md).
 - **Feedback**: everything people have sent with **Send feedback** in the
   account menu.
+
+## Analytics
+
+**Analytics** in the Control Tower section shows charts of requests over time,
+by status and by type, and how long they take. **Needs attention** lists stuck
+requests, recent failures and the oldest requests waiting for approval. Click
+any number or chart to filter the request list below it, and click a request
+to open its details. Scheduled runs, such as policy scans, are hidden unless
+you switch them on. It used to be the **Dashboard** tab of the Admin page, and
+old links to that tab open it.
 
 ## Where to go next
 

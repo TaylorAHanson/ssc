@@ -181,7 +181,7 @@ cases:
     expected: >
       Points the user to the Discover page in the app as the place to
       browse and search data, and says the assistant can also search for them.
-    answer_matches: ["(?i)(search catalog|/discovery)"]
+    answer_matches: ["(?i)(\\bdiscover\\b|/discovery)"]
 
   # --------------------------------------------------- quality, freshness, metadata
   - id: bu-freshness

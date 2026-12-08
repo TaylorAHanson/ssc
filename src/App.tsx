@@ -13,6 +13,7 @@ import { CommunityLinks } from './pages/CommunityLinks';
 import { Workspaces } from './pages/Workspaces';
 import { ReleaseNotes } from './pages/ReleaseNotes';
 import { AdminReports } from './pages/AdminReports';
+import { Analytics } from './pages/Analytics';
 import { EmbeddedApp } from './pages/EmbeddedApp';
 import { Welcome } from './pages/Welcome';
 import { useBrandingStore } from './stores/brandingStore';
@@ -108,8 +109,20 @@ function App() {
           {uiTabs?.workspaces !== false && <Route path="/workspaces" element={<Workspaces />} />}
           <Route
             path="/admin"
-            element={<Navigate to="/admin/dashboard" replace />}
+            element={<Navigate to="/admin/settings" replace />}
           />
+          {/* Request analytics; it used to be the Admin page's Dashboard tab
+              (/admin/dashboard redirects here). */}
+          {uiTabs?.analytics !== false && (
+            <Route
+              path="/analytics"
+              element={
+                <ProtectedRoute capability={'admin.hub'}>
+                  <Analytics />
+                </ProtectedRoute>
+              }
+            />
+          )}
           <Route
             path="/admin/:tab"
             element={

@@ -115,7 +115,7 @@ def test_changing_the_setting_applies_without_a_resync(db, monkeypatch):
 
 def test_setting_is_a_data_catalog_string_list():
     field = next(f for f in settings_store.EDITABLE_FIELDS if f["key"] == "DISCOVER_HIDDEN_TAG_KEYS")
-    assert field["group"] == "Data Catalog" and field["type"] == "string_list"
+    assert field["group"] == "Discover" and field["type"] == "string_list"
     assert settings_store._coerce_string_list(field, [" hide ", "hide", ""]) == ["hide"]
 
 

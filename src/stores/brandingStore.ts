@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { getBranding } from '../services/api';
-import type { CommunityLinksConfig } from '../services/api';
+import type { CommunityLinksConfig, NavLayoutSection } from '../services/api';
 import { errorMessage } from '../lib/errors';
 
 /** A config-driven app in the sidebar: embedded in a frame, or opened as a link. */
@@ -10,6 +10,8 @@ export interface EmbeddedApp {
     url: string;
     icon: string;
     group: string;
+    /** Id of the sidebar section `group` names; unset when it names none. */
+    section?: string;
     description: string;
     /** 'link' opens `url` in a new tab instead of framing it at /embedded/<id>. */
     openAs: 'embed' | 'link';
@@ -48,6 +50,8 @@ interface BrandingState {
     features: Record<string, boolean>;
     tools: Record<string, boolean>;
     uiTabs: Record<string, boolean>;
+    /** Sidebar sections, their pages and names (Admin → Settings → Sidebar). Empty until loaded. */
+    navigation: NavLayoutSection[];
     communityLinks: CommunityLinksConfig;
     workflowAuthoringLocked: boolean;
     /** True only in local/dev-flavored envs; gates the "Dev Persona Mode" toggle. */
@@ -81,6 +85,7 @@ export const useBrandingStore = create<BrandingState>((set) => ({
     features: {},
     tools: {},
     uiTabs: {},
+    navigation: [],
     communityLinks: {},
     workflowAuthoringLocked: false,
     devFeaturesEnabled: false,
@@ -118,6 +123,7 @@ export const useBrandingStore = create<BrandingState>((set) => ({
                         url: a.url,
                         icon: a.icon || 'LayoutDashboard',
                         group: a.group || 'Data & AI',
+                        ...(a.section ? { section: a.section } : {}),
                         description: a.description || '',
                         openAs: a.open_as === 'link' ? 'link' : 'embed',
                         allowedPersonas: Array.isArray(a.allowed_personas) && a.allowed_personas.length
@@ -130,6 +136,7 @@ export const useBrandingStore = create<BrandingState>((set) => ({
                 features: branding.features || {},
                 tools: branding.tools || {},
                 uiTabs: branding.ui?.tabs || {},
+                navigation: Array.isArray(branding.ui?.navigation?.sections) ? branding.ui.navigation.sections : [],
                 communityLinks: branding.community_links || {},
                 workflowAuthoringLocked: branding.workflow_authoring_locked ?? false,
                 devFeaturesEnabled: branding.dev_features_enabled ?? false,
@@ -166,3 +173,14 @@ export const useBrandingStore = create<BrandingState>((set) => ({
         }
     },
 }));
+
+/** A page's sidebar label (Admin → Settings → Sidebar), or `fallback` until branding loads. */
+export function useNavLabel(pageId: string, fallback: string): string {
+    return useBrandingStore((s) => {
+        for (const section of s.navigation) {
+            const item = section.items.find((i) => i.id === pageId);
+            if (item) return item.label;
+        }
+        return fallback;
+    });
+}

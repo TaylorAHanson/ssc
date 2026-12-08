@@ -12,11 +12,21 @@ export const settingsGroupSlug = (group: string) =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
 
+// Pages that were renamed, by the old name's slug, so old links still open them.
+const RENAMED_GROUPS: Record<string, string> = {
+  'data-catalog': 'Discover',
+};
+
 /** Finds the page a `?group=` value names, by its slug or (as older links have it) its full name. */
 export const resolveSettingsGroup = (groups: string[], param: string | null): string | undefined => {
   if (!param) return undefined;
   const want = param.trim();
-  return groups.find((g) => g === want) ?? groups.find((g) => settingsGroupSlug(g) === settingsGroupSlug(want));
+  const renamed = RENAMED_GROUPS[settingsGroupSlug(want)];
+  return (
+    groups.find((g) => g === want)
+    ?? groups.find((g) => settingsGroupSlug(g) === settingsGroupSlug(want))
+    ?? (renamed ? groups.find((g) => g === renamed) : undefined)
+  );
 };
 
 export const settingsGroupPath = (group: string) => `/admin/settings?group=${settingsGroupSlug(group)}`;

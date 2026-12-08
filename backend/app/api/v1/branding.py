@@ -1,7 +1,8 @@
 import re
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter
+from app.core import navigation
 from app.core.config import settings, _yaml_config, dev_features_allowed
 from app.core.settings_store import effective_ui_tabs
 from app.core.links import command_center_url, genie_one_prefill, genie_one_url
@@ -56,13 +57,17 @@ def _normalize_embedded_app(raw: Dict[str, Any]) -> Dict[str, Any] | None:
     }
 
 
-def _embedded_apps() -> List[Dict[str, Any]]:
+def _embedded_apps(layout: Optional[navigation.Layout] = None) -> List[Dict[str, Any]]:
     """Resolve the configured embedded apps for the frontend.
 
     Reads the generic ``embedded_apps:`` list, preserving its order (apps
     render in the order listed, within their sidebar group) and dropping
-    malformed/duplicate entries.
+    malformed/duplicate entries. ``section`` is the id of the sidebar section
+    the app's ``group`` names (by id, current or default name), so an app keeps
+    its place when an admin renames that section; it is omitted when ``group``
+    names no section, and the sidebar then gives the app a section of its own.
     """
+    layout = layout or navigation.current()
     raw_list = _yaml_config.get("embedded_apps") or []
     apps: List[Dict[str, Any]] = []
     seen_ids: set[str] = set()
@@ -70,6 +75,9 @@ def _embedded_apps() -> List[Dict[str, Any]]:
         for raw in raw_list:
             app = _normalize_embedded_app(raw)
             if app and app["id"] not in seen_ids:
+                section = layout.resolve_section(app["group"])
+                if section:
+                    app["section"] = section
                 apps.append(app)
                 seen_ids.add(app["id"])
     return apps
@@ -128,7 +136,13 @@ async def get_branding():
         "tools": _yaml_config.get("tools", {}),
         # Tabs owned by a capability whose feature flag is off are reported
         # hidden, so the sidebar and routes drop them along with the feature.
-        "ui": {**(_yaml_config.get("ui") or {}), "tabs": effective_ui_tabs()},
+        # ``navigation`` is the sidebar layout (sections, page order, names) with
+        # every name filled in; visibility still comes from ``tabs`` and roles.
+        "ui": {
+            **(_yaml_config.get("ui") or {}),
+            "tabs": effective_ui_tabs(),
+            "navigation": navigation.expand(navigation.stored_value()),
+        },
         # Config-driven Community Links page (categories of external resources).
         "community_links": _yaml_config.get("community_links", {}),
         # When true, this environment locks in-place workflow (Workflow) authoring;

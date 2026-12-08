@@ -92,7 +92,7 @@ function buildGroups(opts: {
           id: 'data_discovery',
           title: 'Discover',
           description:
-            'Browse the data catalog, search assets, and explore lineage.',
+            'Browse data by business area, search assets, and explore lineage.',
           icon: <Search className={ICON_CLASS} />,
           to: '/discovery',
         },

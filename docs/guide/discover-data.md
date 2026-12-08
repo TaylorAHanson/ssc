@@ -1,8 +1,7 @@
 # Discover data
 
-The **Discover** page is the data catalog. Open it from **Discover** in the
-sidebar to browse data by business area, search for a specific asset, and
-see where data comes from and who looks after it.
+Open **Discover** in the sidebar to browse data by business area, search for
+a specific asset, and see where data comes from and who looks after it.
 
 ## Search the catalog
 

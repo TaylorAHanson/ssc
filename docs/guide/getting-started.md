@@ -8,10 +8,13 @@ is no separate password.
 
 The sidebar groups pages by what you're doing. You only see the pages your
 organization uses and your role allows, so yours may be shorter than this list.
+Your admins can also rename the sections and pages and move pages between
+sections, so the names and order in your sidebar may differ from the ones
+below.
 
 | Section | Pages | What they're for |
 | --- | --- | --- |
-| Discover & Request | **{{brand_short_name}} Agent**, **Discover**, **My Requests & Approvals**, **Reports** | Chat with the assistant, browse and search the data catalog, follow the requests you've made and act on the ones waiting for you, and manage reports the assistant generates on a schedule. |
+| Discover & Request | **{{brand_short_name}} Agent**, **Discover**, **My Requests & Approvals**, **Reports** | Chat with the assistant, browse and search your organization's data, follow the requests you've made and act on the ones waiting for you, and manage reports the assistant generates on a schedule. |
 | Data & AI | Your organization's apps, **Genie One**, **Workspaces** | Apps your organization adds, Genie One for analyzing data in plain language, and the Databricks workspaces you can use. See [Workspaces and Genie One](workspaces.md). |
 | Learn & Share | **Training**, **Event Calendar**, **Templates & Assets**, **Community Links** | Learning tracks, upcoming sessions, reusable patterns and recommended links. |
 | Watch Tower | Governance tools | For governance admins, and Ops admins for OmniGuard. See [Governance tools](admin/governance.md). |
