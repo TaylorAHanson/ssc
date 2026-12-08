@@ -182,3 +182,28 @@ def test_cached_by_host_normalizes_urls_and_respects_the_switch(session_factory,
     assert workspace_cache.cached_by_host()["adb-7.azuredatabricks.net"]["workspace_id"] == "7"
     monkeypatch.setattr(settings, "WORKSPACE_CACHE_ENABLED", False)
     assert workspace_cache.cached_by_host() == {}
+
+
+def test_an_address_with_cancelled_attempts_resolves_to_the_running_workspace(session_factory):
+    url = "https://qc-ws-dev.cloud.databricks.com"
+    _refresh(_provider([
+        _ws("10", "ws_dev", url, status="CANCELLED", create_time="2026-03-01T00:00:00Z"),
+        _ws("11", "ws_dev", url + "/", status="RUNNING", create_time="2026-01-01T00:00:00Z"),
+        _ws("12", "ws_dev", url, status="FAILED", create_time="2026-05-01T00:00:00Z"),
+        _ws("20", "other", "https://other.cloud.databricks.com"),
+    ]))
+
+    assert workspace_cache.cached_by_host()["qc-ws-dev.cloud.databricks.com"]["workspace_id"] == "11"
+    rows, _ = workspace_cache.read_cached_workspaces()
+    assert sorted(r["workspace_id"] for r in workspace_cache.one_per_host(rows)) == ["11", "20"]
+
+
+def test_one_per_host_without_a_running_workspace_prefers_one_being_set_up_then_the_newest():
+    url = "https://a.example.com"
+    old = {"workspace_id": "1", "workspace_url": url, "status": "CANCELLED", "create_time": "2026-01-01"}
+    new = {"workspace_id": "2", "workspace_url": url, "status": "FAILED", "create_time": "2026-02-01"}
+    setting_up = {"workspace_id": "3", "workspace_url": url, "status": "PROVISIONING", "create_time": "2025-01-01"}
+    no_url = {"workspace_id": "4", "workspace_url": None, "status": "RUNNING"}
+
+    assert workspace_cache.one_per_host([old, new, no_url]) == [new]
+    assert workspace_cache.one_per_host([old, setting_up, new]) == [setting_up]

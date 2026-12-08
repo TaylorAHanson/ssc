@@ -25,6 +25,9 @@ const normalizeHost = (url: unknown) =>
 
 const text = (v: unknown) => (v === null || v === undefined ? '' : String(v));
 
+/** Running, or of unknown status (the list didn't say), so it's worth offering. */
+const isRunning = (w?: AccountWorkspace) => !w?.status || w.status.toUpperCase() === 'RUNNING';
+
 interface Entry {
   key: string;
   cached?: AccountWorkspace;
@@ -82,11 +85,19 @@ export function WorkspaceAssignments({
       if (r.workspace_id) byId.set(text(r.workspace_id), i);
     });
     const matched = new Set<number>();
-    const fromCache: Entry[] = (list?.workspaces || []).map((w) => {
-      const idx = byHost.get(normalizeHost(w.workspace_url)) ?? (w.workspace_id ? byId.get(w.workspace_id) : undefined);
+    const seenHosts = new Set<string>();
+    const fromCache: Entry[] = [];
+    // The backend sends one workspace per address; skipping repeats here too means a saved
+    // row can't fill several lines.
+    for (const w of list?.workspaces || []) {
+      const host = normalizeHost(w.workspace_url);
+      if (seenHosts.has(host)) continue;
+      seenHosts.add(host);
+      const idx = byHost.get(host) ?? (w.workspace_id ? byId.get(w.workspace_id) : undefined);
+      if (idx !== undefined && matched.has(idx)) continue;
       if (idx !== undefined) matched.add(idx);
-      return { key: `c-${w.workspace_id || w.workspace_url}`, cached: w, rowIndex: idx ?? null };
-    });
+      fromCache.push({ key: `c-${w.workspace_id || w.workspace_url}`, cached: w, rowIndex: idx ?? null });
+    }
     const extra: Entry[] = rows
       .map((_, i) => i)
       .filter((i) => !matched.has(i))
@@ -94,8 +105,11 @@ export function WorkspaceAssignments({
     const used = [...fromCache.filter((e) => e.rowIndex !== null), ...extra].sort(
       (a, b) => (a.rowIndex ?? 0) - (b.rowIndex ?? 0),
     );
-    return [...used, ...fromCache.filter((e) => e.rowIndex === null)];
+    // Workspaces that aren't running (cancelled, failed, still being set up) can't be signed in to,
+    // so they're only listed while a saved row still points at one.
+    return [...used, ...fromCache.filter((e) => e.rowIndex === null && isRunning(e.cached))];
   }, [rows, list]);
+  const runningCount = (list?.workspaces || []).filter(isRunning).length;
 
   const q = query.trim().toLowerCase();
   const visible = entries.filter((e) => {
@@ -168,7 +182,7 @@ export function WorkspaceAssignments({
         {field.help && <p className="text-xs text-gray-500 max-w-3xl leading-relaxed">{field.help}</p>}
       </div>
 
-      <CacheNote list={list} error={loadError} />
+      <CacheNote list={list} error={loadError} runningCount={runningCount} />
 
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative w-72">
@@ -311,7 +325,15 @@ export function WorkspaceAssignments({
   );
 }
 
-function CacheNote({ list, error }: { list: AssignableWorkspaces | null; error: string | null }) {
+function CacheNote({
+  list,
+  error,
+  runningCount,
+}: {
+  list: AssignableWorkspaces | null;
+  error: string | null;
+  runningCount: number;
+}) {
   let message: string;
   if (error) {
     message = `${error} Workspaces already in use are still listed, and others can be added by address.`;
@@ -332,10 +354,13 @@ function CacheNote({ list, error }: { list: AssignableWorkspaces | null; error: 
       "The account's workspace list hasn't been saved yet. The data catalog sync saves it; until then, add " +
       'workspaces by address.';
   } else {
-    message = `${list.workspaces.length} workspaces from the account's workspace list, saved ${formatDistanceToNow(
-      new Date(list.synced_at),
-      { addSuffix: true },
-    )} by the data catalog sync.`;
+    const hidden = list.workspaces.length - runningCount;
+    message =
+      `${runningCount} running workspaces from the account's workspace list, saved ${formatDistanceToNow(
+        new Date(list.synced_at),
+        { addSuffix: true },
+      )} by the data catalog sync.` +
+      (hidden > 0 ? ` ${hidden} that aren't running are hidden unless one is already in use.` : '');
   }
   return (
     <p className="flex items-start gap-1.5 text-xs text-gray-500 max-w-3xl">

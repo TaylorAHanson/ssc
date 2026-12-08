@@ -130,12 +130,39 @@ def is_empty() -> bool:
         db.close()
 
 
+# Statuses of a workspace that no longer exists (or never did). The account's workspace
+# list keeps every attempt, so one address can carry a RUNNING workspace and several
+# CANCELLED or FAILED attempts under the same deployment name.
+_GONE_STATUSES = frozenset({"CANCELLED", "CANCELLING", "FAILED", "BANNED"})
+
+
+def _liveness(row: Dict[str, Any]) -> Tuple[int, str]:
+    status = (row.get("status") or "").upper()
+    rank = 2 if status == "RUNNING" else (0 if status in _GONE_STATUSES else 1)
+    return rank, row.get("create_time") or ""
+
+
+def one_per_host(rows: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """One row per :func:`normalize_host` address: the running workspace, else one still being
+    set up, else the newest. Rows without a URL are dropped; the input order is kept.
+    """
+    best: Dict[str, Dict[str, Any]] = {}
+    for row in rows:
+        host = normalize_host(row.get("workspace_url"))
+        if not host:
+            continue
+        if host not in best or _liveness(row) > _liveness(best[host]):
+            best[host] = row
+    return list(best.values())
+
+
 def cached_by_host() -> Dict[str, Dict[str, Any]]:
-    """Cached workspaces keyed by :func:`normalize_host` of their URL; ``{}`` when off or empty."""
+    """Cached workspaces keyed by :func:`normalize_host` of their URL (the live one where an
+    address has several, see :func:`one_per_host`); ``{}`` when off or empty."""
     if not enabled():
         return {}
     rows, _ = read_cached_workspaces()
-    return {normalize_host(r["workspace_url"]): r for r in rows if r.get("workspace_url")}
+    return {normalize_host(r["workspace_url"]): r for r in one_per_host(rows)}
 
 
 def cached_by_id() -> Dict[str, Dict[str, Any]]:

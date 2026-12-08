@@ -13,6 +13,12 @@ Format rules (the app parses this file, so keep to them):
   before), and what the reader will notice or should do now.
 - Anything above the first `##` heading (this preamble) is not shown in the app.
 
+## 3.14.1 — 2026-12-08
+
+### Fixed
+
+- **The Service Principals workspace list no longer repeats a workspace.** The account keeps a record of every attempt to create a workspace, so a workspace that took several tries had many cancelled or failed records at the same address. Each of those records showed up as a separate copy of the workspace you'd assigned, all marked *Status: CANCELLED*. Each address now appears once, showing the workspace that's running. Workspaces that aren't running, such as cancelled, failed or still being set up, are hidden, because there's nothing in them to sign in to; a count under the list says how many. One you'd already assigned stays listed with its status so you can see it needs moving. The same fix stops OmniGuard's monitored workspaces from picking up the status and ID of a cancelled attempt. Your saved assignments are unchanged.
+
 ## 3.14.0 — 2026-12-08
 
 ### Navigation

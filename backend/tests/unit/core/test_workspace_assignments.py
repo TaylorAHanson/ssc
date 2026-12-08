@@ -282,6 +282,8 @@ def test_the_assignable_workspace_list_comes_from_the_workspace_cache(monkeypatc
         {"workspace_id": "1", "workspace_name": "ws-a", "workspace_url": "https://a.example.com",
          "status": "RUNNING", "account_id": "acct", "region": "us-east-1"},
         {"workspace_id": "2", "workspace_name": "no-url", "workspace_url": None, "status": "RUNNING"},
+        {"workspace_id": "3", "workspace_name": "ws-a", "workspace_url": "https://A.example.com/",
+         "status": "CANCELLED"},
     ], synced))
 
     out = settings_api.assignable_workspaces(user=None)

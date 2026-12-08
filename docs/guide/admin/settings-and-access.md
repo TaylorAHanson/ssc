@@ -331,7 +331,11 @@ visit most often:
     in Databricks. Save the list before picking a new row on another page.
   - **Workspaces** lists the account's workspaces, taken from the workspace
     list the data catalog sync saves, so you pick them rather than type them.
-    Choose the service principal {{brand_name}} signs in as in each one, its
+    Only running workspaces are offered, each address once. The account also
+    keeps cancelled and failed attempts at creating a workspace; those are
+    hidden unless one is already in use, when it's listed with its status so
+    you can move it. Choose the
+    service principal {{brand_name}} signs in as in each one, its
     environment and its workspace type. A workspace set to **Not used** isn't
     used at all; **The app's own** signs in as {{brand_name}}, which only
     works in its own account. Add a workspace that isn't listed, such as one

@@ -67,7 +67,9 @@ def assignable_workspaces(user: User = Depends(require_capability("settings.mana
     """The account's workspaces to assign service principals to, from the cached workspace list.
 
     Reuses the cache the data asset sync fills (``services.workspace_cache``);
-    it never queries Databricks. Names, addresses and status only.
+    it never queries Databricks. Names, addresses and status only. One entry per
+    address: the account list keeps cancelled and failed attempts at a workspace
+    under the same address as the one that's running.
     """
     from app.services import workspace_cache
 
@@ -90,8 +92,7 @@ def assignable_workspaces(user: User = Depends(require_capability("settings.mana
                 "workspace_url": r.get("workspace_url"),
                 "status": r.get("status"),
             }
-            for r in rows
-            if r.get("workspace_url")
+            for r in workspace_cache.one_per_host(rows)
         ],
     }
 
