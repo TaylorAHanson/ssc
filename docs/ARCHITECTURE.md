@@ -113,7 +113,7 @@ flowchart TB
 |---|---|
 | **Databricks App** | Single serverless host for the React UI, FastAPI API, agent loop, LangGraph executor, poller, `ToolExecutor`, embedded OPA, and the in-app `/mcp` server. User identity arrives as a forwarded OBO token (`X-Forwarded-Access-Token`). |
 | **Lakebase** | Postgres attached to the app bundle. System of record for requests, immutable events, approvals, workflows, and the tool registry. LangGraph checkpoints live here in deployed envs. |
-| **AI Gateway → Model Serving** | Every agent LLM call prefers the AI Gateway endpoint (`AI_GATEWAY_ENDPOINT`); the gateway routes to one or more served models (A/B traffic, guardrails, rate limits). Falls back to direct Model Serving when no gateway is configured. |
+| **AI Gateway → Model Serving** | Every agent LLM call goes through the AI Gateway model (`AI_GATEWAY_ENDPOINT`); the gateway routes to one or more served models (A/B traffic, guardrails, rate limits). There is no direct Model Serving route. |
 | **Unity Catalog + SQL warehouse** | Data plane: UC enforces grants on reads (OBO); the warehouse executes SQL. UC Volumes hold GitOps config, training media, and shared skills. |
 | **Secret scopes** | GitHub PAT, SES keys, per-target-workspace SP credentials, LMWS secrets — read at runtime by the App SP. |
 | **MLflow + scheduled jobs** | Tracing per agent turn; inference-table capture from the gateway; a scheduled **LLM-as-a-judge** job scores production quality. Other crons drive Sentinel scans and catalog syncs. |
@@ -774,8 +774,8 @@ tools/workflows granted in Unity Catalog.
   **side-effect-free behavioral gate** (`_behavioral_publish_gate` → dry-run projection) that
   compiles the spec and resolves every tool by name before a workflow goes live.
 - **Databricks best practices.**
-  - **AI Gateway routing**: `AgentLLMClient` prefers `settings.AI_GATEWAY_ENDPOINT` over the
-    direct serving endpoint, so model routing / A-B split, rate + cost limits, and INPUT
+  - **AI Gateway routing**: `AgentLLMClient` calls only `settings.AI_GATEWAY_ENDPOINT` (the
+    retired direct serving endpoint is gone), so model routing / A-B split, rate + cost limits, and INPUT
     guardrails live in the gateway (config, not code). Output guardrails intentionally omitted to
     keep SSE token streaming always-on (`databricks.yml` var `ai_gateway_endpoint`).
   - **Native MLflow `ResponsesAgent`** (`app/agents/responses_agent.py`): `SelfServiceResponsesAgent`
@@ -793,7 +793,7 @@ tools/workflows granted in Unity Catalog.
   - **ResponsesAgent deployment**: `app/agents/agent_entry.py` is the MLflow models-from-code
     entry; `scripts/register_responses_agent.py` logs + registers it to Unity Catalog and (with
     `--deploy`) provisions a Model Serving endpoint via `databricks-agents`. Startup logs the
-    active governance posture, LLM routing (gateway vs. direct), and tracing state.
+    active governance posture, the AI Gateway model (or a warning that none is set), and tracing state.
 - **Vendor-neutral identity.** A pluggable `IdentityGroupProvider` (`app/providers/identity/`)
   with `noop` (default), `rest` (SCIM/Entra/Okta/custom), and `lmws` backends chosen by
   `settings.IDENTITY_PROVIDER`. `add_group_membership` + the generic `group_lookup`/`member_lookup`

@@ -17,7 +17,7 @@ Admin edits the change-on-the-fly subset live under Admin -> Settings (persisted
 as DB overrides applied at startup by ``settings_store.load_overrides``).
 """
 from pydantic_settings import BaseSettings
-from pydantic import field_validator, Field
+from pydantic import field_validator, model_validator, Field
 from typing import List, Union, Any, Optional
 import os
 import re
@@ -52,6 +52,18 @@ def _slugify_brand(value: str) -> str:
     return slug or "app"
 
 
+def _normalize_app_url(value: Any) -> str:
+    """``https://host[/path]`` with no trailing slash; ``""`` when unset.
+
+    Databricks Apps' ``DATABRICKS_APP_URL`` is a full URL, but a bare host is
+    accepted too so a link never comes out as a relative ``host/approvals``.
+    """
+    url = str(value or "").strip().rstrip("/")
+    if url and "://" not in url:
+        url = f"https://{url}"
+    return url
+
+
 # Resolved once at import: the configurable brand the whole app renders. Falls
 # back to env then a neutral default so an unbranded deploy still works.
 _brand_name = _branding.get("name", os.getenv("BRAND_NAME", "Self Service Hub"))
@@ -75,9 +87,13 @@ class Settings(BaseSettings):
     PLATFORM_ADMIN_EMAIL: str | None = os.getenv("PLATFORM_ADMIN_EMAIL", "admin@example.com")
 
     # Public base URL of this app (e.g. https://edh-ssc-....databricksapps.com).
-    # Used to build absolute links in outbound emails (e.g. the Enforcement
-    # Sentinel "Review" button in the governance digest). Blank omits the link.
-    APP_BASE_URL: str = os.getenv("APP_BASE_URL", "")
+    # Used to build absolute links in outbound emails and Teams cards (e.g. the
+    # Enforcement Sentinel "Review" button in the governance digest). Deploy-time
+    # only, never editable in Admin -> Settings: Databricks Apps injects the app's
+    # own URL as DATABRICKS_APP_URL, so a hand-typed value could only be wrong.
+    # APP_BASE_URL in the environment takes precedence (a custom domain in front
+    # of the app, or local dev). Blank (local dev without it) omits the links.
+    APP_BASE_URL: str = Field(default_factory=lambda: _normalize_app_url(os.getenv("DATABRICKS_APP_URL", "")))
 
     # Optional contact (team name, email, or DL) shown in the "Questions?" line of
     # automated enforcement emails to app owners. Blank omits the line entirely so
@@ -382,23 +398,30 @@ class Settings(BaseSettings):
     
     # Model Serving (Databricks)
     # SECRET: Set in .env file
-    MODEL_SERVING_AGENT_LLM_ENDPOINT: str = ""
     MODEL_SERVING_CLASSIFIER_ENDPOINT: str = ""
     MODEL_SERVING_API_KEY: str = ""  # SECRET: Set in .env
     MODEL_SERVING_TIMEOUT_SECONDS: float = 300.0
 
-    # Databricks AI Gateway (best practice).
-    # When set, the agent routes LLM calls through this gateway endpoint instead
-    # of MODEL_SERVING_AGENT_LLM_ENDPOINT. The gateway is where model routing /
-    # A-B traffic split, centralized rate + cost limits, and INPUT guardrails
-    # (PII/safety) are configured by an admin -- no app code change to swap models.
+    # Databricks AI Gateway: the ONE model setting for every agent LLM call
+    # (chat, judges, generators, the code reviewer, metadata descriptions); the
+    # old direct Model Serving endpoint (MODEL_SERVING_AGENT_LLM_ENDPOINT) is
+    # retired. The gateway is where model routing / A-B traffic split,
+    # centralized rate + cost limits, and INPUT guardrails (PII/safety) are
+    # configured by an admin -- no app code change to swap models.
+    # Blank = the agent and every LLM step report "no model configured".
+    # A local .env or older deploy that still only sets the retired variable has
+    # it carried over here at startup (see _adopt_legacy_agent_llm_endpoint).
     # NOTE: output guardrails are intentionally NOT used so SSE token streaming
     # stays always-on (a blocking output filter would buffer the stream).
-    # When set, this is the model reference sent (in the request body) to the
+    # This is the model reference sent (in the request body) to the
     # AI Gateway's MLflow chat/completions route -- e.g. "system.ai.gpt-5-6-luna".
     # Prefer the "system.ai.*" model references over the legacy pay-per-token
     # "databricks-*" serving-endpoint names.
     AI_GATEWAY_ENDPOINT: str = ""
+    # Retired MODEL_SERVING_AGENT_LLM_ENDPOINT, read ONLY to seed a blank
+    # AI_GATEWAY_ENDPOINT so an un-migrated .env keeps working. Nothing else
+    # reads it; startup logs a warning asking for the rename.
+    LEGACY_AGENT_LLM_ENDPOINT: str = Field(default="", validation_alias="MODEL_SERVING_AGENT_LLM_ENDPOINT")
 
     # Reasoning effort for the agent LLM (reasoning models only, e.g. gpt-5-*).
     # Reasoning models reject function tools combined with a non-"none"
@@ -1231,6 +1254,17 @@ class Settings(BaseSettings):
             .replace("{{brand_short_name}}", self.BRAND_SHORT_NAME or self.BRAND_NAME)
             .replace("{{brand_slug}}", self.brand_slug)
         )
+
+    @model_validator(mode="after")
+    def _adopt_legacy_agent_llm_endpoint(self) -> "Settings":
+        if not (self.AI_GATEWAY_ENDPOINT or "").strip() and (self.LEGACY_AGENT_LLM_ENDPOINT or "").strip():
+            self.AI_GATEWAY_ENDPOINT = self.LEGACY_AGENT_LLM_ENDPOINT.strip()
+        return self
+
+    @field_validator("APP_BASE_URL", mode="before")
+    @classmethod
+    def _normalize_app_base_url(cls, value: Any) -> str:
+        return _normalize_app_url(value)
 
     model_config = {
         "env_file": ".env",

@@ -165,12 +165,19 @@ async def lifespan(app: FastAPI):
             "mutating tool-call decisions are logged but NOT enforced. "
             "Set AGENT_TOOL_OPA_ENFORCE=true in any non-dev environment."
         )
+    if (settings.LEGACY_AGENT_LLM_ENDPOINT or "").strip():
+        logger.warning(
+            "MODEL_SERVING_AGENT_LLM_ENDPOINT is retired: the agent calls its model only through "
+            "the AI Gateway. Rename it to AI_GATEWAY_ENDPOINT (a blank AI_GATEWAY_ENDPOINT "
+            "currently takes its value)."
+        )
     if (settings.AI_GATEWAY_ENDPOINT or "").strip():
         logger.info("LLM routing: via AI Gateway endpoint '%s'.", settings.AI_GATEWAY_ENDPOINT)
     else:
-        logger.info(
-            "LLM routing: direct to Model Serving (AI_GATEWAY_ENDPOINT unset) — "
-            "set it to route through the gateway for A/B, input guardrails, and rate/cost limits."
+        logger.warning(
+            "LLM routing: no AI Gateway model set (AI_GATEWAY_ENDPOINT) — the assistant and "
+            "every LLM step will report that no model is configured. Set it in "
+            "Admin -> Settings -> Agent or in databricks.yml."
         )
     logger.info(
         "Observability: MLflow tracing %s.",

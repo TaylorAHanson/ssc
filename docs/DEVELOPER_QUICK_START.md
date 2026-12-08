@@ -16,10 +16,11 @@ Edit `.env` and configure the following key sections:
 - **Mock User**: Set `MOCK_USER_EMAIL` in `backend/.env` to simulate a logged-in user locally. To exercise admin-only features (e.g. workflow authoring), use the **dev role switcher** in the sidebar (non-production only) — it sends `X-Dev-Role-Override` (e.g. `Super Admin`; the old name `Platform Admin` is read as Application Admin).
 - **Governance & Observability (optional)**: all default to a safe local posture, so you don't need to set them to run locally.
   - `AGENT_TOOL_OPA_ENFORCE` (default `false`) — when `false`, the agent-tool OPA policy runs in **shadow** mode (decisions logged, never block). Deployed environments set this `true`. An embedded OPA server starts automatically unless `OPA_URL` is set.
-  - `AI_GATEWAY_ENDPOINT` (default empty) — when set, agent LLM calls route through that AI Gateway endpoint instead of `MODEL_SERVING_AGENT_LLM_ENDPOINT` directly.
+  - `AI_GATEWAY_ENDPOINT` (`.env.example`: `system.ai.gpt-5-6-luna`) — the AI Gateway model every agent LLM call uses; there is no direct Model Serving route. The old `MODEL_SERVING_AGENT_LLM_ENDPOINT` is retired: an older `.env` that still sets only it has its value used as the gateway model, with a startup warning asking you to rename it.
+  - `APP_BASE_URL` (default empty) — the app's own address for links in emails and Teams cards. Deployed apps get it from Databricks Apps (`DATABRICKS_APP_URL`); set it locally (e.g. `http://localhost:5173`) only if you want those links while testing.
   - `MLFLOW_TRACING_ENABLED` (default `false`) — enables one MLflow trace per agent turn.
 
-On startup the backend logs the active governance posture, LLM routing (gateway vs. direct), and tracing state, so a quick look at `backend.log` confirms how it's running.
+On startup the backend logs the active governance posture, the AI Gateway model (or a warning that none is set), and tracing state, so a quick look at `backend.log` confirms how it's running.
 
 ### Run the app
 - `./dev.sh` will start both the backend and frontend servers.

@@ -98,10 +98,6 @@ EDITABLE_FIELDS: List[Dict[str, Any]] = [
              "identity in SES for the region below, or sends will fail."},
     {"group": "Notifications", "section": "Email delivery", "key": "NOTIFICATION_EMAIL_SES_REGION",
      "label": "SES region", "type": "string", "help": "AWS region of the SES identity, e.g. us-west-2."},
-    {"group": "Notifications", "section": "Email delivery", "key": "APP_BASE_URL",
-     "label": "App base URL (for email links)", "type": "string",
-     "help": "Public URL of this app, e.g. https://your-app.databricksapps.com. Used for the 'Review' "
-             "button in emails. Blank omits the button."},
     {"group": "Notifications", "section": "Rejection emails", "key": "REJECTION_NOTIFY_REQUESTER",
      "label": "Tell requesters when a request is denied", "type": "bool",
      "help": "On (recommended) = when an approver denies a request, the requester is emailed the "
@@ -120,17 +116,13 @@ EDITABLE_FIELDS: List[Dict[str, Any]] = [
     # Discover & Request
     # ===================================================================
     # --- Agent ----------------------------------------------------------
-    {"group": "Agent", "section": "Model", "key": "MODEL_SERVING_AGENT_LLM_ENDPOINT",
-     "label": "Model serving endpoint", "type": "string",
-     "help": "The Databricks Model Serving endpoint (the underlying LLM) the agent calls directly. Used "
-             "when no AI Gateway endpoint is set below. "
-             "Read per turn — a change applies to the next agent request, no restart needed."},
     {"group": "Agent", "section": "Model", "key": "AI_GATEWAY_ENDPOINT", "label": "AI Gateway model",
      "type": "string",
-     "help": "Optional. When set, agent LLM calls are routed through the AI Gateway's chat/completions route "
-             "(/ai-gateway/mlflow/v1/chat/completions) with this value sent as the model — use a 'system.ai.*' "
-             "reference such as 'system.ai.gpt-5-6-luna' (preferred over the legacy 'databricks-*' names). Leave "
-             "BLANK to call the Model serving endpoint above directly. Read per turn — applies to the next request."},
+     "help": "The model every assistant and AI step uses, called through the AI Gateway's chat/completions "
+             "route (/ai-gateway/mlflow/v1/chat/completions) with this value sent as the model — use a "
+             "'system.ai.*' reference such as 'system.ai.gpt-5-6-luna' (preferred over the legacy 'databricks-*' "
+             "names). Required: blank leaves the assistant with no model. Read per turn — applies to the next "
+             "request."},
     {"group": "Agent", "section": "Model", "key": "AGENT_LLM_REASONING_EFFORT", "label": "Reasoning effort",
      "type": "select", "options": ["", "none", "low", "medium", "high"],
      "help": "For reasoning models only (e.g. gpt-5-6-luna). Set to 'none' so the agent's function tools work — "
@@ -421,9 +413,8 @@ EDITABLE_FIELDS: List[Dict[str, Any]] = [
              "always flagged for discussion."},
     {"group": "App Code Review", "key": "APP_CODE_REVIEW_MODEL", "label": "Reviewer model",
      "type": "string",
-     "help": "Model the reviewer uses, routed like the agent's: an AI Gateway model reference (e.g. "
-             "'system.ai.claude-sonnet-5') when an AI Gateway model is set under Agent, otherwise a Model "
-             "serving endpoint name. BLANK = the agent's model and reasoning effort. Pick a model that "
+     "help": "AI Gateway model reference the reviewer uses (e.g. 'system.ai.claude-sonnet-5'), called the "
+             "same way as the agent's model. BLANK = the agent's model and reasoning effort. Pick a model that "
              "can reason while calling tools; a fast chat model with reasoning off reviews shallowly."},
     {"group": "App Code Review", "key": "APP_CODE_REVIEW_REASONING_EFFORT", "label": "Reviewer reasoning effort",
      "type": "select", "options": ["", "none", "low", "medium", "high"],
@@ -869,8 +860,8 @@ EDITABLE_FIELDS: List[Dict[str, Any]] = [
              "through the same approval rules as a typed edit. Off hides the buttons and refuses the API call."},
     {"group": "Metadata Manager", "section": "AI descriptions", "key": "METADATA_AI_DESCRIPTION_ENDPOINT",
      "label": "Description model", "type": "string", "requires": ["features.metadata_v2"],
-     "help": "The model that writes the suggestions: an AI Gateway model when the gateway is configured, "
-             "otherwise a serving endpoint name. Blank = the assistant's model."},
+     "help": "The AI Gateway model that writes the suggestions (e.g. 'system.ai.claude-sonnet-5'). "
+             "Blank = the assistant's model."},
     {"group": "Metadata Manager", "section": "AI descriptions", "key": "METADATA_AI_DESCRIPTION_MAX_COLUMNS",
      "label": "Max columns per request", "type": "int", "min": 1, "max": 2000,
      "requires": ["features.metadata_v2"],
@@ -1025,9 +1016,9 @@ EDITABLE_FIELDS: List[Dict[str, Any]] = [
              "Confluence text is untrusted are fixed in code."},
     {"group": "Context Catalog", "section": "AI review", "key": "CONTEXT_CATALOG_REVIEW_MODEL",
      "label": "Reviewer model", "type": "string",
-     "help": "Model the reviewer uses, routed like the agent's: an AI Gateway model reference when an AI Gateway "
-             "model is set under Agent, otherwise a Model serving endpoint name. BLANK = the agent's model and "
-             "reasoning effort. The rewrite is a long answer, so pick a model with a large output limit."},
+     "help": "AI Gateway model reference the reviewer uses, called the same way as the agent's model. BLANK = "
+             "the agent's model and reasoning effort. The rewrite is a long answer, so pick a model with a large "
+             "output limit."},
     {"group": "Context Catalog", "section": "AI review", "key": "CONTEXT_CATALOG_REVIEW_REASONING_EFFORT",
      "label": "Reviewer reasoning effort", "type": "select", "options": ["", "none", "low", "medium", "high"],
      "help": "Only used when a Reviewer model is set. BLANK omits the parameter (right for Claude and Llama). "
@@ -1367,6 +1358,10 @@ READONLY_FIELDS: List[Dict[str, Any]] = [
              "before giving up. 0 = SDK default."},
     {"group": "Identity & Email", "key": "IDENTITY_PROVIDER", "label": "Identity provider"},
     {"group": "Identity & Email", "key": "NOTIFICATION_EMAIL_SES_SECRET_SCOPE", "label": "SES IAM secret scope"},
+    {"group": "Identity & Email", "key": "APP_BASE_URL", "label": "App URL (for links in emails)",
+     "help": "This app's own address, used for the links in emails and Teams messages. Supplied by "
+             "Databricks Apps (DATABRICKS_APP_URL); APP_BASE_URL in the environment overrides it, e.g. "
+             "for a custom domain. Blank (local dev) leaves the links out."},
     {"group": "Context Catalog", "key": "CONTEXT_CATALOG_TEAMS_WEBHOOK_SECRET_SCOPE",
      "label": "Teams webhook secret scope",
      "help": "Secret scope holding the Teams Workflows webhook URL for stale-document reminders. "
@@ -1420,6 +1415,10 @@ RETIRED_KEYS = frozenset({
     "METADATA_CLAIM_ENABLED",
     "METADATA_CLAIM_TAG_KEY",
     "METADATA_INSTANCE_ID",
+    # Supplied by Databricks Apps (DATABRICKS_APP_URL); a typed value could only break email links.
+    "APP_BASE_URL",
+    # The agent calls its model only through the AI Gateway (AI_GATEWAY_ENDPOINT).
+    "MODEL_SERVING_AGENT_LLM_ENDPOINT",
 })
 
 
@@ -1465,7 +1464,7 @@ GROUP_DESCRIPTIONS: Dict[str, str] = {
     ),
     ROLE_MAPPINGS_GROUP: "Which Databricks groups, roles and users hold each app role.",
     ROLE_PERMISSIONS_GROUP: "What each role can see and do. Read-only; change who holds a role under Role Mappings.",
-    "Notifications": "How email is delivered, the base URL used in email links, and what a requester is told when a request is denied.",
+    "Notifications": "How email is delivered and what a requester is told when a request is denied.",
     "Agent": "The AI agent's model, limits and guardrails, what it knows about the user up front, where it may look things up on the web, and how it checks for duplicate requests.",
     "Data Catalog": "Which Unity Catalog catalogs are governed and how often the searchable data catalog is refreshed from them.",
     LEGACY_DASHBOARDS_GROUP: (

@@ -97,7 +97,7 @@ def enabled() -> bool:
 
 def model_name() -> str:
     return ((settings.METADATA_AI_DESCRIPTION_ENDPOINT or "").strip()
-            or settings.AI_GATEWAY_ENDPOINT or settings.MODEL_SERVING_AGENT_LLM_ENDPOINT or "")
+            or (settings.AI_GATEWAY_ENDPOINT or "").strip())
 
 
 def _positive(value: Any, default: int) -> int:

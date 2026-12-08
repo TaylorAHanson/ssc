@@ -41,15 +41,17 @@ class _RecordingTransport:
         return self._response
 
 
-def _client(monkeypatch, *, gateway: str = "", direct: str = "",
+def _client(monkeypatch, *, gateway: str = "", model: Optional[str] = None,
             effort: str = "") -> tuple[AgentLLMClient, _RecordingTransport]:
+    import app.model_serving.agent_llm as agent_llm
     from app.core.config import settings
 
     monkeypatch.setattr(settings, "AI_GATEWAY_ENDPOINT", gateway, raising=False)
-    monkeypatch.setattr(settings, "MODEL_SERVING_AGENT_LLM_ENDPOINT", direct, raising=False)
     monkeypatch.setattr(settings, "AGENT_LLM_REASONING_EFFORT", effort, raising=False)
     transport = _RecordingTransport()
-    client = AgentLLMClient()
+    # The transport is replaced below; don't build a real one (it needs a workspace host).
+    monkeypatch.setattr(agent_llm, "get_model_serving_client", lambda: transport)
+    client = AgentLLMClient(model=model)
     client.client = transport  # type: ignore[assignment]
     return client, transport
 
@@ -65,14 +67,45 @@ async def test_a_gateway_model_is_named_in_the_body_not_the_path(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_a_direct_endpoint_keeps_the_serving_path(monkeypatch):
-    client, transport = _client(monkeypatch, direct="databricks-gpt-5-4-mini")
+async def test_a_per_caller_model_also_goes_through_the_gateway(monkeypatch):
+    """The code reviewer / description model overrides are gateway models too;
+    there is no direct /serving-endpoints/ route any more."""
+    client, transport = _client(
+        monkeypatch, gateway="system.ai.gpt-5-6-luna", model="system.ai.claude-sonnet-5"
+    )
     await client.complete_text("grade this")
 
     call = transport.calls[0]
-    assert call["endpoint_url"] is None  # transport builds /serving-endpoints/...
-    assert "model" not in call["inputs"]
-    assert call["endpoint_name"] == "databricks-gpt-5-4-mini"
+    assert call["endpoint_url"] == "/ai-gateway/mlflow/v1/chat/completions"
+    assert call["inputs"]["model"] == "system.ai.claude-sonnet-5"
+
+
+def test_no_gateway_model_means_no_model(monkeypatch):
+    """The retired direct serving endpoint is not a fallback: blank gateway, no client."""
+    import app.model_serving.agent_llm as agent_llm
+    from app.core.config import settings
+
+    monkeypatch.setattr(agent_llm, "get_model_serving_client", lambda: object())
+    monkeypatch.setattr(settings, "AI_GATEWAY_ENDPOINT", "", raising=False)
+    # The retired variable only seeds AI_GATEWAY_ENDPOINT at startup; it is never read per call.
+    monkeypatch.setattr(settings, "LEGACY_AGENT_LLM_ENDPOINT", "databricks-x", raising=False)
+    with pytest.raises(ValueError, match="AI_GATEWAY_ENDPOINT"):
+        AgentLLMClient()
+
+
+@pytest.mark.parametrize("gateway, legacy, expected", [
+    ("", "databricks-claude-sonnet-4-6", "databricks-claude-sonnet-4-6"),
+    ("system.ai.gpt-5-6-luna", "databricks-claude-sonnet-4-6", "system.ai.gpt-5-6-luna"),
+    ("", "", ""),
+])
+def test_an_unmigrated_env_seeds_only_a_blank_gateway_model(monkeypatch, gateway, legacy, expected):
+    """A .env that still names only the retired variable keeps the assistant working,
+    through the gateway; it never overrides a gateway model that is set."""
+    from app.core.config import Settings
+
+    monkeypatch.setenv("AI_GATEWAY_ENDPOINT", gateway)
+    monkeypatch.setenv("MODEL_SERVING_AGENT_LLM_ENDPOINT", legacy)
+    assert Settings(_env_file=None).AI_GATEWAY_ENDPOINT == expected
 
 
 @pytest.mark.asyncio
@@ -87,7 +120,7 @@ async def test_reasoning_effort_is_applied_to_one_shot_calls_too(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_blank_effort_is_omitted_so_non_reasoning_models_do_not_400(monkeypatch):
-    client, transport = _client(monkeypatch, direct="databricks-claude-sonnet")
+    client, transport = _client(monkeypatch, gateway="system.ai.claude-sonnet-5")
     await client.complete_text("grade this")
     assert "reasoning_effort" not in transport.calls[0]["inputs"]
 
@@ -119,7 +152,7 @@ async def test_gemini_models_omit_temperature(monkeypatch):
 @pytest.mark.asyncio
 async def test_non_gemini_models_preserve_temperature(monkeypatch):
     """Standard models preserve the configured temperature parameter."""
-    client, transport = _client(monkeypatch, direct="databricks-claude-sonnet")
+    client, transport = _client(monkeypatch, gateway="system.ai.claude-sonnet-5")
     await client.complete_text("test prompt", temperature=0.7)
 
     call = transport.calls[0]

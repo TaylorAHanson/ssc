@@ -16,34 +16,31 @@ from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
+# The AI Gateway's OpenAI-compatible chat route; the model goes in the body.
+GATEWAY_CHAT_COMPLETIONS_PATH = "/ai-gateway/mlflow/v1/chat/completions"
+
 
 class AgentLLMClient:
     """Client for agent LLM model serving endpoint."""
     
     def __init__(self, model: Optional[str] = None, reasoning_effort: Optional[str] = None):
         """``model`` / ``reasoning_effort`` override the agent's for one caller
-        (e.g. the app code reviewer). ``model`` is routed the same way as the
-        agent's: a gateway model reference when the AI Gateway is configured,
-        otherwise a serving endpoint name. ``reasoning_effort=None`` follows the
+        (e.g. the app code reviewer). ``model`` is an AI Gateway model reference,
+        routed exactly like the agent's. ``reasoning_effort=None`` follows the
         agent's live setting; ``""`` omits the parameter.
         """
         # Share the process-wide transport client (warm connection pool + cached,
         # auto-refreshing auth) instead of building a new one — with a blocking
         # OAuth round-trip — on every AgentRunner / chat request.
         self.client = get_model_serving_client()
-        # Prefer the AI Gateway endpoint when configured so model routing / A-B
-        # split, rate + cost limits, and input guardrails live in the gateway
-        # (config, not code). Falls back to the direct serving endpoint otherwise.
-        self.endpoint_name = model or (
-            settings.AI_GATEWAY_ENDPOINT or settings.MODEL_SERVING_AGENT_LLM_ENDPOINT
-        )
-        self.via_gateway = bool(settings.AI_GATEWAY_ENDPOINT)
+        # Every call goes through the AI Gateway so model routing / A-B split,
+        # rate + cost limits, and input guardrails live in the gateway (config,
+        # not code). The old direct Model Serving endpoint is retired.
+        self.endpoint_name = (model or settings.AI_GATEWAY_ENDPOINT or "").strip()
         self._reasoning_effort = reasoning_effort
 
         if not self.endpoint_name:
-            raise ValueError(
-                "AI_GATEWAY_ENDPOINT or MODEL_SERVING_AGENT_LLM_ENDPOINT must be set"
-            )
+            raise ValueError("AI_GATEWAY_ENDPOINT must be set (Admin -> Settings -> Agent -> AI Gateway model)")
     
     async def generate_response(
         self,
@@ -110,7 +107,7 @@ class AgentLLMClient:
         
         return parsed
 
-    def _apply_routing(self, inputs: Dict[str, Any]) -> Optional[str]:
+    def _apply_routing(self, inputs: Dict[str, Any]) -> str:
         """Adapt ``inputs`` to the configured model and return a URL override.
 
         This is the ONE place that knows how to reach the configured model, and
@@ -139,13 +136,10 @@ class AgentLLMClient:
         if effort:
             inputs["reasoning_effort"] = effort
 
-        # Route through the AI Gateway's MLflow chat/completions route when a
-        # gateway model is configured (the non-deprecated method): the model is
-        # named in the request body, not baked into a /serving-endpoints/ path.
-        if self.via_gateway:
-            inputs["model"] = self.endpoint_name
-            return "/ai-gateway/mlflow/v1/chat/completions"
-        return None
+        # Route through the AI Gateway's MLflow chat/completions route: the model
+        # is named in the request body, not baked into a /serving-endpoints/ path.
+        inputs["model"] = self.endpoint_name
+        return GATEWAY_CHAT_COMPLETIONS_PATH
 
     async def complete_text(
         self,

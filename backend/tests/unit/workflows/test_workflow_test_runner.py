@@ -107,7 +107,6 @@ async def test_judge_case_sends_the_expectation_and_returns_a_verdict(monkeypatc
 async def test_judge_case_requires_a_configured_endpoint(monkeypatch):
     from app.core.config import settings
     monkeypatch.setattr(settings, "AI_GATEWAY_ENDPOINT", "", raising=False)
-    monkeypatch.setattr(settings, "MODEL_SERVING_AGENT_LLM_ENDPOINT", "", raising=False)
 
     with pytest.raises(RuntimeError, match="cannot be judged"):
         await test_runner.judge_case(

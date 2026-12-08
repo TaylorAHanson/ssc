@@ -41,10 +41,11 @@ def _parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--uc-model-name", required=True,
                    help="Unity Catalog model name: <catalog>.<schema>.<model>")
-    p.add_argument("--llm-endpoint", default=os.environ.get("MODEL_SERVING_AGENT_LLM_ENDPOINT", ""),
-                   help="LLM serving endpoint the agent calls (added as a model resource for auth).")
+    p.add_argument("--llm-endpoint", default="",
+                   help="Optional serving endpoint behind the gateway model, added as a resource for "
+                        "auth passthrough. The agent itself calls only the AI Gateway model below.")
     p.add_argument("--gateway-endpoint", default=os.environ.get("AI_GATEWAY_ENDPOINT", ""),
-                   help="Optional AI Gateway endpoint (added as a resource when set).")
+                   help="AI Gateway model the agent calls (added as a resource when set).")
     p.add_argument("--experiment", default=os.environ.get("MLFLOW_EXPERIMENT", ""),
                    help="MLflow experiment path for the logging run (optional).")
     p.add_argument("--deploy", action="store_true",

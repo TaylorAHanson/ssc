@@ -684,7 +684,7 @@ def build_report(
     return {
         "label": label,
         "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "model": settings.AI_GATEWAY_ENDPOINT or settings.MODEL_SERVING_AGENT_LLM_ENDPOINT,
+        "model": settings.AI_GATEWAY_ENDPOINT,
         "reasoning_effort": settings.AGENT_LLM_REASONING_EFFORT or "",
         "options": options or {},
         "footprint": footprint or {},
