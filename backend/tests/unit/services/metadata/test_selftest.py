@@ -409,3 +409,36 @@ def test_a_group_unity_catalog_cant_resolve_is_skipped_without_losing_the_princi
     assert unknown == {"admins"}
     with pytest.raises(RuntimeError):  # the principal itself must resolve
         uc._effective(client, "catalog", "c", ["admins"], set())
+
+
+# --- Start dialog defaults -------------------------------------------------------------------
+
+
+@pytest.fixture
+def dev_deployment(monkeypatch):
+    from app.core import settings_store
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings_store, "refresh_overrides", lambda db, prefix: [])
+    monkeypatch.setattr(m, "list_runs", lambda db, n: [])
+    monkeypatch.setattr(settings, "METADATA_ENVIRONMENTS", [
+        {"key": k, "catalog_pattern": "{base}_" + k, "catalogs": "", "approval": "sensitive"}
+        for k in ("dev", "tst", "stg", "prd")])
+    monkeypatch.setattr(settings, "METADATA_RECONCILE_CATALOGS", ["enterprise_dev"])
+    monkeypatch.setattr(settings, "METADATA_ENFORCE_SCHEMAS", ["enterprise_dev.platform_eng_sbx_schema"])
+
+
+def test_the_suggested_forbidden_catalogs_leave_out_this_deployments_own_environment(dev_deployment):
+    d = runner_mod.defaults(None)
+    assert d.schema_choices == ["enterprise_dev.platform_eng_sbx_schema"]
+    assert d.suggested_forbidden == ["*_tst", "*_stg", "*_prd"]
+
+
+def test_start_refuses_a_forbidden_list_that_names_the_test_schemas_catalog(dev_deployment):
+    from app.services.metadata.errors import MetadataError
+    from app.services.metadata.selftest.model import SelfTestOptions
+
+    options = SelfTestOptions(schema_name="enterprise_dev.platform_eng_sbx_schema",
+                              forbidden_catalogs=["*_dev", "*_prd"], tag_key="mm_selftest")
+    with pytest.raises(MetadataError, match="matches \\*_dev"):
+        runner_mod.start(None, actor=Actor(id="admin@example.com", is_admin=True), options=options, obo_token=None)

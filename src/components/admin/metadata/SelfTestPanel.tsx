@@ -267,11 +267,14 @@ function StartDialog({ schemas, suggestedForbidden, removalLimit, quietMinutes, 
   const [tagKey, setTagKey] = useState('mm_selftest');
   const [testLimit, setTestLimit] = useState(false);
   const [busy, setBusy] = useState(false);
+  const forbiddenList = forbidden.split(',').map((s) => s.trim()).filter(Boolean);
+  const testCatalog = schema.split('.')[0] ?? '';
+  const clash = forbiddenList.filter((p) => globMatches(testCatalog, p));
   const go = async () => {
     setBusy(true);
     await onStart({
       schema_name: schema,
-      forbidden_catalogs: forbidden.split(',').map((s) => s.trim()).filter(Boolean),
+      forbidden_catalogs: forbiddenList,
       tag_key: tagKey.trim(),
       test_removal_limit: testLimit,
     });
@@ -285,7 +288,7 @@ function StartDialog({ schemas, suggestedForbidden, removalLimit, quietMinutes, 
       footer={
         <>
           <Button variant="outline" size="sm" onClick={onCancel} disabled={busy}>Cancel</Button>
-          <Button size="sm" className="gap-1.5" onClick={go} disabled={busy || !schema || !tagKey.trim()}>
+          <Button size="sm" className="gap-1.5" onClick={go} disabled={busy || !schema || !tagKey.trim() || clash.length > 0}>
             {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />} Start
           </Button>
         </>
@@ -311,6 +314,12 @@ function StartDialog({ schemas, suggestedForbidden, removalLimit, quietMinutes, 
             Names or patterns, comma-separated. The test fails if they’re in this deployment’s scope or if the service
             principal holds a write grant on them. Suggested from your other environments.
           </span>
+          {clash.length > 0 && (
+            <span className="block text-xs text-red-700">
+              {clash.join(', ')} matches <code>{testCatalog}</code>, the test schema’s own catalog, so the test would fail
+              on its own scratch table. Remove it, or pick a test schema in a catalog this deployment is meant to write.
+            </span>
+          )}
         </label>
         <label className="block space-y-1">
           <span className="font-medium text-gray-900">Tag key for the scratch table</span>
@@ -335,4 +344,10 @@ function StartDialog({ schemas, suggestedForbidden, removalLimit, quietMinutes, 
       </div>
     </Modal>
   );
+}
+
+/** Case-insensitive `*` / `?` glob match, as the backend's fnmatch does for catalog names. */
+function globMatches(name: string, pattern: string): boolean {
+  const source = pattern.toLowerCase().replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.');
+  return !!name && new RegExp(`^${source}$`).test(name.toLowerCase());
 }

@@ -117,12 +117,17 @@ def defaults(db) -> m.SelfTestDefaults:
     enforce = scope.enforce_patterns()
     choices = checks.schema_choices(enforce, scope.manages)
     test_catalogs = {c.split(".", 1)[0] for c in choices}
+    # This deployment's own environments: those of the test schemas' catalogs and of the managed
+    # catalogs. Matched with the environment rules, since a raw "{base}_dev" never matches a name.
+    own = {environments.environment_of(c) for c in [*test_catalogs, *managed]} - {None}
     suggested: List[str] = []
     for env in environments.environments():
+        if env.key in own:
+            continue
         names = [env.catalog_pattern] if env.catalog_pattern else list(env.catalogs)
-        names = [n for n in names if n]
-        if names and not any(checks.matches_any(c, names) for c in test_catalogs):
-            suggested.extend(n.replace("{base}", "*").lower() for n in names)
+        globs = [n.replace("{base}", "*").lower() for n in names if n]
+        if globs and not any(checks.matches_any(c, globs) for c in test_catalogs):
+            suggested.extend(globs)
     running = next((r.id for r in m.list_runs(db, 5) if r.state == "running"), None)
     return m.SelfTestDefaults(
         reconcile_mode=reconciler.current_mode(), managed_catalogs=managed, enforce_schemas=enforce,
@@ -145,6 +150,14 @@ def start(db, *, actor: Actor, options: SelfTestOptions, obo_token: Optional[str
         ObjectKey.parse(options.schema_name)
     except ValueError as e:
         raise MetadataError(str(e)) from None
+    catalog = parts[0]
+    clash = [p for p in options.forbidden_catalogs if checks.matches_any(catalog, [p])]
+    if clash:
+        raise MetadataError(
+            f"The test schema's catalog {catalog} matches {', '.join(clash)} in the catalogs this deployment must "
+            "never write, so the test would fail on its own scratch table. Remove it from that list, or pick a "
+            "test schema in a catalog this deployment is meant to write."
+        )
     with _lock:
         if _running or any(r.state == "running" for r in m.list_runs(db, 5)):
             raise SelfTestBusy("A self-test is already running. Wait for it to finish.")
