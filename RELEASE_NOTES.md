@@ -13,11 +13,40 @@ Format rules (the app parses this file, so keep to them):
   before), and what the reader will notice or should do now.
 - Anything above the first `##` heading (this preamble) is not shown in the app.
 
-## 3.13.0 — 2026-12-07
+## 3.14.0 — 2026-12-08
 
-### Role mappings
+### Navigation
+
+- **Arrange the sidebar your way.** Admins can now rename the sidebar's sections and pages, reorder them, move pages between sections and add new sections, under **Admin → Settings → General → Sidebar**. Before, the layout and names were fixed, so a page couldn't be given the name your organization actually uses. Who can see each page doesn't change when you move or rename it. An "Embedded apps" row sets where your organization's apps appear, and **Reset to default** puts everything back.
+- **Settings uses the same names as the sidebar.** When you rename or reorder a sidebar section, the matching section of the settings menu changes too. A renamed page renames its settings page and its row in Features & Navigation, and a moved page takes its settings page with it. Before, the two could drift apart, and admins had to remember which setting belonged to which page.
+- **Analytics has its own sidebar link.** The request charts that were the Admin page's Dashboard tab now open from **Analytics** in the Control Tower section. They were hard to find behind the Admin link, which mostly holds settings. The Admin page now opens on Settings, and old links to the dashboard still land on Analytics.
+- **"Data Catalog" settings are now "Discover".** The settings page and the Features & Navigation row for the Discover page were still called Data Catalog, which didn't match the page's name in the sidebar. They are now called **Discover**, and old links to the settings page still open it. Your existing values are kept.
+
+### Approvals
+
+- **Approvals now go only to the people a workflow step names.** That's the data owner, the approver group for a type of access rule, a manager, or the role the step is addressed to. Before, Super Admins could approve anything and Application Admins could approve every Application Admin step, including access changes meant for an approver group, so admins could skip the people actually responsible. Admins still see these approvals in **Needs my approval**, marked *View only*, with no buttons, and they no longer count towards the number waiting for you. A Super Admin who also approves Application Admin steps now needs an Application Admin role mapping.
+- **A new setting, Super Admins can act on any approval (break-glass), lets Super Admins approve or reject any approval in an emergency**, such as when an approver has left. It's off by default, because overriding the named approvers should be a deliberate, visible choice rather than something any Super Admin can do at any time. While it's on, those rows are marked *Break-glass* and warn before you decide, and they're left out of **Approve selected**. Each decision is marked on the request and recorded in its history with who decided and who the approval was addressed to. Find it under **Admin → Settings → Requests & Approvals → Approvals**.
+
+### Roles and permissions
 
 - **A new deployment now starts with just one role mapping: the app's owner as Super Admin.** Before, every deployment seeded placeholder mappings (a named person and `admin@example.com` as Super Admin, plus groups such as `super_admin`, `platform_admin` and `users`) and re-created them on every restart, so deleting one in **Role Mappings** never stuck. Now the person who created the app is made Super Admin, or whoever `PLATFORM_ADMIN_EMAIL` names. The old placeholders are removed once, on the first start after this update; mappings you added yourself are kept. Deleted mappings stay deleted. If no Super Admin is left, the owner is added back so the app can't be locked out.
+- **Super Admins can now change which roles hold each permission, straight from Settings → Role Permissions.** The grid used to be read-only, so changing who could do what needed a new release. Tick or untick the boxes and save; the change reaches everyone within about 30 seconds, and people whose access changed see it after reloading the page. Who can act on approval steps and which assistant tools each role can use are still set where they're decided, so those rows stay read-only here.
+- **The Role Permissions grid now shows where your setup differs from the defaults and lets you undo it.** Changed rows are marked and list their default roles, each changed box is shaded, and you can reset one row or every row at once. Each save is recorded with who made it, and the latest changes are listed under the grid.
+- **Permission and role-mapping changes that would lock everyone out are now refused.** You can't take away the last way anyone has to manage roles: removing the permission from every mapped role, deleting or changing the last Super Admin mapping, or taking it from yourself. Giving it to the everyone-signed-in User role is also refused. The message explains what to do instead, for example mapping someone else to Super Admin first.
+
+### Service principals and OmniGuard
+
+- **Service principals for each workspace are now set up in one place, under Settings → Service Principals.** Before, each target workspace carried its own secret key names on a separate Target Workspaces page, so the same service principal was entered several times and was easy to get wrong. Now you list a service principal once and pick it for each workspace from a list of your account's workspaces. You can still add a workspace by address, for example one in another account.
+- **OmniGuard now scans only the workspaces you tick under Settings → OmniGuard → Monitored workspaces.** Before, it scanned every configured workspace, so you couldn't set one up for other features without OmniGuard scanning it too. If nothing is ticked, it scans every workspace on the Service Principals page. The Run Scan and Allowlist workspace pickers now list the monitored workspaces.
+- **Your existing setup was moved over automatically and keeps working.** Each set of key names became a service principal on the list, each workspace was assigned it, and every workspace was ticked as monitored, so scans, preview features and data certification behave as before. The Target Workspaces page is gone.
+- **The data certification workspace is now picked from the same list of workspaces instead of typed.** A typo used to switch certification to the app's own identity without any warning. You also can't remove a workspace that OmniGuard monitors or that runs data certification until you pick another one.
+
+### Settings
+
+- **The app base URL setting has been removed from Notifications.** The app now uses the address Databricks gives it when it's deployed, so links in emails and Teams messages always point at the right place; a typed-in value could be mistyped or go stale and break every "Review" link. You can see the address in use, read-only, on the Infrastructure settings page, and any value saved earlier is ignored.
+- **The "Model serving endpoint" setting has been removed from the Agent settings.** The assistant and every AI step now call their model only through the AI Gateway, so model choice, rate limits and guardrails are managed in one place. The old setting was only a fallback for when no gateway model was set, and it made it unclear which model was answering. Choose the model with the **AI Gateway model** setting; any value saved earlier for the old setting is ignored.
+
+## 3.13.0 — 2026-12-07
 
 ### OmniGuard
 
