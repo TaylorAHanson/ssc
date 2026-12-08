@@ -172,9 +172,9 @@ def test_rejecting_your_own_request_is_still_allowed(db_session):
 
 def test_self_approval_allowed_when_the_setting_is_off(db_session, monkeypatch):
     monkeypatch.setattr(settings, "APPROVALS_DENY_SELF_APPROVAL", False)
-    _add(db_session, "req-own", requester=ADMIN.email)
+    _add(db_session, "req-own", requester=MEMBER.email)
 
-    approve_request("req-own", current_user=ADMIN, db=db_session)
+    approve_request("req-own", current_user=MEMBER, db=db_session)
     assert _status(db_session, "req-own") == "approved"
 
 
@@ -277,13 +277,17 @@ def test_bulk_approve_route_is_reachable(committing_db):
     ("platform_admin", None, "Governance Admin", False),
     ("governance_admin", "Governance Admin", "Governance Admin", True),
     ("governance_admin", "Governance Admin", "Application Admin", False),
-    ("governance_admin", "Governance Admin", "Super Admin", True),
+    # Super Admin doesn't stand in for another role (break-glass is off by default).
+    ("governance_admin", "Governance Admin", "Super Admin", False),
     ("security_admin", "Security Admin", "Security Admin", True),
     ("security_admin", "Security Admin", "Ops Admin", False),
     ("data_owner", None, "Application Admin", False),
-    ("data_owner", None, "Super Admin", True),
+    ("data_owner", None, "Super Admin", False),
+    ("platform_admin", None, "Super Admin", False),
+    # An Application Admin step addressed to a group goes only to the group.
+    ("platform_admin", GROUP, "Application Admin", False),
 ])
-def test_role_gates_are_acted_on_by_their_role_or_super_admin(db_session, approval_type, assignee, role, allowed):
+def test_role_gates_are_acted_on_by_their_designated_role_only(db_session, approval_type, assignee, role, allowed):
     _add(db_session, "req-gate", role=assignee, approval_type=approval_type)
     actor = _user(f"{role.split()[0].lower()}@example.com", roles=[role])
 

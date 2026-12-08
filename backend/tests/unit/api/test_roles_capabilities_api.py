@@ -76,6 +76,14 @@ def test_grid_lists_every_role_and_capability(db):
     assert [c["id"] for c in grid["capabilities"]] == [c.id for c in capabilities.all_capabilities()]
     allow = next(c for c in grid["capabilities"] if c["id"] == "allowlist.manage")
     assert allow["roles"] == ["Super Admin", "Governance Admin"]
+    # Approval steps addressed to a role go to that role, not to Super Admin.
+    steps = {c["id"]: c["roles"] for c in grid["capabilities"] if c["id"].startswith("approvals.")}
+    assert steps == {
+        "approvals.application": ["Application Admin"],
+        "approvals.governance": ["Governance Admin"],
+        "approvals.security": ["Security Admin"],
+        "approvals.break_glass": ["Super Admin"],
+    }
     viewer = next(c for c in grid["capabilities"] if c["id"] == "access_rules.view")
     assert viewer["also_from_setting"]["key"] == "RBAC_VIEWER_ROLES"
     assert grid["can_manage_roles"] is False

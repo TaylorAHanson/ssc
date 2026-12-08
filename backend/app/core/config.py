@@ -1001,6 +1001,10 @@ class Settings(BaseSettings):
     # Requesters can't approve their own requests (any workflow). Platform-wide.
     APPROVALS_DENY_SELF_APPROVAL: bool = True
 
+    # Break-glass: Super Admins may act on any pending approval, whoever it's
+    # addressed to. Off = approvals go only to their designated approvers.
+    APPROVALS_SUPER_ADMIN_BREAK_GLASS: bool = False
+
     # Mock User Settings (for local dev when auth headers are missing)
     MOCK_USER_EMAIL: str = "dev@example.com"
     MOCK_USER_NAME: str = "dev_user"

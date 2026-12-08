@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import {
-  AlertCircle, Check, ChevronRight, ClipboardCheck, Eye, FileText, Loader2, Pencil, Settings2, Trash2, X,
+  AlertCircle, Check, ChevronRight, ClipboardCheck, Eye, FileText, Loader2, Pencil, Settings2, ShieldAlert, Trash2, X,
 } from 'lucide-react';
 import { Button } from '../ui/button';
 import { StepReportPanel } from '../StepReportPanel';
@@ -9,7 +9,8 @@ import { formatDate } from '../../lib/requestDates';
 import { cn } from '../../lib/utils';
 import type { Request } from '../../types';
 import {
-  AGING_DAYS, SELF_APPROVAL_MESSAGE, STALE_DAYS, approvalStatus, approverLabel, isBulkCandidate, isOverdue,
+  AGING_DAYS, BREAK_GLASS_MESSAGE, SELF_APPROVAL_MESSAGE, STALE_DAYS, VIEW_ONLY_MESSAGE, approvalStatus,
+  approverLabel, canActOn, isBulkCandidate, isOverdue,
   requestStatusTone, shortAge, shortDate, waitingDays, waitingOn, workflowLabel, type InboxApproval,
 } from './rows';
 import type { ApprovalDialogAction } from './ApprovalDialogs';
@@ -82,6 +83,9 @@ export function ApprovalRow({
   const pending = a.status === 'pending';
   const manual = a.approvalType === 'manual_task';
   const blocked = !!a.selfApprovalBlocked;
+  // Admins see approvals of the types their role owns; only the approvers act on them.
+  const viewOnly = pending && !canActOn(a);
+  const breakGlass = pending && !viewOnly && !!a.actsByBreakGlass;
   const status = approvalStatus(a);
   const days = waitingDays(a.createdAt);
   const reportCount = a.reports?.length ?? 0;
@@ -124,6 +128,21 @@ export function ApprovalRow({
               </span>
             )}
             {a.isOwnRequest && <span className={cn(chip, 'xl:hidden bg-gray-100 text-gray-600')}>Your request</span>}
+            {viewOnly && (
+              <span className={cn(chip, 'bg-gray-100 text-gray-600')} title={VIEW_ONLY_MESSAGE}>
+                <Eye className="w-3 h-3" />
+                View only
+              </span>
+            )}
+            {(breakGlass || a.breakGlass) && (
+              <span
+                className={cn(chip, 'bg-red-50 text-red-700')}
+                title={breakGlass ? BREAK_GLASS_MESSAGE : 'Decided by a Super Admin break-glass override, not one of its approvers.'}
+              >
+                <ShieldAlert className="w-3 h-3" />
+                Break-glass
+              </span>
+            )}
           </TitleCell>
         </td>
         <td className="hidden lg:table-cell py-2 px-3 align-top text-sm text-gray-700">
@@ -167,7 +186,7 @@ export function ApprovalRow({
         </td>
         <td className="py-2 px-3 align-top" onClick={(e) => e.stopPropagation()}>
           <div className="flex justify-end gap-1.5">
-            {pending ? (
+            {pending && !viewOnly ? (
               <>
                 {/* A manual task is completed, not authorized — the same
                     approve/reject endpoints record the fact the poller waits
@@ -257,8 +276,15 @@ export function ApprovalRow({
                     <span>{a.supersededNote}</span>
                   </p>
                 )}
-                {pending && blocked && (
+                {pending && blocked && !viewOnly && (
                   <p className="text-xs text-gray-500">{SELF_APPROVAL_MESSAGE} Rejecting it withdraws your request.</p>
+                )}
+                {viewOnly && <p className="text-xs text-gray-500">{VIEW_ONLY_MESSAGE}</p>}
+                {breakGlass && (
+                  <p className="p-2 bg-red-50 border border-red-200 rounded text-xs text-red-800 flex items-start gap-2">
+                    <ShieldAlert className="w-4 h-4 shrink-0" />
+                    <span>{BREAK_GLASS_MESSAGE}</span>
+                  </p>
                 )}
                 <div className="flex flex-wrap gap-2">
                   <Button size="sm" variant="outline" onClick={onViewDetails} className="h-8 text-xs">

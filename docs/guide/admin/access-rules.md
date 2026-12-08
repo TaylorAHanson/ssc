@@ -26,7 +26,10 @@ Databricks. Its members approve requests of that type and can edit that type's
 rules directly. The **Approvers** line at the top of the page shows each type's
 group, with a pencil where you can edit that type and an eye where you can only
 view it. A type with no group shows **Not set** and its approvals fall back to
-Application Admins, who can approve every type, as can Super Admins.
+Application Admins. Once a type has a group, only its members approve that
+type's requests. Application and Super Admins still see them, marked **View
+only**, and a Super Admin can act on one only while
+[break-glass approvals](settings-and-access.md#approvals) are turned on.
 
 The group can be a workspace group or an account group, including one that
 isn't assigned to this workspace, as Unity Catalog grants often use. The dot

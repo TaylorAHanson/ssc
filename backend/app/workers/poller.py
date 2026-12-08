@@ -1548,9 +1548,9 @@ def _split_assignee(approver: Optional[str]):
     """Map a resolved approver identifier to (assigned_to_email, assigned_to_role).
 
     An ``@``-bearing value is treated as a specific person; anything else is a
-    group/role name. Returns (None, None) when no approver was resolved (the
-    approve endpoint then restricts the task to a Super Admin override, or to
-    Application Admins for a platform_admin gate or manual task).
+    group/role name. Returns (None, None) when no approver was resolved: then
+    Application Admins act on a platform_admin gate or manual task, and any other
+    gate waits for a Super Admin's break-glass override (off by default).
     """
     if not approver or not isinstance(approver, str):
         return None, None

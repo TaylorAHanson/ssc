@@ -329,8 +329,9 @@ EDITABLE_FIELDS: List[Dict[str, Any]] = [
      "help": "Who approves a 'Claim this data' or 'Release claim' request on the catalog page when the "
              "Databricks Discover domain it concerns has no business owner. Normally the domain's business "
              "owners approve (set them in Databricks under Discover → Domains). A Databricks group name or an "
-             "email. Blank = the metadata governance approver group. Applies to requests filed after you "
-             "save."},
+             "email. Blank = the metadata governance approver group; with that blank too, the claim has no "
+             "approver (only a Super Admin using break-glass can act on it). Applies to requests filed after "
+             "you save."},
     {"group": "Data Catalog", "key": "DISCOVER_HIDDEN_TAG_KEYS",
      "label": "Hide from Discover tag keys", "type": "string_list", "add_label": "Add tag key",
      "requires": ["features.data_discovery"],
@@ -755,7 +756,9 @@ EDITABLE_FIELDS: List[Dict[str, Any]] = [
     {"group": "Metadata Manager", "section": "Permissions", "key": "METADATA_GOVERNANCE_APPROVER_GROUP",
      "label": "Governance approver group", "type": "string", "requires": ["features.metadata_v2"],
      "help": "Exact display name of the Databricks group that approves sensitive changes and changes to objects "
-             "with no owner tag. Blank = no group: Super Admins approve (and Application Admins the sensitive-change step)."},
+             "with no owner tag. Blank = no group: Application Admins approve the sensitive-change step, and a "
+             "change to an object with no owner tag has no approver (only a Super Admin can act on it, and only "
+             "while break-glass approvals are on), so set a group."},
     {"group": "Metadata Manager", "section": "Tag policy", "key": "METADATA_KEY_MODE",
      "label": "Allowed keys", "type": "select", "options": ["open", "known_only"],
      "requires": ["features.metadata_v2"],
@@ -1252,8 +1255,15 @@ EDITABLE_FIELDS: List[Dict[str, Any]] = [
     # --- Approvals --------------------------------------------------------
     {"group": "Approvals", "key": "APPROVALS_DENY_SELF_APPROVAL",
      "label": "Block approving your own request", "type": "bool",
-     "help": "On (default) = nobody can approve a request they submitted, in any workflow, including Platform "
-             "Admins; another approver must. Rejecting your own request (withdrawing it) is still allowed."},
+     "help": "On (default) = nobody can approve a request they submitted, in any workflow, including Super "
+             "Admins using break-glass; another approver must. Rejecting your own request (withdrawing it) is still allowed."},
+    {"group": "Approvals", "key": "APPROVALS_SUPER_ADMIN_BREAK_GLASS",
+     "label": "Super Admins can act on any approval (break-glass)", "type": "bool",
+     "help": "Off (default) = each approval goes only to its designated approvers: the person, group or role "
+             "its step names. Admins still see approvals their role can view, read-only. On = a Super Admin "
+             "can also approve or reject any pending approval, for emergencies such as an approver who has "
+             "left. Each use is marked break-glass on the request and in its history. \"Block approving "
+             "your own request\" still applies."},
 
     # ===================================================================
     # Platform

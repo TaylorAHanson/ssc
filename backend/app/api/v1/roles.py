@@ -97,7 +97,8 @@ def read_capability_grid(
             )
         caps.append(CapabilityInfo(
             id=cap.id, label=cap.label, description=cap.description, group=cap.group,
-            roles=[capabilities.SUPER_ADMIN] + capabilities.roles_for(cap.id, include_setting=False),
+            roles=([capabilities.SUPER_ADMIN] if capabilities.super_admin_holds(cap.id) else [])
+            + capabilities.roles_for(cap.id, include_setting=False),
             also_from_setting=extra, note=cap.note,
         ))
     return CapabilityGrid(

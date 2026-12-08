@@ -608,8 +608,8 @@ def decide(
     Approver groups: the owner groups, or the governance group when there are none
     or the item changes the owner key; the key's editor groups when the actor isn't
     one; the governance group is added for sensitive items. Empty means the gate's
-    approval has no assignee: Super Admins act on the owner step, and Application
-    Admins too on the governance step.
+    approval has no assignee: Application Admins act on the governance step, and the
+    owner step waits for a Super Admin's break-glass override (off by default).
     """
     items = list(items)
     if not items:

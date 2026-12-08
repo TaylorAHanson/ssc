@@ -17,7 +17,8 @@ from app.services.approval_scope import (
     in_group,
     type_visible,
 )
-from app.api.v1.requests import is_own_request, self_approval_blocked
+from app.api.v1.requests import approval_authority_for, is_own_request, self_approval_blocked
+from app.services.approval_scope import BREAK_GLASS
 from app.services.request_checkout import visible_conversation
 from app.services.rbac.inflight import LEGACY_PREPARED_CONTEXT_KEY, PREPARED_CONTEXT_KEY
 import logging
@@ -35,6 +36,12 @@ class InboxApproval(Approval):
     selfApprovalBlocked: bool = False
     # The caller may Edit & Restart the request from this gate (an Application Admin step).
     canEditParameters: bool = False
+    # The caller may approve or reject this approval: they're a designated approver, or
+    # a Super Admin while break-glass is on. False = they only see it (their role sees
+    # every approval of its type), so the inbox shows it read-only.
+    canAct: bool = False
+    # ...and only through the break-glass override, which is recorded on the request.
+    actsByBreakGlass: bool = False
     # Display name of the workflow behind requestType; None when no workflow row has one.
     workflowName: Optional[str] = None
 
@@ -161,6 +168,7 @@ def _map_approval(
 ) -> InboxApproval:
     """Map an ApprovalModel + RequestModel to an Approval Pydantic response."""
     requester = request_model.requester_email
+    authority = approval_authority_for(approval_model, current_user) if current_user else None
     return InboxApproval(
         id=approval_model.id,
         requestId=approval_model.request_id,
@@ -201,6 +209,9 @@ def _map_approval(
                            and bool(editable_states(request_model.type))),
         workflowName=workflow_name,
         approverLabel=approver_label,
+        canAct=authority is not None,
+        actsByBreakGlass=authority == BREAK_GLASS,
+        breakGlass=bool(approval_model.break_glass),
     )
 
 
@@ -212,7 +223,9 @@ def get_approvals(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    """Get approvals, filtered by user involvement if not an admin.
+    """Get the approvals the user may see: those addressed to them, plus every approval of
+    a type their role sees. Each says whether the user may act on it (``canAct``); seeing
+    an approval doesn't make you one of its approvers.
 
     ``skip``/``limit`` are optional; when ``limit`` is omitted the full filtered
     set is returned (legacy behavior). Pass them to page through large inboxes

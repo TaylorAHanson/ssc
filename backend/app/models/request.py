@@ -149,6 +149,8 @@ class Approval(BaseModel):
     # Reports earlier workflow steps produced for a human to read (any tool
     # result carrying ``report_markdown``), latest per step.
     reports: List[StepReport] = []
+    # Decided by a Super Admin's break-glass override, not a designated approver.
+    breakGlass: bool = False
 
 
 class Request(BaseModel):

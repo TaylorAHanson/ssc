@@ -1,7 +1,7 @@
 """
 Approval database models.
 """
-from sqlalchemy import Column, String, DateTime, ForeignKey, Text
+from sqlalchemy import Boolean, Column, String, DateTime, ForeignKey, Text
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from app.db.base import Base
@@ -34,6 +34,9 @@ class ApprovalModel(Base):
     # Optional SLA for manual tasks. A manual task can park a request
     # indefinitely, so the inbox needs to be able to show what's overdue.
     due_at = Column(DateTime, nullable=True)
+    # True when the decision was a Super Admin's break-glass override (the decider
+    # wasn't a designated approver). The decision's fact carries the same flag.
+    break_glass = Column(Boolean, nullable=True, default=False)
     created_at = Column(DateTime, server_default=func.now())
     updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
     

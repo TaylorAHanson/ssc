@@ -97,9 +97,18 @@ blocked longest is at the top. **Handled** shows the ones you've already dealt
 with, and **All** shows both. Search and the **Workflow** filter work the same
 way as for your own requests. See [Find a request](#find-a-request).
 
-Everything here is something you can act on, so there's no separate list of
-what your roles allow. If you can approve it, the **Approve** button is on its
-row.
+If you can approve it, the **Approve** button is on its row. Each approval goes
+only to its approvers: the person, group or role its workflow step names. Admins
+also see the approvals their role covers, such as every Application Admin
+approval, even when the step names someone else. Those rows are marked **View
+only** and have no buttons, and they don't count towards the number waiting for
+you.
+
+When an admin has turned on
+[break-glass approvals](admin/settings-and-access.md#approvals), Super Admins
+can act on any approval. Those rows are marked **Break-glass**, the confirmation
+says the decision will be recorded, and the request then shows that it was
+decided through break-glass.
 
 ### What's on a row
 
@@ -152,7 +161,7 @@ Tick the box on each approval you want to approve, or the box in the header
 to select every one on screen that you can approve. Then select **Approve
 selected** in the bar that appears above the list. You see the list and
 confirm, and then the result for each one. Any that couldn't be approved say
-why, and the rest go ahead. Rejecting is always one at a time, since each
+why, and the rest go ahead. View only and break-glass rows can't be selected. Rejecting is always one at a time, since each
 rejection needs its own reason. Only approvals that are showing are approved:
 anything that search or a filter hides is left alone.
 

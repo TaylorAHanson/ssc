@@ -169,7 +169,8 @@ export const useRequestStore = create<RequestStore>((set, get) => ({
   },
 
   getPendingApprovalsCount: () => {
-    return get().approvals.filter((a) => a.status === 'pending').length;
+    // Only what the user can act on: admins also see approvals addressed to others.
+    return get().approvals.filter((a) => a.status === 'pending' && a.canAct !== false).length;
   },
 
   fetchBannerMessage: async () => {

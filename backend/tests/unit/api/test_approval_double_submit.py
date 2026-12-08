@@ -14,7 +14,7 @@ from app.models.user import User
 from tests.factories.approval_factory import ApprovalFactory
 
 ADMIN = User(id="admin@example.com", email="admin@example.com", full_name="Admin",
-             roles=["Super Admin"], is_active=True)
+             roles=["Application Admin"], is_active=True)
 
 
 @pytest.fixture
@@ -22,7 +22,8 @@ def pending(db_session):
     db_session.add(RequestModel(id="req-a", type="t", title="t", status="pending",
                                 requester_email="user@example.com"))
     db_session.commit()
-    return ApprovalFactory.create(db_session, "req-a", id="appr-1")
+    # An Application Admin step that names no approver: Application Admins act on it.
+    return ApprovalFactory.create(db_session, "req-a", id="appr-1", approval_type="platform_admin")
 
 
 def _facts(db, fact_type):

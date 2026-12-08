@@ -55,8 +55,9 @@ export const RoleCapabilityGrid = ({ grid, onOpenMappings }: { grid: CapabilityG
             <CardHeader>
                 <CardTitle>What each role can do</CardTitle>
                 <p className="text-sm text-gray-500">
-                    Read-only. Super Admin holds every permission. A person with several roles gets everything
-                    each of them allows.
+                    Read-only. Super Admin holds every permission except acting on approval steps addressed to
+                    another role, which it can only do through the break-glass override when that's turned on. A
+                    person with several roles gets everything each of them allows.
                 </p>
                 {onOpenMappings && (
                     <button

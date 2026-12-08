@@ -6,7 +6,7 @@ import { Textarea } from '../ui/textarea';
 import { StepReportPanel } from '../StepReportPanel';
 import { useRequestStore } from '../../stores/requestStore';
 import { api, type BulkApproveResult } from '../../services/api';
-import { BULK_APPROVE_MAX, workflowLabel, type InboxApproval } from './rows';
+import { BREAK_GLASS_MESSAGE, BULK_APPROVE_MAX, workflowLabel, type InboxApproval } from './rows';
 import { errorMessage } from '../../lib/errors';
 
 export type ApprovalDialogAction = 'approve' | 'reject' | 'edit';
@@ -134,6 +134,12 @@ export function ApprovalActionDialog({
                 )}
               </div>
             </div>
+          )}
+
+          {(action === 'approve' || action === 'reject') && approval.actsByBreakGlass && (
+            <p role="note" className="text-sm text-red-800 bg-red-50 border border-red-200 rounded p-3">
+              {BREAK_GLASS_MESSAGE}
+            </p>
           )}
 
           {action === 'approve' && isManualTask && approval.instructions?.trim() && (

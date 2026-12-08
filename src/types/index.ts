@@ -229,6 +229,15 @@ export interface Approval {
   isOwnRequest?: boolean;
   /** The current user can't approve it (their own request, with self-approval blocked). */
   selfApprovalBlocked?: boolean;
+  /**
+   * The current user may approve or reject it: a designated approver, or a Super Admin
+   * while break-glass approvals are on. False = they only see it (read-only).
+   */
+  canAct?: boolean;
+  /** ...and only through the Super Admin break-glass override, which is recorded. */
+  actsByBreakGlass?: boolean;
+  /** This decision was a Super Admin's break-glass override, not a designated approver's. */
+  breakGlass?: boolean;
   /** The caller (an Application Admin) may Edit & Restart the request from this approval. */
   canEditParameters?: boolean;
   /** Who approves, when the gate's group comes from a setting, e.g. "UC securables approvers: grp_x". */

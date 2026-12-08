@@ -16,7 +16,7 @@ import { DelegationForm, DelegationStrips } from '../components/requests/Delegat
 import { ApprovalActionDialog, BulkApproveDialog, type ApprovalDialogAction } from '../components/requests/ApprovalDialogs';
 import { ApprovalRow, RequestRow } from '../components/requests/RequestRows';
 import {
-  AGING_DAYS, BULK_APPROVE_MAX, SELF_APPROVAL_MESSAGE, approvalHaystack, approvalStatusMatches, isBulkCandidate,
+  AGING_DAYS, BULK_APPROVE_MAX, SELF_APPROVAL_MESSAGE, approvalHaystack, approvalStatusMatches, awaitsUser, isBulkCandidate,
   isOverdue, isRequestActive, requestHaystack, requestStatusMatches, typeLabel, waitingDays, workflowLabel,
   type ApprovalStatusFilter, type InboxApproval, type RequestStatusFilter, type View,
 } from '../components/requests/rows';
@@ -148,7 +148,7 @@ export function Requests() {
   const isApprover =
     approvals.length > 0 || delegationsToMe.length > 0 || delegations.length > 0 ||
     userRoles.some((r) => APPROVER_ROLES.has(r));
-  const pendingTotal = approvals.filter((a) => a.status === 'pending').length;
+  const pendingTotal = approvals.filter(awaitsUser).length;
   const myRequests = useMemo(
     () => (seesAllRequests ? ownRequests ?? [] : requests),
     [requests, seesAllRequests, ownRequests],

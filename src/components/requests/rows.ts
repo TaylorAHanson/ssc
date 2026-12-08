@@ -14,6 +14,10 @@ export type RequestStatusFilter = 'active' | 'completed' | 'failed' | 'all';
 export type StatusFilter = ApprovalStatusFilter | RequestStatusFilter;
 
 export const SELF_APPROVAL_MESSAGE = "You can't approve your own request. Another approver must.";
+export const VIEW_ONLY_MESSAGE =
+  "You can see this approval, but you aren't one of its approvers, so only they can approve or reject it.";
+export const BREAK_GLASS_MESSAGE =
+  "You aren't one of this approval's approvers. Acting on it uses the Super Admin break-glass override, which is recorded on the request.";
 export const BULK_APPROVE_MAX = 100;
 
 // Aging. A manual task can park a request indefinitely — there is no timeout and
@@ -67,9 +71,16 @@ export const shortAge = (iso: string) => {
   return `${Math.floor(hours / 24)}d`;
 };
 
-// Manual tasks are confirmed one at a time against their instructions, so they
-// stay out of bulk approval.
-export const isBulkCandidate = (a: Approval) => a.status === 'pending' && a.approvalType !== 'manual_task';
+/** The user may approve or reject it (older responses without the flag count as yes). */
+export const canActOn = (a: Approval) => a.canAct !== false;
+
+/** Pending and actionable: what the "waiting for you" counts include. */
+export const awaitsUser = (a: Approval) => a.status === 'pending' && canActOn(a);
+
+// Manual tasks are confirmed one at a time against their instructions, and a
+// break-glass override is a deliberate one-off, so both stay out of bulk approval.
+export const isBulkCandidate = (a: Approval) =>
+  awaitsUser(a) && a.approvalType !== 'manual_task' && !a.actsByBreakGlass;
 
 export const isRequestActive = (r: Request) => !['completed', 'rejected', 'failed'].includes(r.status);
 
