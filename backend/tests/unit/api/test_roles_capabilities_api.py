@@ -104,3 +104,87 @@ def test_super_admin_creates_mappings_with_canonical_role_names(db):
     res = _client(db, SUPER).post("/roles/mapping", json={"external_role": " new-team ", "internal_role": "platform_admin"})
     assert res.status_code == 200, res.text
     assert (res.json()["external_role"], res.json()["internal_role"]) == ("new-team", "Application Admin")
+
+
+# --- editing the grid -----------------------------------------------------------------
+
+
+def _cap(grid, capability_id):
+    return next(c for c in grid["capabilities"] if c["id"] == capability_id)
+
+
+def test_grid_reports_defaults_and_locked_rows(db):
+    grid = _client(db, SUPER).get("/roles/capabilities").json()
+    assert grid["editable_roles"] == list(capabilities.ROLE_LABELS[1:])
+    allow = _cap(grid, "allowlist.manage")
+    assert allow["default_roles"] == allow["roles"] == ["Super Admin", "Governance Admin"]
+    assert allow["customized"] is False and allow["locked_reason"] is None
+    assert _cap(grid, "approvals.break_glass")["locked_reason"]
+    assert _cap(grid, "platform.probe")["locked_reason"]
+    assert grid["recent_changes"] == []
+
+
+def test_super_admin_edits_a_row_and_everything_follows(db):
+    client = _client(db, SUPER)
+    res = client.put("/roles/capabilities", json={"capabilities": {"requests.view_all": ["Application Admin"]}})
+    assert res.status_code == 200, res.text
+    row = _cap(res.json(), "requests.view_all")
+    assert row["roles"] == ["Super Admin", "Application Admin"]
+    assert row["default_roles"] == ["Super Admin", "Application Admin", "Ops Admin"]
+    assert row["customized"] is True
+    change = res.json()["recent_changes"][0]
+    assert (change["capability_id"], change["changed_by"], change["action"]) == (
+        "requests.view_all", "super@example.com", "set",
+    )
+    # /roles/me (which drives the UI) and server-side checks honour it.
+    assert "requests.view_all" not in _client(db, OPS).get("/roles/me").json()["capabilities"]
+    assert not OPS.can("requests.view_all")
+
+
+def test_granting_roles_view_opens_the_grid(db):
+    _client(db, SUPER).put(
+        "/roles/capabilities", json={"capabilities": {"roles.view": ["Application Admin", "Ops Admin"]}},
+    )
+    assert _client(db, OPS).get("/roles/capabilities").status_code == 200
+
+
+def test_reset_one_and_all(db):
+    client = _client(db, SUPER)
+    client.put("/roles/capabilities", json={"capabilities": {
+        "requests.view_all": ["Application Admin"], "feedback.manage": ["Ops Admin"],
+    }})
+    grid = client.post("/roles/capabilities/reset", json={"capability_ids": ["feedback.manage"]}).json()
+    assert _cap(grid, "feedback.manage")["customized"] is False
+    assert _cap(grid, "requests.view_all")["customized"] is True
+    grid = client.post("/roles/capabilities/reset", json={}).json()
+    assert not any(c["customized"] for c in grid["capabilities"])
+    assert [c["action"] for c in grid["recent_changes"][:2]] == ["reset", "reset"]
+
+
+def test_only_role_managers_edit_the_grid(db):
+    client = _client(db, APP)
+    assert client.put("/roles/capabilities", json={"capabilities": {"ops.health": []}}).status_code == 403
+    assert client.post("/roles/capabilities/reset", json={}).status_code == 403
+
+
+@pytest.mark.parametrize("changes, message", [
+    ({"approvals.break_glass": ["Application Admin"]}, "can't be edited"),
+    ({"roles.manage": ["User"]}, "everyone signed in"),
+    ({"roles.manage": ["Governance Admin"]}, "must also be able to view"),
+    ({"ops.health": ["Nobody Role"]}, "Unknown role"),
+])
+def test_refused_edits_say_why(db, changes, message):
+    res = _client(db, SUPER).put("/roles/capabilities", json={"capabilities": changes})
+    assert res.status_code == 422
+    assert message in res.json()["detail"]
+    assert not any(c["customized"] for c in _client(db, SUPER).get("/roles/capabilities").json()["capabilities"])
+
+
+def test_last_super_admin_mapping_cannot_be_deleted(db):
+    client = _client(db, SUPER)
+    owners = db.query(RoleMappingModel).filter(RoleMappingModel.external_role == "owners").one()
+    res = client.delete(f"/roles/mapping/{owners.id}")
+    assert res.status_code == 422
+    assert "last mapping" in res.json()["detail"]
+    ops = db.query(RoleMappingModel).filter(RoleMappingModel.external_role == "ops-team").one()
+    assert client.delete(f"/roles/mapping/{ops.id}").status_code == 204

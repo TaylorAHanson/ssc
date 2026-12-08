@@ -46,8 +46,12 @@ export const Users = () => {
 
     const handleDeleteClick = async (id: number) => {
         if (confirm('Are you sure you want to delete this role mapping?')) {
-            await deleteRoleMapping(id);
-            void loadGrid();
+            try {
+                await deleteRoleMapping(id);
+                void loadGrid();
+            } catch {
+                // The store shows the reason (e.g. it's the last mapping that can manage roles).
+            }
         }
     };
 

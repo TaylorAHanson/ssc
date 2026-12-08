@@ -54,15 +54,34 @@ export const ROLE_PRIORITY: UserPersona[] = [
   'User',
 ];
 
-/** One row of the read-only "What each role can do" grid. */
+/** One row of the "What each role can do" grid. */
 export interface CapabilityInfo {
   id: string;
   label: string;
   description: string;
   group: string;
+  /** Roles holding it now, Super Admin first (not counting roles a setting adds). */
   roles: string[];
+  /** The built-in default, in the same form. */
+  default_roles: string[];
+  /** Whether a Super Admin has changed it from the default. */
+  customized: boolean;
+  /** Why the row can't be edited on this page, or null when it can. */
+  locked_reason?: string | null;
   also_from_setting?: { key: string; label: string; current_roles: string[] } | null;
   note?: string | null;
+}
+
+/** One saved change to the grid (newest first in `recent_changes`). */
+export interface CapabilityChange {
+  id: number;
+  capability_id: string;
+  capability_label: string;
+  action: string;
+  roles_before: string[];
+  roles_after: string[];
+  changed_by?: string | null;
+  changed_at?: string | null;
 }
 
 export interface RoleInfo {
@@ -77,6 +96,9 @@ export interface CapabilityGrid {
   groups: string[];
   capabilities: CapabilityInfo[];
   can_manage_roles: boolean;
+  /** Role columns that may be ticked (every role but Super Admin). */
+  editable_roles: string[];
+  recent_changes: CapabilityChange[];
 }
 
 export type Environment = 'dev' | 'test' | 'stage' | 'prod';

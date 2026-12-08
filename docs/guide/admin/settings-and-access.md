@@ -96,7 +96,8 @@ Admins see the page read-only.
 When the Platform Admin role was renamed, every mapping to it became an
 Application Admin mapping, and the same group or person was also mapped to
 Super Admin so nobody lost access. Delete the Super Admin mappings you don't
-want to keep.
+want to keep. {{brand_name}} won't delete or change the last mapping that lets
+anyone manage roles; map someone else to Super Admin first.
 
 ## Role Permissions
 
@@ -105,8 +106,43 @@ grouped by area, with a check under each role that holds it. The Super Admin
 column is always fully checked. A permission marked with a number also goes to
 the roles listed in a setting, named in the footnote with its current value:
 for example the Metadata Manager editor roles, or the Access Rules viewer
-roles. The page is read-only; change who holds a role on
+roles. The table under [Role Mappings](#role-mappings) describes what each
+role can do out of the box; a Super Admin can change it here (see
+[Editing permissions](#editing-permissions)). Change who holds a role on
 [Role Mappings](#role-mappings).
+
+### Editing permissions
+
+Super Admins see a checkbox in each cell of **What each role can do**. Tick or
+untick the boxes you want to change; each changed row is marked **Unsaved**
+until you select **Save** (the button counts the changed rows), which applies
+them all together, or **Discard**. Saved changes take effect within about 30
+seconds for everyone; ask people whose permissions changed to reload the page
+so their menus catch up.
+
+- **Super Admin's column can't be changed.** Super Admin always holds every
+  permission.
+- **Changes from the default are highlighted.** A changed row is marked
+  **Changed** and lists its default roles, and each changed box is shaded.
+  **Reset** on a row puts that permission back to its default; **Reset all to
+  defaults** does it for every row. If a later release changes a default, rows
+  you haven't touched follow the new default, and on a row you changed only the
+  roles you ticked or unticked stay as you set them.
+- **Some rows are fixed.** The **Approvals** rows follow the approval rules, and
+  who may use each **Assistant tools** row is set per tool on the Tool registry
+  page, so those rows show a lock and their reason instead of checkboxes.
+- **Roles added by a setting stay.** A box ticked and greyed out comes from a
+  setting such as the Metadata Manager editor roles, named in the footnote;
+  change it in that setting.
+- **You can't lock everyone out.** {{brand_name}} refuses a change that would
+  leave nobody mapped to a role that can manage role mappings, that takes that
+  permission away from yourself (unless you're a Super Admin), that gives it to
+  the **User** role (everyone signed in), or that gives it to a role that can't
+  also view role mappings. The message says which rule the change broke and
+  nothing is saved.
+
+Every save and reset is logged with who made it. **Recent permission changes**,
+under the grid, lists the latest ones with the roles before and after.
 
 ## Approvals
 

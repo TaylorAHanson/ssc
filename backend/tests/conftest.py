@@ -36,6 +36,16 @@ def db_session(db_engine):
     connection.close()
 
 @pytest.fixture(autouse=True)
+def _default_role_permissions():
+    """Every test starts from the in-code role permissions (no grid edits left over)."""
+    from app.core import capability_overrides
+
+    capability_overrides.reset_state()
+    yield
+    capability_overrides.reset_state()
+
+
+@pytest.fixture(autouse=True)
 def _no_live_access_policy_reads(monkeypatch):
     """Metadata previews read ABAC policies from Unity Catalog; tests that want it pass a fake provider."""
     monkeypatch.setattr(settings, "METADATA_ABAC_CHECK", False)
