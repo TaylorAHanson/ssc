@@ -405,9 +405,29 @@ export interface EmbeddedAppConfig {
   url: string;
   icon?: string;
   group?: string;
+  /** Id of the sidebar section `group` names, when it names one. */
+  section?: string;
   description?: string;
   open_as?: EmbeddedAppOpenAs;
   allowed_personas?: string[];
+}
+
+/** One page or link in a sidebar section. `id` is its ui.tabs key. */
+export interface NavLayoutItem {
+  id: string;
+  label: string;
+}
+
+/** One sidebar section, with its pages in order. */
+export interface NavLayoutSection {
+  id: string;
+  title: string;
+  items: NavLayoutItem[];
+}
+
+/** The sidebar layout (Admin → Settings → Sidebar), every name filled in. */
+export interface NavLayout {
+  sections: NavLayoutSection[];
 }
 
 /**
@@ -462,6 +482,7 @@ export async function getBranding(): Promise<{
   tools?: Record<string, boolean>;
   ui?: {
     tabs?: Record<string, boolean>;
+    navigation?: NavLayout;
   };
   community_links?: CommunityLinksConfig;
   workflow_authoring_locked?: boolean;
@@ -525,7 +546,7 @@ export interface EmbeddedApp {
   allowed_personas?: string[];
 }
 
-export type CatalogValue = CommunityLinksCatalog | EmbeddedApp[];
+export type CatalogValue = CommunityLinksCatalog | EmbeddedApp[] | NavLayout;
 
 /** Any value a setting can hold when read or written. */
 export type SettingWriteValue =
@@ -553,7 +574,9 @@ export interface SettingField {
   columns?: SettingColumn[];
   add_label?: string;
   // Present when type === 'catalog': which visual editor to render.
-  kind?: 'community_links' | 'embedded_apps';
+  kind?: 'community_links' | 'embedded_apps' | 'navigation';
+  /** The built-in value, for "Reset to default" (sent for kind === 'navigation'). */
+  default?: SettingWriteValue;
   /** Optional sub-heading within the group's page. */
   section?: string;
   /** Feature/tab keys (e.g. "features.sentinel") that must be on for this field to matter. */
@@ -570,6 +593,8 @@ export interface ReadonlySettingField {
 
 /** One sidebar-mirroring section of the Settings sub-nav. */
 export interface SettingsSection {
+  /** Stable id (`nav:<sidebar section>` or `static:<n>`); titles can repeat. */
+  key?: string;
   title: string;
   groups: string[];
 }
@@ -602,6 +627,8 @@ export interface SettingsState {
   fields: SettingField[];
   readonly: ReadonlySettingField[];
   sections: SettingsSection[];
+  /** Display names for pages whose sidebar page was renamed (group id -> name). */
+  group_labels?: Record<string, string>;
   group_descriptions?: Record<string, string>;
   /** Feature/tab keys a whole page needs; how client-rendered pages learn they're off. */
   group_requires?: Record<string, string[]>;

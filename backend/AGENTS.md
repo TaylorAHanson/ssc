@@ -93,6 +93,14 @@ first** — it is the source of truth for how the pieces fit together.
   flag or `ui.tabs` entry belongs in a `CAPABILITIES` row (else it shows under
   "Other" on Features & Navigation). Removed settings go in `RETIRED_KEYS` so
   their leftover DB overrides are ignored.
+- **Sidebar layout** (sections, page order, names) is admin-editable data in
+  `core/navigation.py` (`PAGES`, `SECTIONS`; setting `yaml:ui.navigation`, served
+  as `/branding` `ui.navigation`). A new sidebar page needs a `PAGES` row and a
+  `navItems` entry in `Sidebar.tsx` with the same id (its `ui.tabs` key). Settings
+  names follow it: a `SECTIONS` entry with `nav_section` takes that sidebar
+  section's name and order, and a group in `GROUP_NAV_PAGES` (or a `CAPABILITIES`
+  row with `nav_page`) follows its page's section and, once renamed, its name.
+  Group names stay the ids used in `?group=` links.
 - **DB migrations:** there is **no Alembic**. Schema evolution uses the
   lightweight, idempotent helpers in `db/migrate.py` (`run_startup_migrations`),
   which add columns / rename tables *before* `create_all` at startup.

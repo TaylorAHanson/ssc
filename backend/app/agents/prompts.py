@@ -581,9 +581,13 @@ def _get_pages_section() -> str:
 
         training = lr.training_enabled()
         community = lr.community_links_enabled()
+        from app.core import navigation
+
         tabs = settings_store.effective_ui_tabs()
         assets = bool(tabs.get("templates_assets", False))
         catalog = bool(tabs.get("data_discovery", True))
+        # The page's name as the sidebar shows it, which an admin can change.
+        catalog_label = navigation.current().page_label("data_discovery") or "Discover"
     except Exception:  # noqa: BLE001 - prompt assembly must never crash
         return ""
 
@@ -591,7 +595,7 @@ def _get_pages_section() -> str:
     if catalog:
         lines.append(
             "- People can browse and search the data catalog and explore lineage themselves "
-            "on the [Discover](/discovery) page. Mention it when someone wants "
+            f"on the [{catalog_label}](/discovery) page. Mention it when someone wants "
             "to look around on their own, alongside offering to search for them."
         )
     if training or community:

@@ -13,7 +13,9 @@ Tower**, **Control Tower** and **Platform**. Each page starts with a short
 description of what it controls. The page you're on is part of the address, so
 refreshing keeps you there, **Back** returns to the page before, and you can
 bookmark or share a link to a page, such as
-`/admin/settings?group=links-and-embedded-apps`.
+`/admin/settings?group=links-and-embedded-apps`. The sections that match a
+sidebar section take its name and order, so if you rename or reorder the
+sidebar under [Sidebar](#sidebar), this menu changes to match.
 
 - Change as many values as you like, then select **Save**. The button shows
   how many changes you're saving. **Discard** throws them away.
@@ -62,6 +64,40 @@ you can show or hide the sidebar pages it owns.
 For example, to hide this guide, switch off **Guide** under **Learn & Share**.
 That removes it from the account menu and removes the help links that point to
 it from other pages.
+
+## Sidebar
+
+**General → Sidebar** controls how the left navigation is laid out: its
+sections, which pages sit in each and in what order, and what each section and
+page is called. Until you change it, the sidebar looks as it always has.
+
+- Type a new name over a section or page to rename it. Leave a page's name
+  blank to go back to its original name, which is shown under the box once you
+  change it.
+- Use the arrows to move a section or a page up or down, and the menu next to
+  a page to move it to another section.
+- The **Embedded apps** row marks where, in its section, the apps from
+  **Links & Embedded Apps** whose **Sidebar section** names that section appear.
+  It starts at the top of **Data & AI**. Apps that name another section go at
+  the end of it.
+- **Add section** creates an empty section; move pages into it. A section can
+  only be removed once it's empty, and an empty section isn't shown in the
+  sidebar.
+- **Reset to default** puts every section and page back where it started, with
+  its original name. Select **Save** to apply it.
+
+Moving or renaming a page doesn't change who can see it. Each page still
+follows its switch in [Features & Navigation](#features--navigation) and its
+own role check, so a page marked **Hidden in Features & Navigation** stays
+hidden wherever you put it.
+
+The names flow through to these settings too. Renaming a sidebar section
+renames the matching section of the settings menu. Renaming a page renames its
+settings page and its row in Features & Navigation (for example, renaming
+**Discover** renames the **Discover** settings page), and moving a page moves
+its settings page to the matching section. Embedded apps are placed by the
+**Sidebar section** you give each one under **Links & Embedded Apps**, which
+can be a section's current name or its original one.
 
 ## Role Mappings
 
@@ -130,8 +166,8 @@ visit most often:
   request is rejected.
 - **Agent**: the assistant's model, limits and guardrails, and where it may
   look things up on the web.
-- **Data Catalog**: which Unity Catalog catalogs are governed, how often the
-  catalog in Discover is refreshed, the most rows a **Data preview** shows
+- **Discover**: which Unity Catalog catalogs are governed, how often
+  Discover is refreshed, the most rows a **Data preview** shows
   (**Data preview rows**), and how many assets each person can pin
   (**Pinned assets per user**). Under **Star rating**, set how much each
   signal counts toward the [star rating](../discover-data.md#star-ratings-and-sorting)
@@ -176,15 +212,15 @@ visit most often:
   used before, for example in Tableau, to the metric views that replace them.
   People then find them in Discover under **Legacy Dashboards** and when they
   search for the old name. Select **Add mapping**, or **Import** to paste a
-  list from a spreadsheet. The page is marked **Off** while the data catalog
-  is switched off, because nobody would see the mappings.
+  list from a spreadsheet. The page is marked **Off** while Discover is
+  switched off, because nobody would see the mappings.
 - **Links & Embedded Apps**: the links on the **Community Links** page, and
   other apps reached from the sidebar. **Open as** sets how each app opens:
   **Embedded in this app** shows it inside {{brand_name}}, and **Link** opens
   its address in a new tab, from the sidebar and the Welcome page alike. Use
   **Link** for a site that shows blank when embedded, because it doesn't allow
   other sites to frame it. An app
-  with no **Sidebar group** goes under **Data & AI**; apps saved under the old
+  with no **Sidebar section** goes under **Data & AI**; apps saved under the old
   **Build & Customize** or **Discover & Analyze** groups move to **Data & AI**
   and **Discover & Request**. **Genie One link** is the address of Genie One
   for your Databricks account, such as the one you open from the account

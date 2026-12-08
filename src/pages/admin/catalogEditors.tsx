@@ -309,7 +309,7 @@ export function EmbeddedAppsEditor({
                 onChange={(v) => update(i, { ...app, icon: v })}
               />
               <TextField
-                label="Sidebar group (optional)"
+                label="Sidebar section (optional, its name or id)"
                 value={app.group || ''}
                 placeholder="Data & AI"
                 onChange={(v) => update(i, { ...app, group: v })}

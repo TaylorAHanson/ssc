@@ -27,6 +27,7 @@ import type {
   SettingWriteValue,
   CommunityLinksCatalog,
   EmbeddedApp,
+  NavLayout,
 } from '../../services/api';
 import { useBrandingStore } from '../../stores/brandingStore';
 import { useRequestStore } from '../../stores/requestStore';
@@ -37,6 +38,7 @@ import { LegacyDashboards } from './LegacyDashboards';
 import { TrainingUpload } from '../../components/admin/TrainingUpload';
 import { ServicePrincipalUsage } from '../../components/admin/ServicePrincipalUsage';
 import { StringListField, CommunityLinksEditor, EmbeddedAppsEditor } from './catalogEditors';
+import { NavigationEditor } from './NavigationEditor';
 import {
   LEGACY_DASHBOARDS_GROUP,
   SERVICE_PRINCIPALS_GROUP,
@@ -142,6 +144,7 @@ export const Settings = () => {
     if (f.type === 'collection' || f.type === 'string_list') return (f.value ?? []) as FieldValue;
     if (f.type === 'catalog') {
       if (f.kind === 'embedded_apps') return (f.value ?? []) as FieldValue;
+      if (f.kind === 'navigation') return (f.value ?? f.default ?? { sections: [] }) as FieldValue;
       return (f.value ?? { enabled: true, categories: [] }) as FieldValue;
     }
     return (f.value ?? (f.type === 'bool' ? false : '')) as FieldValue;
@@ -279,14 +282,20 @@ export const Settings = () => {
           <EmbeddedAppsEditor key={f.key} field={f} value={(valueOf(f) as EmbeddedApp[]) || []} onChange={set} />
         );
       }
+      if (f.kind === 'navigation') {
+        return <NavigationEditor key={f.key} field={f} value={valueOf(f) as NavLayout} onChange={set} />;
+      }
     }
     return <FieldRow key={f.key} field={f} value={valueOf(f)} onChange={set} />;
   };
 
+  // A page that configures a sidebar page shows that page's name once an admin renames it.
+  const groupLabel = (group: string) => state.group_labels?.[group] ?? group;
+
   const renderPageHeader = (group: string) => (
     <CardHeader className="flex flex-row items-start justify-between gap-4">
       <div>
-        <CardTitle>{group}</CardTitle>
+        <CardTitle>{groupLabel(group)}</CardTitle>
         {state.group_descriptions?.[group] && (
           <p className="text-sm text-gray-500 mt-1.5 max-w-2xl leading-relaxed">
             {state.group_descriptions[group]}
@@ -359,13 +368,13 @@ export const Settings = () => {
 
   return (
     <div className="flex gap-6 min-h-[calc(100vh-240px)]">
-      {/* Sub-nav: sections mirror the app sidebar. */}
+      {/* Sub-nav: sections mirror the app sidebar, with its names and order. */}
       <div className="w-64 flex-shrink-0">
         <Card className="h-full">
           <CardContent className="p-2">
             <nav className="space-y-4 py-1">
               {state.sections.map((section) => (
-                <div key={section.title}>
+                <div key={section.key ?? section.title}>
                   <h3 className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-400">
                     {section.title}
                   </h3>
@@ -386,7 +395,7 @@ export const Settings = () => {
                                 : 'text-gray-700 hover:bg-gray-100',
                           )}
                         >
-                          <span className="flex-1 truncate">{g}</span>
+                          <span className="flex-1 truncate">{groupLabel(g)}</span>
                           {off && (
                             <span
                               className={cn(

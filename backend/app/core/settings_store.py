@@ -30,6 +30,7 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
+from app.core import navigation
 from app.core.config import settings, _yaml_config
 from app.services.rbac.layout import SECURABLE_TYPES as RBAC_SECURABLE_TYPES
 
@@ -50,6 +51,12 @@ logger = logging.getLogger(__name__)
 # Optional ``section`` is a sub-heading within the group's page. Optional
 # ``requires`` lists feature/tab keys that must be on for the field to matter;
 # the UI shows it read-only under "Inactive settings" otherwise.
+
+# Groups other code or tests refer to by name. A group's name is its id (used in
+# ``?group=`` links); the name the Settings page shows can follow the sidebar's
+# (see ``GROUP_NAV_PAGES``).
+DISCOVER_GROUP = "Discover"
+SIDEBAR_GROUP = "Sidebar"
 
 EDITABLE_FIELDS: List[Dict[str, Any]] = [
     # ===================================================================
@@ -86,6 +93,14 @@ EDITABLE_FIELDS: List[Dict[str, Any]] = [
      "help": "info = blue, warning = yellow, alert = red, success = green."},
     {"group": "Appearance", "section": "System banner", "key": "yaml:banner.message", "label": "Banner message",
      "type": "textarea", "help": "The message shown in the banner. Keep it short; shown verbatim."},
+
+    # --- Sidebar --------------------------------------------------------
+    {"group": SIDEBAR_GROUP, "key": navigation.SETTING_KEY, "label": "Sidebar layout",
+     "type": "catalog", "kind": "navigation",
+     "help": "The sections of the left navigation, which pages sit in each and in what order, and what "
+             "each section and page is called. Settings pages that belong to a section or page use the "
+             "same names. Moving a page doesn't change who sees it: that still follows Features & "
+             "Navigation and each page's own access check. Applies on the next page load."},
 
     # --- Notifications --------------------------------------------------
     {"group": "Notifications", "section": "Email delivery", "key": "NOTIFICATION_EMAIL_PROVIDER",
@@ -225,116 +240,116 @@ EDITABLE_FIELDS: List[Dict[str, Any]] = [
              "data_owner_approval, training_pending, manual_task_pending, provisioning, completed, rejected, "
              "failed. Rejected and failed are left out by default because resubmitting is the usual next step."},
 
-    # --- Data Catalog ---------------------------------------------------
-    {"group": "Data Catalog", "key": "SCAN_CATALOGS", "label": "Scanned catalogs",
+    # --- Discover -------------------------------------------------------
+    {"group": DISCOVER_GROUP, "key": "SCAN_CATALOGS", "label": "Scanned catalogs",
      "type": "string",
      "help": "Comma-separated Unity Catalog allowlist that scopes governed data, "
              "e.g. 'enterprise_prod, finance_prod'. This one list drives data certification "
-             "(dataset-tag discovery) AND the data-asset cache sync that powers the catalog page — "
+             "(dataset-tag discovery) AND the data-asset cache sync that powers the Discover page — "
              "so only these catalogs' assets show up there. "
              "Spaces around each name are trimmed. Leave BLANK to include every catalog the service "
              "principal can see (excluding system/samples). Applies on the next scan/sync — no restart needed."},
-    {"group": "Data Catalog", "key": "DATA_ASSET_OWNER_TAG", "label": "Data owner tag",
+    {"group": DISCOVER_GROUP, "key": "DATA_ASSET_OWNER_TAG", "label": "Data owner tag",
      "type": "string", "requires": ["features.data_discovery"],
      "help": "Tag name used to identify the human or team owner of a data asset (e.g. 'data_owner'). "
              "When this tag is present on an asset, its value is displayed as the owner instead of "
              "the direct Unity Catalog object owner. If the tag is not set or this setting is blank, "
              "falls back to the direct owner. Applies immediately — no restart needed."},
-    {"group": "Data Catalog", "key": "DATA_ASSET_SOURCE_SYSTEM_TAG", "label": "Source system tag",
+    {"group": DISCOVER_GROUP, "key": "DATA_ASSET_SOURCE_SYSTEM_TAG", "label": "Source system tag",
      "type": "string", "requires": ["features.data_discovery"],
      "help": "Tag name that records which system a table's data comes from (e.g. 'source_system' "
              "with a value such as 'SAP'). When the assistant answers from a query, it shows each "
              "table's source system from this tag alongside its owner, certification and data quality. "
              "Blank = don't show a source system. Applies immediately."},
-    {"group": "Data Catalog", "key": "DATA_ASSET_LINEAGE_LOOKBACK_DAYS",
+    {"group": DISCOVER_GROUP, "key": "DATA_ASSET_LINEAGE_LOOKBACK_DAYS",
      "label": "Dashboard lineage lookback (days)", "type": "int", "min": 1, "max": 365,
      "requires": ["features.data_discovery"],
      "help": "How many days of system.access.table_lineage the data-asset sync searches for "
              "dashboards that read each metric view, table or view. A dashboard nobody opened in this "
              "window isn't listed. Lineage keeps up to 365 days. Applies on the next sync."},
-    {"group": "Data Catalog", "key": "DATA_ASSET_TABLE_DASHBOARD_LINEAGE",
+    {"group": DISCOVER_GROUP, "key": "DATA_ASSET_TABLE_DASHBOARD_LINEAGE",
      "label": "Find dashboards for tables and views", "type": "bool",
      "requires": ["features.data_discovery"],
      "help": "When on, the data-asset sync also lists the dashboards that read each table or view "
-             "directly, so a table's catalog page can show what uses it. Dashboards that only reach a "
+             "directly, so a table's page in Discover can show what uses it. Dashboards that only reach a "
              "table through a metric view are shown on that metric view instead. Costs one more "
              "lineage query per sync. Domain dashboard counts still only count dashboards built on "
              "metric views. Applies on the next sync."},
-    {"group": "Data Catalog", "section": "Star rating", "key": "DISCOVER_RATING_WEIGHT_CERTIFIED",
+    {"group": DISCOVER_GROUP, "section": "Star rating", "key": "DISCOVER_RATING_WEIGHT_CERTIFIED",
      "label": "Weight: certified", "type": "int", "min": 0, "max": 100,
      "requires": ["features.data_discovery"],
-     "help": "How much being certified counts toward an asset's star rating on the catalog page. Weights are "
+     "help": "How much being certified counts toward an asset's star rating in Discover. Weights are "
              "relative: each signal's share is its weight over the total. 0 leaves the signal out. Applies immediately."},
-    {"group": "Data Catalog", "section": "Star rating", "key": "DISCOVER_RATING_WEIGHT_QUALITY",
+    {"group": DISCOVER_GROUP, "section": "Star rating", "key": "DISCOVER_RATING_WEIGHT_QUALITY",
      "label": "Weight: data quality", "type": "int", "min": 0, "max": 100,
      "requires": ["features.data_discovery"],
      "help": "How much the ADOC data-quality pass rate counts toward the star rating. Needs the ADOC history "
              "schema set; an asset with no ADOC rules in the window is rated on its other signals, not as zero. "
              "0 leaves it out. Applies immediately."},
-    {"group": "Data Catalog", "section": "Star rating", "key": "DISCOVER_RATING_WEIGHT_POPULARITY",
+    {"group": DISCOVER_GROUP, "section": "Star rating", "key": "DISCOVER_RATING_WEIGHT_POPULARITY",
      "label": "Weight: popularity", "type": "int", "min": 0, "max": 100,
      "requires": ["features.data_discovery"],
      "help": "How much use counts toward the star rating: distinct people who read the asset in the rating "
              "window, plus the dashboards built on it, ranked across the catalog. 0 leaves it out. Applies immediately."},
-    {"group": "Data Catalog", "section": "Star rating", "key": "DISCOVER_RATING_WEIGHT_FRESHNESS",
+    {"group": DISCOVER_GROUP, "section": "Star rating", "key": "DISCOVER_RATING_WEIGHT_FRESHNESS",
      "label": "Weight: freshness", "type": "int", "min": 0, "max": 100,
      "requires": ["features.data_discovery"],
      "help": "How much recent data changes count toward the star rating. Scored from when the table's data "
              "last changed, halving every freshness half-life. Not used for views and metric views. 0 leaves it out. "
              "Applies immediately."},
-    {"group": "Data Catalog", "section": "Star rating", "key": "DISCOVER_RATING_WEIGHT_DOCUMENTED",
+    {"group": DISCOVER_GROUP, "section": "Star rating", "key": "DISCOVER_RATING_WEIGHT_DOCUMENTED",
      "label": "Weight: documented", "type": "int", "min": 0, "max": 100,
      "requires": ["features.data_discovery"],
      "help": "How much having a description and tags counts toward the star rating. Off (0) by default. "
              "Applies immediately."},
-    {"group": "Data Catalog", "section": "Star rating", "key": "DISCOVER_RATING_WEIGHT_OWNER",
+    {"group": DISCOVER_GROUP, "section": "Star rating", "key": "DISCOVER_RATING_WEIGHT_OWNER",
      "label": "Weight: has owner", "type": "int", "min": 0, "max": 100,
      "requires": ["features.data_discovery"],
      "help": "How much a named owner (a domain business owner or the data owner tag) counts toward the star "
              "rating; only a Unity Catalog object owner counts half. Off (0) by default. Applies immediately."},
-    {"group": "Data Catalog", "section": "Star rating", "key": "DISCOVER_RATING_LOOKBACK_DAYS",
+    {"group": DISCOVER_GROUP, "section": "Star rating", "key": "DISCOVER_RATING_LOOKBACK_DAYS",
      "label": "Rating window (days)", "type": "int", "min": 1, "max": 365,
      "requires": ["features.data_discovery"],
      "help": "How many days of reads (system.access.table_lineage) and ADOC rule results the data-asset "
              "sync uses for popularity and quality. Applies on the next sync."},
-    {"group": "Data Catalog", "section": "Star rating", "key": "DISCOVER_RATING_FRESHNESS_HALF_LIFE_DAYS",
+    {"group": DISCOVER_GROUP, "section": "Star rating", "key": "DISCOVER_RATING_FRESHNESS_HALF_LIFE_DAYS",
      "label": "Freshness half-life (days)", "type": "int", "min": 1, "max": 365,
      "requires": ["features.data_discovery"],
      "help": "Days after which a table's freshness score halves: data changed today scores full marks, "
              "one half-life ago half, two half-lives ago a quarter. Applies immediately."},
-    {"group": "Data Catalog", "key": "DISCOVER_MODELED_IN_SCAN_LIMIT",
+    {"group": DISCOVER_GROUP, "key": "DISCOVER_MODELED_IN_SCAN_LIMIT",
      "label": "Metric views checked per table", "type": "int", "min": 0, "max": 1000,
      "requires": ["features.data_discovery"],
-     "help": "To show which metric views are built on a table, the catalog page reads metric view "
+     "help": "To show which metric views are built on a table, Discover reads metric view "
              "definitions as the signed-in user, nearest first (same schema, then same catalog), up "
              "to this many. Reads are cached for 10 minutes. 0 turns the lookup off. Applies "
              "immediately."},
-    {"group": "Data Catalog", "key": "DISCOVER_PREVIEW_ROW_LIMIT",
+    {"group": DISCOVER_GROUP, "key": "DISCOVER_PREVIEW_ROW_LIMIT",
      "label": "Data preview rows", "type": "int", "min": 1, "max": 5000,
      "requires": ["features.data_discovery"],
-     "help": "Most rows a user sees when they load the Data preview of a table or view on the catalog "
-             "page. The preview runs SELECT ... LIMIT on the SQL warehouse as the signed-in user, so "
+     "help": "Most rows a user sees when they load the Data preview of a table or view in Discover. "
+             "The preview runs SELECT ... LIMIT on the SQL warehouse as the signed-in user, so "
              "it only shows rows they're allowed to read; search, sort and filter then work on just "
              "these rows in the browser. Higher values make previews slower and use more warehouse "
              "time. Applies immediately."},
-    {"group": "Data Catalog", "key": "DISCOVER_MAX_PINS",
+    {"group": DISCOVER_GROUP, "key": "DISCOVER_MAX_PINS",
      "label": "Pinned assets per user", "type": "int", "min": 1, "max": 500,
      "requires": ["features.data_discovery"],
      "help": "Most tables, views, metric views and dashboards one person can pin to the top of the "
-             "catalog page. Existing pins over a lowered limit are kept; the user just can't add "
+             "Discover page. Existing pins over a lowered limit are kept; the user just can't add "
              "more until they unpin some. Applies immediately."},
-    {"group": "Data Catalog", "key": "DISCOVER_CLAIM_APPROVER_GROUP",
+    {"group": DISCOVER_GROUP, "key": "DISCOVER_CLAIM_APPROVER_GROUP",
      "label": "Claim approver group (fallback)", "type": "string",
      "requires": ["features.data_discovery"],
-     "help": "Who approves a 'Claim this data' or 'Release claim' request on the catalog page when the "
+     "help": "Who approves a 'Claim this data' or 'Release claim' request in Discover when the "
              "Databricks Discover domain it concerns has no business owner. Normally the domain's business "
              "owners approve (set them in Databricks under Discover → Domains). A Databricks group name or an "
              "email. Blank = the metadata governance approver group. Applies to requests filed after you "
              "save."},
-    {"group": "Data Catalog", "key": "DISCOVER_HIDDEN_TAG_KEYS",
+    {"group": DISCOVER_GROUP, "key": "DISCOVER_HIDDEN_TAG_KEYS",
      "label": "Hide from Discover tag keys", "type": "string_list", "add_label": "Add tag key",
      "requires": ["features.data_discovery"],
-     "help": "Tag keys that keep an asset out of the catalog page and the agent's catalog search, e.g. "
+     "help": "Tag keys that keep an asset out of the Discover page and the agent's catalog search, e.g. "
              "'hide_from_discover'. An asset is hidden when one of these keys is on its catalog, its schema, "
              "the table, view or metric view itself, or any of its columns; dashboards, Genie spaces and "
              "apps are checked against their own workspace tags, and jobs against their job tags. Only the "
@@ -342,17 +357,17 @@ EDITABLE_FIELDS: List[Dict[str, Any]] = [
              "and lineage. Hiding isn't access control: anyone with access can still open the asset in "
              "Databricks. Empty = nothing hidden. Changing this list applies immediately; tags added or "
              "removed in Unity Catalog apply after the next data asset sync."},
-    {"group": "Data Catalog", "key": "DATA_ASSET_SYNC_CRON", "label": "Data asset sync cron",
+    {"group": DISCOVER_GROUP, "key": "DATA_ASSET_SYNC_CRON", "label": "Data asset sync cron",
      "type": "cron", "requires": ["features.data_discovery"],
      "help": "How often the local data-asset cache (and the cached workspace list, if on) is refreshed "
              "from Unity Catalog (5-field cron, UTC). Leave BLANK to disable."},
-    {"group": "Data Catalog", "key": "WORKSPACE_CACHE_ENABLED", "label": "Cache the account's workspace list",
+    {"group": DISCOVER_GROUP, "key": "WORKSPACE_CACHE_ENABLED", "label": "Cache the account's workspace list",
      "type": "bool", "requires": ["features.data_discovery"],
      "help": "On = each data asset sync also saves the account's workspace list (system.access.workspaces_latest, "
              "read by the same service principal), so the agent can list workspaces or check whether one already "
              "exists instantly. Off = every lookup queries that table live as the signed-in user, which can take "
              "a minute or more while the SQL warehouse starts. Applies immediately."},
-    {"group": "Data Catalog", "key": "WORKSPACE_CACHE_MAX_AGE_MINUTES", "label": "Workspace list max age (minutes)",
+    {"group": DISCOVER_GROUP, "key": "WORKSPACE_CACHE_MAX_AGE_MINUTES", "label": "Workspace list max age (minutes)",
      "type": "int", "min": 5, "requires": ["features.data_discovery"],
      "help": "How old the cached workspace list may get before the agent ignores it and queries live. Keep this "
              "above the data asset sync interval (hourly by default) so the normal gap between syncs never "
@@ -626,7 +641,7 @@ EDITABLE_FIELDS: List[Dict[str, Any]] = [
     {"group": "Data Certification", "key": "SENTINEL_DATA_CERT_WORKSPACE",
      "label": "Data certification workspace",
      "type": "string",
-     "help": "OmniGuard scans every target workspace for compute/apps/jobs, but data certification is Unity Catalog (metastore) scoped, so it runs ONCE against a single workspace. Enter the NAME of the target workspace that should run it, or leave blank to use the app's own home workspace. This workspace's service principal is ALSO the governance identity for other metastore-global reads — notably the data-asset cache sync that powers the data catalog — so it must have BROWSE on the scanned catalogs and CAN USE on the SQL warehouse. The DQ table + ADOC schema always come from the settings above."},
+     "help": "OmniGuard scans every target workspace for compute/apps/jobs, but data certification is Unity Catalog (metastore) scoped, so it runs ONCE against a single workspace. Enter the NAME of the target workspace that should run it, or leave blank to use the app's own home workspace. This workspace's service principal is ALSO the governance identity for other metastore-global reads — notably the data-asset cache sync that powers Discover — so it must have BROWSE on the scanned catalogs and CAN USE on the SQL warehouse. The DQ table + ADOC schema always come from the settings above."},
 
     # --- Metadata Manager -----------------------------------------------
     {"group": "Metadata Manager", "section": "Reconciler", "key": "METADATA_RECONCILE_MODE",
@@ -1440,18 +1455,44 @@ CLIENT_GROUPS = frozenset({
     FEATURES_GROUP, ROLE_MAPPINGS_GROUP, ROLE_PERMISSIONS_GROUP, LEGACY_DASHBOARDS_GROUP, TRAINING_GROUP,
 })
 
+#
+# A section with ``nav_section`` is that sidebar section: it takes the sidebar
+# section's name and order, so renaming or reordering the sidebar (the Sidebar
+# page) does the same here. ``follows`` keeps a section with no sidebar
+# counterpart right after one that has; any other such section stays at the
+# start or the end. ``resolved_sections`` applies all of this.
 SECTIONS: List[Dict[str, Any]] = [
     {"title": "General", "groups": [
-        "Appearance", FEATURES_GROUP, ROLE_MAPPINGS_GROUP, ROLE_PERMISSIONS_GROUP, "Notifications",
+        "Appearance", FEATURES_GROUP, SIDEBAR_GROUP, ROLE_MAPPINGS_GROUP, ROLE_PERMISSIONS_GROUP, "Notifications",
     ]},
-    {"title": "Discover & Request", "groups": ["Agent", "Data Catalog", LEGACY_DASHBOARDS_GROUP]},
-    {"title": "Requests & Approvals", "groups": ["Approvals", "Group Management (LMWS)", "App Code Review"]},
-    {"title": "Learn & Share", "groups": ["Links & Embedded Apps", "Calendar", TRAINING_GROUP]},
-    {"title": "Watch Tower", "groups": ["OmniGuard", "Target Workspaces", "Data Certification", "Metadata Manager",
-                                        "Access Rules"]},
-    {"title": "Control Tower", "groups": ["Workflow Studio", "Context Catalog", "Preview Features"]},
+    {"title": "Discover & Request", "nav_section": "discover",
+     "groups": ["Agent", DISCOVER_GROUP, LEGACY_DASHBOARDS_GROUP]},
+    {"title": "Requests & Approvals", "follows": "discover",
+     "groups": ["Approvals", "Group Management (LMWS)", "App Code Review"]},
+    {"title": "Learn & Share", "nav_section": "learn", "groups": ["Links & Embedded Apps", "Calendar", TRAINING_GROUP]},
+    {"title": "Watch Tower", "nav_section": "watch_tower",
+     "groups": ["OmniGuard", "Target Workspaces", "Data Certification", "Metadata Manager", "Access Rules"]},
+    {"title": "Control Tower", "nav_section": "control_tower",
+     "groups": ["Workflow Studio", "Context Catalog", "Preview Features"]},
     {"title": "Platform", "groups": ["Service Principals", "Infrastructure"]},
 ]
+
+# Settings pages that configure one sidebar page. Each follows that page: it is
+# listed under the page's sidebar section, and once an admin renames the page the
+# Settings page shows the new name too (the group's id stays the same).
+GROUP_NAV_PAGES: Dict[str, str] = {
+    "Agent": "home",
+    DISCOVER_GROUP: "data_discovery",
+    "Calendar": "event_calendar",
+    TRAINING_GROUP: "training",
+    "OmniGuard": "sentinel",
+    "Data Certification": "certification",
+    "Metadata Manager": "tag_management",
+    "Access Rules": "access_rules",
+    "Workflow Studio": "workflows",
+    "Context Catalog": "context_catalog",
+    "Preview Features": "preview_features",
+}
 
 
 # Short "what is this group" blurbs shown under the page heading in the UI.
@@ -1465,9 +1506,17 @@ GROUP_DESCRIPTIONS: Dict[str, str] = {
     ),
     ROLE_MAPPINGS_GROUP: "Which Databricks groups, roles and users hold each app role.",
     ROLE_PERMISSIONS_GROUP: "What each role can see and do. Read-only; change who holds a role under Role Mappings.",
+    SIDEBAR_GROUP: (
+        "How the left navigation is laid out: its sections, the pages in each and their order, and what "
+        "each is called. Renaming a section or page here renames it on these Settings pages too. To show "
+        "or hide a page, use Features & Navigation."
+    ),
     "Notifications": "How email is delivered, the base URL used in email links, and what a requester is told when a request is denied.",
     "Agent": "The AI agent's model, limits and guardrails, what it knows about the user up front, where it may look things up on the web, and how it checks for duplicate requests.",
-    "Data Catalog": "Which Unity Catalog catalogs are governed and how often the searchable data catalog is refreshed from them.",
+    DISCOVER_GROUP: (
+        "Which Unity Catalog catalogs are governed, how often Discover is refreshed from them, and what "
+        "people can preview, pin and see there."
+    ),
     LEGACY_DASHBOARDS_GROUP: (
         "Map dashboards people used before (e.g. in Tableau) to the metric views that replace them. People see "
         "these in Discover under Legacy Dashboards, on each metric view, and when they search by the old "
@@ -1548,19 +1597,21 @@ OTHER_SECTION = "Other"
 
 CAPABILITIES: List[Dict[str, Any]] = [
     # --- Discover & Request --------------------------------------------
+    # ``nav_page``: the row follows that sidebar page's section and, once renamed, its
+    # name. ``nav_label``: the name only (the row keeps its section here).
     {"id": "agent", "section": "Discover & Request", "group": "Pages", "label": "Agent",
-     "tabs": ["home"],
+     "nav_page": "home", "tabs": ["home"],
      "description": "The chat agent's sidebar link. The landing page always opens the chat, even when this is hidden."},
     {"id": "data_discovery", "section": "Discover & Request", "group": "Pages",
-     "label": "Data catalog (Discover)", "feature": "data_discovery", "tabs": ["data_discovery"],
-     "description": "Browse and search the synced Unity Catalog data catalog, the agent's data-asset search, "
-                    "and the background data-asset sync."},
+     "label": "Discover", "nav_page": "data_discovery", "feature": "data_discovery", "tabs": ["data_discovery"],
+     "description": "Browse and search the Unity Catalog assets synced into Discover, the agent's data-asset "
+                    "search, and the background data-asset sync."},
     {"id": "workspaces", "section": "Discover & Request", "group": "Pages", "label": "Workspaces",
-     "tabs": ["workspaces"],
+     "nav_label": "workspaces", "tabs": ["workspaces"],
      "description": "Explains the lakehouse and lists the workspaces each person can use, with links to open "
                     "each one and its Genie One."},
     {"id": "reports", "section": "Discover & Request", "group": "Pages", "label": "Reports",
-     "tabs": ["reports"], "description": "The Reports page."},
+     "nav_page": "reports", "tabs": ["reports"], "description": "The Reports page."},
     {"id": "home_data_catalog", "section": "Discover & Request", "group": "Home page",
      "label": "Data sections on the home page", "feature": "home_data_catalog"},
     {"id": "enhanced_landing_page", "section": "Discover & Request", "group": "Home page",
@@ -1588,14 +1639,14 @@ CAPABILITIES: List[Dict[str, Any]] = [
      "description": "The approver's queue. The notifications bell still links to it when hidden."},
 
     # --- Learn & Share --------------------------------------------------
-    {"id": "training", "section": "Learn & Share", "label": "Training", "tabs": ["training"],
+    {"id": "training", "section": "Learn & Share", "label": "Training", "nav_page": "training", "tabs": ["training"],
      "description": "The learner Training page."},
-    {"id": "calendar", "section": "Learn & Share", "label": "Event Calendar", "feature": "calendar",
-     "tabs": ["event_calendar"]},
+    {"id": "calendar", "section": "Learn & Share", "label": "Event Calendar", "nav_page": "event_calendar",
+     "feature": "calendar", "tabs": ["event_calendar"]},
     {"id": "templates_assets", "section": "Learn & Share", "label": "Templates & Assets",
-     "tabs": ["templates_assets"], "description": "The Templates & Assets page."},
+     "nav_page": "templates_assets", "tabs": ["templates_assets"], "description": "The Templates & Assets page."},
     {"id": "community_links", "section": "Learn & Share", "label": "Community Links",
-     "tabs": ["community_links"],
+     "nav_page": "community_links", "tabs": ["community_links"],
      "description": "The Community Links page. Its content is edited under Links & Embedded Apps."},
     {"id": "guide", "section": "Learn & Share", "label": "Guide", "tabs": ["guide"],
      "description": "The in-app user guide, opened from the account menu. Hiding it removes the Guide link "
@@ -1604,14 +1655,17 @@ CAPABILITIES: List[Dict[str, Any]] = [
     # --- Watch Tower ----------------------------------------------------
     {"id": "governance", "section": "Watch Tower", "label": "Data governance", "feature": "governance",
      "tabs": [
-         {"key": "certification", "label": "Show Data Certification (ODCS)"},
-         {"key": "odps", "label": "Show Data Products (ODPS)"},
-         {"key": "allowlist", "label": "Show Allowlist"},
+         # "{page}" is the page's sidebar label.
+         {"key": "certification", "label": "Show {page}"},
+         {"key": "odps", "label": "Show {page}"},
+         {"key": "allowlist", "label": "Show {page}"},
      ]},
-    {"id": "sentinel", "section": "Watch Tower", "label": "OmniGuard", "feature": "sentinel", "tabs": ["sentinel"]},
-    {"id": "rbac", "section": "Watch Tower", "label": "Access Rules", "feature": "rbac", "tabs": ["access_rules"]},
-    {"id": "metadata_v2", "section": "Watch Tower", "label": "Metadata Manager", "feature": "metadata_v2",
-     "tabs": [{"key": "tag_management", "label": "Show Metadata Manager"}],
+    {"id": "sentinel", "section": "Watch Tower", "label": "OmniGuard", "nav_page": "sentinel", "feature": "sentinel",
+     "tabs": ["sentinel"]},
+    {"id": "rbac", "section": "Watch Tower", "label": "Access Rules", "nav_page": "access_rules", "feature": "rbac",
+     "tabs": ["access_rules"]},
+    {"id": "metadata_v2", "section": "Watch Tower", "label": "Metadata Manager", "nav_page": "tag_management",
+     "feature": "metadata_v2", "tabs": [{"key": "tag_management", "label": "Show {page}"}],
      "description": "Desired tags and descriptions kept in the app's database, applied to Unity Catalog by the "
                     "reconciler, with owner-based editing, the metadata API and its agent and MCP tools."},
     {"id": "metadata_self_test", "section": "Watch Tower", "label": "Metadata Manager self-test",
@@ -1621,18 +1675,22 @@ CAPABILITIES: List[Dict[str, Any]] = [
                     "tags, checks and drops a scratch table in one enforced schema."},
 
     # --- Control Tower --------------------------------------------------
-    {"id": "admin", "section": "Control Tower", "label": "Admin", "tabs": ["admin"],
+    {"id": "admin", "section": "Control Tower", "label": "Admin", "nav_page": "admin", "tabs": ["admin"],
      "warning": "Hiding Admin removes the sidebar link to these settings. They stay reachable at /admin/settings."},
-    {"id": "context_catalog", "section": "Control Tower", "label": "Context Catalog",
+    {"id": "analytics", "section": "Control Tower", "label": "Analytics", "nav_page": "analytics",
+     "tabs": ["analytics"],
+     "description": "Charts of requests over time, by status and by type, how long they take, and the requests "
+                    "that need attention. Only Super and Application Admins see it."},
+    {"id": "context_catalog", "section": "Control Tower", "label": "Context Catalog", "nav_page": "context_catalog",
      "feature": "context_catalog", "tabs": ["context_catalog"]},
-    {"id": "workflow_studio", "section": "Control Tower", "label": "Workflow Studio",
+    {"id": "workflow_studio", "section": "Control Tower", "label": "Workflow Studio", "nav_page": "workflows",
      "feature": "workflow_authoring", "tabs": ["workflows"]},
-    {"id": "tool_registry", "section": "Control Tower", "label": "Tool Registry",
+    {"id": "tool_registry", "section": "Control Tower", "label": "Tool Registry", "nav_page": "tool_registry",
      "feature": "tool_registry", "tabs": ["tool_registry"]},
-    {"id": "training_studio", "section": "Control Tower", "label": "Training Studio",
+    {"id": "training_studio", "section": "Control Tower", "label": "Training Studio", "nav_page": "training_admin",
      "feature": "training_admin", "tabs": ["training_admin"]},
     {"id": "preview_features", "section": "Control Tower", "label": "Preview Features",
-     "feature": "preview_features", "tabs": ["preview_features"]},
+     "nav_page": "preview_features", "feature": "preview_features", "tabs": ["preview_features"]},
     {"id": "feedback", "section": "Control Tower", "label": "Feedback", "feature": "feedback",
      "tabs": [{"key": "feedback", "label": "Show 'Send feedback' in the account menu",
                "help": "Also shows the Feedback tab in Admin."}]},
@@ -1665,7 +1723,7 @@ FEATURE_DESCRIPTIONS: Dict[str, str] = {
         "enforced schemas. It creates and drops one scratch table as the admin who runs it and never changes a "
         "setting. Off = the button and its API are gone."
     ),
-    "data_discovery": "Browse and search the synced Unity Catalog data catalog. Also enables the background data-asset sync.",
+    "data_discovery": "Discover: browse and search the synced Unity Catalog assets. Also enables the background data-asset sync.",
     "calendar": "The event calendar page and its background calendar sync.",
     "sentinel": (
         "OmniGuard: policy scans of your target workspaces, safe auto-remediation, and the governance digest. "
@@ -1678,7 +1736,7 @@ FEATURE_DESCRIPTIONS: Dict[str, str] = {
     "workflow_authoring": "No-code, database-backed workflow authoring in the admin Workflow Studio.",
     "onboarding_suggestions": "Personalized, clickable starter prompts on the home page at login.",
     "next_step_suggestions": "After each agent reply, show 2\u20134 clickable next steps tailored to the conversation (for example, the options of a question the agent just asked). Clicking one sends it as the user's next message. Off = no chips and no extra instruction in the agent prompt.",
-    "home_data_catalog": "The Pinned Items, Data Products, and Datasets sections below the chat on the home / new chat page. Off = a chat-only landing. The data catalog page is unaffected.",
+    "home_data_catalog": "The Pinned Items, Data Products, and Datasets sections below the chat on the home / new chat page. Off = a chat-only landing. The Discover page is unaffected.",
     "user_context": "Tells the agent up front who the user is \u2014 their roles, open requests, pending approvals, and group memberships \u2014 so it asks fewer questions. Cached per user and refreshed in the background.",
     "web_search": "Lets the agent search and cite Databricks documentation (and any approved domains).",
     "feedback": "In-app feedback / feature-request / bug-report capture, triaged in the admin panel.",
@@ -1959,6 +2017,9 @@ def _coerce_catalog(field: Dict[str, Any], value: Any) -> Any:
             apps.append(app)
         return apps
 
+    if kind == "navigation":
+        return navigation.normalize(value)
+
     raise ValueError(f"Unknown catalog kind: {kind}")
 
 
@@ -2188,15 +2249,143 @@ def _tabs_cfg() -> Dict[str, Any]:
     return (_yaml_config.get("ui") or {}).get("tabs") or {}
 
 
-def _capability_tabs(cap: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """A capability's tabs as ``{name, label, help}`` dicts (spec allows bare names)."""
+def _capability_tabs(cap: Dict[str, Any], layout: Optional["navigation.Layout"] = None) -> List[Dict[str, Any]]:
+    """A capability's tabs as ``{name, label, help}`` dicts (spec allows bare names).
+
+    ``{page}`` in a label becomes the tab's sidebar label (from ``layout``, else the default).
+    """
     out = []
     for t in cap.get("tabs") or []:
         if isinstance(t, str):
             out.append({"name": t, "label": "Show in sidebar", "help": ""})
-        else:
-            out.append({"name": t["key"], "label": t.get("label") or "Show in sidebar", "help": t.get("help", "")})
+            continue
+        label = t.get("label") or "Show in sidebar"
+        if "{page}" in label:
+            page = navigation.PAGES_BY_ID.get(t["key"])
+            name = (layout.page_label(t["key"]) if layout else None) or (page.label if page else _prettify(t["key"]))
+            label = label.replace("{page}", name)
+        out.append({"name": t["key"], "label": label, "help": t.get("help", "")})
     return out
+
+
+# ---------------------------------------------------------------------------
+# Section layout that follows the sidebar
+# ---------------------------------------------------------------------------
+
+def _layout_slots(layout: "navigation.Layout") -> List[Dict[str, Any]]:
+    """Every Settings section in display order, empty ones included.
+
+    Each slot is ``{key, title, groups}``. ``key`` is ``nav:<sidebar section id>``
+    for a section that is a sidebar section, else ``static:<index in SECTIONS>``.
+    A group in ``GROUP_NAV_PAGES`` moves to the section holding its page.
+    """
+    kept: List[List[str]] = []
+    moved: Dict[str, List[str]] = {}
+    for sec in SECTIONS:
+        keep: List[str] = []
+        for group in sec["groups"]:
+            page = GROUP_NAV_PAGES.get(group)
+            target = layout.page_section(page) if page else None
+            if target and target != sec.get("nav_section"):
+                moved.setdefault(target, []).append(group)
+            else:
+                keep.append(group)
+        kept.append(keep)
+
+    static_by_nav = {sec["nav_section"]: i for i, sec in enumerate(SECTIONS) if sec.get("nav_section")}
+    leading: List[int] = []
+    trailing: List[int] = []
+    followers: Dict[str, List[int]] = {}
+    seen_nav = False
+    for i, sec in enumerate(SECTIONS):
+        if sec.get("nav_section"):
+            seen_nav = True
+        elif sec.get("follows"):
+            followers.setdefault(sec["follows"], []).append(i)
+        elif seen_nav:
+            trailing.append(i)
+        else:
+            leading.append(i)
+
+    slots: List[Dict[str, Any]] = []
+    emitted: set = set()
+
+    def add_static(i: int) -> None:
+        if i not in emitted:
+            emitted.add(i)
+            slots.append({"key": f"static:{i}", "title": SECTIONS[i]["title"], "groups": kept[i]})
+
+    def add_followers(nav_id: str) -> None:
+        for j in followers.get(nav_id, []):
+            add_static(j)
+
+    for i in leading:
+        add_static(i)
+    for nav_id in layout.section_ids:
+        i = static_by_nav.get(nav_id)
+        if i is not None:
+            emitted.add(i)
+        slots.append({
+            "key": f"nav:{nav_id}",
+            "title": layout.section_title(nav_id),
+            "groups": (kept[i] if i is not None else []) + moved.get(nav_id, []),
+        })
+        add_followers(nav_id)
+    # A sidebar section an admin removed: the Settings pages left in it keep its
+    # default name and place.
+    for nav_id, i in static_by_nav.items():
+        if nav_id not in layout.section_ids:
+            add_static(i)
+            add_followers(nav_id)
+    # Anything not placed yet (a ``follows`` naming no sidebar section), then the end.
+    for i in range(len(SECTIONS)):
+        if i not in trailing:
+            add_static(i)
+    for i in trailing:
+        add_static(i)
+    return slots
+
+
+def resolved_sections(layout: Optional["navigation.Layout"] = None) -> List[Dict[str, Any]]:
+    """``SECTIONS`` with the sidebar's current names, order and page placement applied."""
+    layout = layout or navigation.current()
+    return [
+        {"key": s["key"], "title": s["title"], "groups": s["groups"]}
+        for s in _layout_slots(layout) if s["groups"]
+    ]
+
+
+def group_labels(layout: Optional["navigation.Layout"] = None) -> Dict[str, str]:
+    """Display names for Settings pages whose sidebar page an admin renamed (group -> name)."""
+    layout = layout or navigation.current()
+    out: Dict[str, str] = {}
+    for group, page in GROUP_NAV_PAGES.items():
+        renamed = layout.renamed_page_label(page)
+        if renamed:
+            out[group] = renamed
+    return out
+
+
+def _capability_slot_titles(layout: "navigation.Layout") -> tuple:
+    """(slot key -> title, ordered titles, static section title -> slot key)."""
+    slots = _layout_slots(layout)
+    titles = {s["key"]: s["title"] for s in slots}
+    by_static_title: Dict[str, str] = {}
+    for i, sec in enumerate(SECTIONS):
+        nav_id = sec.get("nav_section")
+        by_static_title[sec["title"]] = f"nav:{nav_id}" if nav_id in layout.section_ids else f"static:{i}"
+    ordered: List[str] = []
+    for s in slots:
+        if s["title"] not in ordered:
+            ordered.append(s["title"])
+    return titles, ordered, by_static_title
+
+
+def capability_sections(layout: Optional["navigation.Layout"] = None) -> List[str]:
+    """Section order for the Features & Navigation page (the Settings order, then "Other")."""
+    layout = layout or navigation.current()
+    _, ordered, _ = _capability_slot_titles(layout)
+    return [t for t in ordered if t != OTHER_SECTION] + [OTHER_SECTION]
 
 
 def effective_ui_tabs() -> Dict[str, Any]:
@@ -2218,24 +2407,35 @@ def effective_ui_tabs() -> Dict[str, Any]:
     return tabs
 
 
-def capability_state() -> List[Dict[str, Any]]:
+def capability_state(layout: Optional["navigation.Layout"] = None) -> List[Dict[str, Any]]:
     """Rows for the Features & Navigation page, in display order.
 
     Flags/tabs missing from the live config are dropped from their capability
     (and a capability left with nothing is skipped). Every flag or tab that no
     capability claims is appended under ``OTHER_SECTION``.
+
+    Names and sections follow the sidebar layout: a row with a ``nav_page`` sits
+    under that page's sidebar section and, once an admin renames the page, takes
+    its new name; other rows sit under their section's current name.
     """
+    layout = layout or navigation.current()
+    slot_titles, _, by_static_title = _capability_slot_titles(layout)
     features = _features_cfg()
     tabs_cfg = _tabs_cfg()
     claimed_features: set = set()
     claimed_tabs: set = set()
     rows: List[Dict[str, Any]] = []
 
+    def section_of(cap: Dict[str, Any]) -> str:
+        nav_section = layout.page_section(cap.get("nav_page") or "")
+        slot = f"nav:{nav_section}" if nav_section else by_static_title.get(cap["section"])
+        return slot_titles.get(slot or "", cap["section"])
+
     for cap in CAPABILITIES:
         feature = cap.get("feature")
         if feature and feature not in features:
             feature = None
-        tabs = [t for t in _capability_tabs(cap) if t["name"] in tabs_cfg]
+        tabs = [t for t in _capability_tabs(cap, layout) if t["name"] in tabs_cfg]
         if not feature and not tabs:
             continue
         if feature:
@@ -2248,9 +2448,9 @@ def capability_state() -> List[Dict[str, Any]]:
         claimed_tabs.update(t["name"] for t in tabs)
         rows.append({
             "id": cap["id"],
-            "section": cap["section"],
+            "section": section_of(cap),
             "group": cap.get("group", ""),
-            "label": cap["label"],
+            "label": layout.renamed_page_label(cap.get("nav_page") or cap.get("nav_label") or "") or cap["label"],
             "description": cap.get("description") or FEATURE_DESCRIPTIONS.get(feature or "", ""),
             "warning": cap.get("warning", ""),
             "primary": primary,
@@ -2400,6 +2600,7 @@ def get_state() -> Dict[str, Any]:
     newly-added flags appear automatically; ``capabilities`` says how the page
     arranges them. Each field carries its resolved ``requires`` list.
     """
+    layout = navigation.current()
     fields: List[Dict[str, Any]] = []
     for f in EDITABLE_FIELDS:
         entry = {**f, "requires": _field_requires(f), "value": _current_value(f["key"])}
@@ -2407,6 +2608,11 @@ def get_state() -> Dict[str, Any]:
             options = _select_options(f)
             current = entry["value"] or ""
             entry["options"] = options + ([current] if current and current not in options else [])
+        if f.get("kind") == "navigation":
+            # The editor works on the full layout, with every name filled in, and
+            # offers the default for "Reset to default".
+            entry["value"] = navigation.expand(entry["value"])
+            entry["default"] = navigation.expand(None)
         fields.append(entry)
 
     for name, val in sorted(_features_cfg().items()):
@@ -2428,9 +2634,10 @@ def get_state() -> Dict[str, Any]:
     return {
         "fields": fields,
         "readonly": readonly,
-        "sections": SECTIONS,
+        "sections": resolved_sections(layout),
+        "group_labels": group_labels(layout),
         "group_descriptions": GROUP_DESCRIPTIONS,
         "group_requires": GROUP_REQUIRES,
-        "capabilities": capability_state(),
-        "capability_sections": CAPABILITY_SECTIONS,
+        "capabilities": capability_state(layout),
+        "capability_sections": capability_sections(layout),
     }

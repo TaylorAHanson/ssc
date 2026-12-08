@@ -31,6 +31,7 @@ import {
   BookOpen,
   KeyRound,
   SquarePen,
+  TrendingUp,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { renderNavIcon } from '../../lib/navIcons';
@@ -45,15 +46,15 @@ import { useRequestStore } from '../../stores/requestStore';
 import { useChatHistoryStore } from '../../stores/chatHistoryStore';
 import { api } from '../../services/api';
 import { getWhoAmI } from '../../services/metadataApi';
+import type { NavLayoutSection } from '../../services/api';
 import { ROLE_PRIORITY } from '../../types';
 import type { UserPersona } from '../../types';
 
-// Explicit render order for sidebar groups. Groups not listed here fall to
-// the end (preserving their relative insertion order). Driving rendering
-// from this constant — rather than from the order items happen to appear
-// in `navItems` — keeps the layout stable as dynamic items (embedded apps,
-// Genie One) get spliced in based on branding config.
-const GROUP_ORDER = [
+// The sections, their order, which page sits where and every name come from
+// the sidebar layout served by /branding (Admin → Settings → Sidebar). This
+// order and each item's `group` below are only a fallback for when branding
+// carries no layout.
+const FALLBACK_GROUP_ORDER = [
   'Discover & Request',
   'Data & AI',
   'Learn & Share',
@@ -100,10 +101,16 @@ function saveCollapsedGroups(state: Record<string, boolean>): void {
 }
 
 interface NavItem {
+  // The page's ui.tabs key, and its id in the sidebar layout.
   id: string;
+  // Default label; the layout's label replaces it.
   title: string;
   icon: React.ReactNode;
+  // Default section title (fallback), or an embedded app's configured group.
   group: string;
+  // Embedded apps only: the layout section their group names, if any.
+  section?: string;
+  embedded?: boolean;
   // What the page is for, shown on hover or keyboard focus.
   tooltip: string;
   // Capability id(s) from GET /roles/me; holding any one shows the item. If
@@ -221,10 +228,19 @@ const navItems: NavItem[] = [
     id: 'admin',
     title: 'Admin',
     icon: <Settings className="w-5 h-5" />,
-    path: '/admin/dashboard',
+    path: '/admin/settings',
     group: 'Control Tower',
     capability: ['admin.hub', 'feedback.manage'],
     tooltip: 'Settings, roles, feedback and system messages.',
+  },
+  {
+    id: 'analytics',
+    title: 'Analytics',
+    icon: <TrendingUp className="w-5 h-5" />,
+    path: '/analytics',
+    group: 'Control Tower',
+    capability: 'admin.hub',
+    tooltip: 'Requests over time, by status and type, how long they take, and what needs attention.',
   },
   {
     id: 'context_catalog',
@@ -273,6 +289,60 @@ const navItems: NavItem[] = [
   },
 ];
 
+interface NavSectionView {
+  id: string;
+  title: string;
+  items: NavItem[];
+}
+
+// Layout entry marking where the embedded apps placed in its section appear.
+const EMBEDDED_APPS_MARKER = 'embedded_apps';
+
+// Lays the items out by the configured sidebar layout. Items the layout doesn't
+// place (embedded apps, or a page this server doesn't list) go to the section
+// their `section`/`group` names, else to a section of their own at the end. In
+// the section holding the embedded-apps marker, apps go where the marker is.
+// Visibility is applied afterwards, by item id, wherever an item lands.
+function buildSections(items: NavItem[], layout: NavLayoutSection[]): NavSectionView[] {
+  const sections: NavSectionView[] = layout.length
+    ? layout.map((s) => ({ id: s.id, title: s.title, items: [] }))
+    : FALLBACK_GROUP_ORDER.map((title) => ({ id: title, title, items: [] }));
+  const pages = new Map(items.filter((i) => !i.embedded).map((i) => [i.id, i]));
+  const placed = new Set<NavItem>();
+  let marker: { section: NavSectionView; at: number } | null = null;
+  layout.forEach((section, idx) => {
+    for (const entry of section.items) {
+      if (entry.id === EMBEDDED_APPS_MARKER) {
+        if (!marker) marker = { section: sections[idx], at: sections[idx].items.length };
+        continue;
+      }
+      const item = pages.get(entry.id);
+      if (!item || placed.has(item)) continue;
+      placed.add(item);
+      sections[idx].items.push({ ...item, title: entry.label || item.title });
+    }
+  });
+  const found = marker as { section: NavSectionView; at: number } | null;
+  for (const item of items) {
+    if (placed.has(item)) continue;
+    const wanted = item.group.trim().toLowerCase();
+    let target =
+      (item.section && sections.find((s) => s.id === item.section)) ||
+      sections.find((s) => s.id === wanted || s.title.trim().toLowerCase() === wanted);
+    if (!target) {
+      target = { id: `group:${wanted}`, title: item.group, items: [] };
+      sections.push(target);
+    }
+    if (item.embedded && found && found.section === target) {
+      target.items.splice(found.at, 0, item);
+      found.at += 1;
+    } else {
+      target.items.push(item);
+    }
+  }
+  return sections;
+}
+
 interface SidebarProps {
   collapsed: boolean;
   onToggle: () => void;
@@ -309,6 +379,7 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
   const brandShortName = useBrandingStore((s) => s.brandShortName);
   const genieOneUrl = useBrandingStore((s) => s.genieOneUrl);
   const embeddedApps = useBrandingStore((s) => s.embeddedApps);
+  const navigation = useBrandingStore((s) => s.navigation);
   // "Dev Persona Mode" is a local/dev-only convenience; the backend ignores the
   // role-override header outside dev envs, so hide the toggle everywhere else.
   const devFeaturesEnabled = useBrandingStore((s) => s.devFeaturesEnabled);
@@ -484,6 +555,8 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
         icon: renderNavIcon(app.icon),
         ...(asLink ? { href: app.url } : { path: `/embedded/${app.id}` }),
         group: RENAMED_GROUPS[group] ?? group,
+        embedded: true,
+        ...(app.section ? { section: app.section } : {}),
         tooltip: app.description || (asLink ? `Open ${app.title} in a new tab.` : `Open ${app.title} here.`),
         ...(app.allowedPersonas ? { allowedPersonas: app.allowedPersonas } : {}),
       };
@@ -509,18 +582,19 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
     return items;
   }, [embeddedApps, genieOneUrl]);
 
-  const allNavItems = React.useMemo(
+  const sections = React.useMemo(
     () => {
+      // Without a served layout, the agent keeps its "<brand short name> Agent" label.
       const items = navItems.map((item) =>
         item.id === 'home' ? { ...item, title: `${brandShortName} Agent` } : item
       );
-      return [...items, ...externalNavItems];
+      return buildSections([...items, ...externalNavItems], navigation);
     },
-    [externalNavItems, brandShortName]
+    [externalNavItems, brandShortName, navigation]
   );
 
-  // Filter items based on current persona
-  const filteredItems = allNavItems.filter(item => {
+  // Whether this user sees an item: its ui.tabs switch, then its permission check.
+  const isVisible = (item: NavItem): boolean => {
     // Check if explicitly disabled in config (if not present or undefined, default to true)
     if (uiTabs && uiTabs[item.id] === false) {
       return false;
@@ -534,24 +608,11 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
     if (item.allowedPersonas && !matchesRoles(currentUser, item.allowedPersonas)) return false;
     if (!item.capability) return true;
     return hasCapability(currentUser, ...(Array.isArray(item.capability) ? item.capability : [item.capability]));
-  });
+  };
 
-  const groupedItems = filteredItems.reduce((acc, item) => {
-    if (!acc[item.group]) {
-      acc[item.group] = [];
-    }
-    acc[item.group].push(item);
-    return acc;
-  }, {} as Record<string, NavItem[]>);
-
-  const orderedGroups = Object.entries(groupedItems).sort(([a], [b]) => {
-    const ai = (GROUP_ORDER as readonly string[]).indexOf(a);
-    const bi = (GROUP_ORDER as readonly string[]).indexOf(b);
-    return (
-      (ai === -1 ? Number.MAX_SAFE_INTEGER : ai) -
-      (bi === -1 ? Number.MAX_SAFE_INTEGER : bi)
-    );
-  });
+  const visibleSections = sections
+    .map((section) => ({ ...section, items: section.items.filter(isVisible) }))
+    .filter((section) => section.items.length > 0);
 
   return (
     <>
@@ -652,17 +713,18 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
         "flex-1 overflow-y-auto overflow-x-hidden space-y-6 dark-scrollbar",
         collapsed ? "px-2 py-4" : "p-4"
       )} onScroll={hideNavTip}>
-        {orderedGroups.map(([group, items]) => {
+        {visibleSections.map(({ id: groupId, title: group, items }) => {
           // When the entire rail is collapsed (icons-only mode) per-group
-          // collapse is irrelevant — we always show every icon.
-          const isGroupCollapsed = !collapsed && !!collapsedGroups[group];
-          const groupSlug = group.replace(/\s+/g, '-').toLowerCase();
+          // collapse is irrelevant — we always show every icon. Keyed by the
+          // section id, so renaming a section keeps each user's choice.
+          const isGroupCollapsed = !collapsed && !!collapsedGroups[groupId];
+          const groupSlug = groupId.replace(/[^a-zA-Z0-9_-]+/g, '-').toLowerCase();
           return (
-          <div key={group}>
+          <div key={groupId}>
             {!collapsed && (
               <button
                 type="button"
-                onClick={() => toggleGroup(group)}
+                onClick={() => toggleGroup(groupId)}
                 aria-expanded={!isGroupCollapsed}
                 aria-controls={`sidebar-group-${groupSlug}`}
                 className="group w-full flex items-center justify-between mb-2 px-1 py-1 -mx-1 -my-1 rounded text-nav-text-muted hover:text-white transition-colors"
@@ -687,7 +749,7 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
                 const isExternal = !!item.href;
                 const isActive = isExternal
                   ? false
-                  : item.path === '/admin/dashboard'
+                  : item.id === 'admin' && !item.embedded
                     ? location.pathname.startsWith('/admin')
                     : item.id === 'home'
                       // The agent landing renders at both '/' and '/request'.
@@ -707,7 +769,7 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
                       className: 'w-6 h-6',
                     })
                   : item.icon;
-                const itemKey = item.id;
+                const itemKey = item.embedded ? `app:${item.id}` : item.id;
                 const className = cn(
                   "flex items-center text-sm transition-colors",
                   collapsed

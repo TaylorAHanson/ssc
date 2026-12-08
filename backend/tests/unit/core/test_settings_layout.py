@@ -75,17 +75,21 @@ def test_group_requires_name_real_groups():
 
 
 def test_section_layout():
-    assert [(s["title"], s["groups"]) for s in ss.SECTIONS] == [
-        ("General", ["Appearance", ss.FEATURES_GROUP, ss.ROLE_MAPPINGS_GROUP, ss.ROLE_PERMISSIONS_GROUP,
-                     "Notifications"]),
-        ("Discover & Request", ["Agent", "Data Catalog", ss.LEGACY_DASHBOARDS_GROUP]),
+    expected = [
+        ("General", ["Appearance", ss.FEATURES_GROUP, ss.SIDEBAR_GROUP, ss.ROLE_MAPPINGS_GROUP,
+                     ss.ROLE_PERMISSIONS_GROUP, "Notifications"]),
+        ("Discover & Request", ["Agent", ss.DISCOVER_GROUP, ss.LEGACY_DASHBOARDS_GROUP]),
         ("Requests & Approvals", ["Approvals", "Group Management (LMWS)", "App Code Review"]),
         ("Learn & Share", ["Links & Embedded Apps", "Calendar", ss.TRAINING_GROUP]),
         ("Watch Tower", ["OmniGuard", "Target Workspaces", "Data Certification", "Metadata Manager",
                          "Access Rules"]),
-            ("Control Tower", ["Workflow Studio", "Context Catalog", "Preview Features"]),
+        ("Control Tower", ["Workflow Studio", "Context Catalog", "Preview Features"]),
         ("Platform", ["Service Principals", "Infrastructure"]),
     ]
+    assert [(s["title"], s["groups"]) for s in ss.SECTIONS] == expected
+    # With the default sidebar, following it changes nothing.
+    assert [(s["title"], s["groups"]) for s in ss.resolved_sections()] == expected
+    assert ss.group_labels() == {}
 
 
 def test_target_workspaces_is_not_gated():
@@ -133,6 +137,49 @@ def test_capability_keys_exist_in_defaults():
         for t in ss._capability_tabs(cap):
             assert t["name"] in DEFAULT_CONFIG["ui"]["tabs"], (cap["id"], t["name"])
         assert cap["section"] in ss.CAPABILITY_SECTIONS, cap["id"]
+
+
+def test_default_capability_sections_are_unchanged_by_the_sidebar():
+    state = ss.get_state()
+    used = {c["section"] for c in state["capabilities"]}
+    assert [t for t in state["capability_sections"] if t in used] == [
+        t for t in ss.CAPABILITY_SECTIONS if t in used
+    ]
+    governance = next(c for c in state["capabilities"] if c["id"] == "governance")
+    assert [t["label"] for t in governance["tabs"]] == [
+        "Show Data Certification (ODCS)", "Show Data Products (ODPS)", "Show Allowlist",
+    ]
+    for cap in state["capabilities"]:
+        spec = next((c for c in ss.CAPABILITIES if c["id"] == cap["id"]), None)
+        if spec:
+            assert cap["section"] == spec["section"], cap["id"]
+            assert cap["label"] == spec["label"], cap["id"]
+
+
+def test_capability_nav_pages_are_sidebar_pages_in_their_section():
+    from app.core import navigation
+
+    titles = {s.id: s.title for s in navigation.SECTIONS}
+    for cap in ss.CAPABILITIES:
+        page = cap.get("nav_page")
+        if page:
+            assert page in navigation.PAGES_BY_ID, cap["id"]
+            assert titles[navigation.PAGES_BY_ID[page].section] == cap["section"], cap["id"]
+
+
+def test_group_nav_pages_sit_in_their_pages_default_section():
+    from app.core import navigation
+
+    for i, sec in enumerate(ss.SECTIONS):
+        nav_id = sec.get("nav_section")
+        if nav_id:
+            assert navigation.SECTIONS_BY_ID[nav_id].title == sec["title"]
+        for group in sec["groups"]:
+            page = ss.GROUP_NAV_PAGES.get(group)
+            if page:
+                assert navigation.PAGES_BY_ID[page].section == nav_id, group
+    placed = set(_section_groups())
+    assert set(ss.GROUP_NAV_PAGES) <= placed
 
 
 def test_capability_ids_are_unique():
