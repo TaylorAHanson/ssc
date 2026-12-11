@@ -264,7 +264,10 @@ def _resolve_human(
     calculated_roles = _calculate_roles(db, entitlements)
     
     # Local dev mock fallback: the mock user gets Super Admin if no DB seeding occurred yet.
-    if _dev_features_allowed() and "users" in entitlements and not calculated_roles:
+    # Keyed on the mock identity itself, never on a group: every Databricks user is in
+    # the built-in ``users`` group, so a group check made every unmapped user on a
+    # dev-flavored deployment a Super Admin.
+    if _dev_features_allowed() and user_email == MOCK_USER_EMAIL and not calculated_roles:
         calculated_roles = [capabilities.SUPER_ADMIN]
     
     # DEV FEATURE: Role Override (local/dev-flavored envs only; never stage/prod)

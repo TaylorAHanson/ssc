@@ -133,6 +133,9 @@ to it.
 To add a mapping, select **Add Mapping**, enter the **External Identity
 (SCIM)** exactly as it's named in Databricks (a group name, role or user
 email), and pick the **Internal Role**. Everyone in that group gets the role.
+Someone whose groups, roles and email match no mapping gets no role from this
+page, on every deployment, including development ones. To give everyone a role,
+map a group everyone is in, such as Databricks' built-in `users` group.
 Only Super Admins see **Add Mapping**, **Edit** and **Delete**; Application
 Admins see the page read-only.
 

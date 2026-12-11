@@ -14,6 +14,7 @@ import pytest
 from fastapi import HTTPException
 
 from app.api import deps
+from app.core import capabilities
 from app.core.config import settings
 
 
@@ -69,3 +70,27 @@ def test_a_real_forwarded_identity_is_never_collapsed(environment, monkeypatch, 
 
     assert user.email == "real.person@corp.com"
     assert user.email != deps.MOCK_USER_EMAIL
+
+
+def test_the_mock_user_gets_super_admin_in_dev_before_any_mapping(monkeypatch, db_session):
+    """A fresh local database has no role mappings yet; the mock user still needs to get in."""
+    monkeypatch.setattr(settings, "ENVIRONMENT", "development")
+
+    user = deps.get_current_user(_request(settings.MOCK_USER_EMAIL), db_session, None)
+
+    assert user.roles == [capabilities.SUPER_ADMIN]
+
+
+@pytest.mark.parametrize("environment", ["dev", "development", "production"])
+def test_an_unmapped_real_user_gets_no_roles(environment, monkeypatch, db_session):
+    """Every Databricks user is in the built-in ``users`` group, so it can't stand for "the mock user".
+
+    The dev fallback used to key on it, which made every unmapped person on the dev
+    deployment a Super Admin.
+    """
+    monkeypatch.setattr(settings, "ENVIRONMENT", environment)
+    monkeypatch.setattr(deps, "_get_user_entitlements", lambda email, obo=None: [email, "users", "team.data"])
+
+    user = deps.get_current_user(_request("real.person@corp.com"), db_session, None)
+
+    assert user.roles == []
