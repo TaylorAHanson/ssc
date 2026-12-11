@@ -25,6 +25,147 @@ logger = logging.getLogger(__name__)
 
 from contextlib import asynccontextmanager
 
+# Why the database schema couldn't be set up at startup, or None once it was; /health reports it.
+_db_setup_error: str | None = None
+
+
+def _prepare_schema() -> None:
+    """Create or upgrade every table. Idempotent, so a failed attempt can simply be run again."""
+    from app.db.session import get_engine
+    from app.db.base import Base
+    import app.db  # noqa: F401  (registers every model on Base.metadata)
+    from app.db.migrate import (
+        apply_metadata_search_indexes,
+        apply_replica_identity_full,
+        run_startup_migrations,
+    )
+
+    engine = get_engine()
+    _check_db_identity(engine)
+    # Apply in-place schema renames BEFORE create_all so renamed tables keep
+    # their data instead of being recreated empty alongside the old ones.
+    run_startup_migrations(engine)
+    Base.metadata.create_all(bind=engine)
+    # Opt-in via LAKEBASE_CDF_TABLES; after create_all so first boot is covered.
+    apply_replica_identity_full(engine)
+    apply_metadata_search_indexes(engine)
+    # Context Catalog semantic search: enable pgvector and create its vectors table where the database
+    # allows it. Never fatal; without it the catalog is searched by words only.
+    from app.core.feature_flags import is_feature_enabled
+    if is_feature_enabled("context_catalog"):
+        from app.services.context_search_index import ensure_capabilities
+        ensure_capabilities(engine)
+
+
+class _SetupRefused(RuntimeError):
+    """Schema setup must not go ahead, and retrying won't change that."""
+
+
+_IDENTITY_SQL = """
+SELECT current_user AS login,
+       to_regnamespace(:schema) IS NOT NULL AS schema_exists,
+       (SELECT pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname = :schema) AS owner,
+       CASE WHEN to_regnamespace(:schema) IS NOT NULL THEN has_schema_privilege(:schema, 'USAGE') END AS can_use
+"""
+
+
+def _check_db_identity(engine) -> None:
+    """Before creating or changing tables: is this the right login, and can it use the app schema?
+
+    Refuses (``_SetupRefused``) only where going ahead would break the database or can't work:
+    creating a missing schema under a login that isn't the app's own service principal (it
+    would own every table and the app couldn't see them), or a schema owned by another role
+    that this login may not even use. Anything else that looks off is a warning, so a working
+    deployment is never stopped by this check.
+    """
+    if engine.dialect.name != "postgresql":
+        return
+    from sqlalchemy import text
+    from app.db.session import expected_db_role, get_db_schema
+
+    schema, expected = get_db_schema(), expected_db_role()
+    with engine.connect() as conn:
+        row = conn.execute(text(_IDENTITY_SQL), {"schema": schema}).mappings().one()
+    login, owner = row["login"], row["owner"]
+    logger.info("Postgres login %s (app service principal: %s); schema '%s' owner: %s.",
+                login, expected or "not checked", schema, owner or "not created yet")
+    if expected and login != expected:
+        if not row["schema_exists"]:
+            raise _SetupRefused(
+                f"Logged in to Postgres as {login}, but this app's service principal is {expected}. Not creating "
+                f"schema '{schema}' under the wrong owner: it would own every app table and the app couldn't use "
+                "them. Restart the app; once it logs in as its own service principal it creates the schema itself."
+            )
+        logger.warning("Logged in to Postgres as %s, not as this app's service principal %s.", login, expected)
+    if row["schema_exists"] and owner != login:
+        if not row["can_use"]:
+            raise _SetupRefused(
+                f"Schema '{schema}' belongs to {owner}, and this app logs in as {login}, which may not use it, so "
+                f"the app can't see its own tables. Set DB_SCHEMA to a new schema name (the app creates and owns "
+                f"it), or have {owner} drop schema '{schema}' if nothing in it is needed."
+            )
+        logger.warning("Schema '%s' belongs to %s, not to the app's login %s; startup migrations that alter "
+                       "tables may fail.", schema, owner, login)
+
+
+_DIAGNOSIS_SQL = """
+SELECT current_database() AS database, current_user AS app_role,
+       has_database_privilege(current_database(), 'CREATE') AS can_create_schemas,
+       to_regnamespace(:schema) IS NOT NULL AS schema_exists,
+       (SELECT pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname = :schema) AS schema_owner,
+       CASE WHEN to_regnamespace(:schema) IS NOT NULL THEN has_schema_privilege(:schema, 'CREATE') END
+           AS can_create_in_schema,
+       has_schema_privilege('public', 'CREATE') AS can_create_in_public,
+       (SELECT count(*) FROM pg_tables WHERE schemaname = :schema) AS tables_in_schema
+"""
+
+
+def _log_db_diagnosis() -> None:
+    """After schema setup failed: log, in one line, what the app's own database role may do. Read only.
+
+    Answers the usual first-boot causes without anyone needing database access: the app's role can't
+    create its schema, or the schema exists but belongs to someone else.
+    """
+    try:
+        from sqlalchemy import text
+        from app.db.session import get_db_schema, get_engine
+
+        engine = get_engine()
+        if engine.dialect.name != "postgresql":
+            return
+        schema = get_db_schema()
+        with engine.connect() as conn:
+            row = conn.execute(text(_DIAGNOSIS_SQL), {"schema": schema}).mappings().one()
+        facts = {"schema": schema, **dict(row)}
+        logger.error(
+            "Database diagnosis: %s", ", ".join(f"{k}={v}" for k, v in facts.items()),
+            extra={"data": {k: str(v) for k, v in facts.items()}},
+        )
+    except Exception as e:  # noqa: BLE001 - a diagnosis must never get in the way
+        logger.warning("Database diagnosis couldn't run: %s: %s", type(e).__name__, e)
+
+
+async def _prepare_schema_with_retries() -> Exception | None:
+    """Run ``_prepare_schema``, retrying with backoff (a new database is often not reachable for the
+    first seconds). Returns the last error, or None once it succeeded."""
+    attempts = max(1, int(settings.DB_STARTUP_ATTEMPTS))
+    for attempt in range(1, attempts + 1):
+        try:
+            _prepare_schema()
+            return None
+        except Exception as e:  # noqa: BLE001 - reported to the caller after the last attempt
+            if attempt == attempts or isinstance(e, _SetupRefused):
+                _log_db_diagnosis()
+                return e
+            delay = min(float(settings.DB_STARTUP_RETRY_SECONDS) * 2 ** (attempt - 1), 30.0)
+            logger.warning(
+                "Database setup failed (attempt %d of %d): %s: %s. Retrying in %.0f s.",
+                attempt, attempts, type(e).__name__, e, delay,
+            )
+            await asyncio.sleep(delay)
+    return None
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Start background tasks and initialize DB."""
@@ -42,33 +183,18 @@ async def lifespan(app: FastAPI):
         logger.warning(f"MLflow tracing init skipped: {e}")
     
     # Initialize DB (Seed Roles)
+    global _db_setup_error
+    schema_ready = False
     try:
         from app.db.init_db import init_db
-        from app.db.session import get_session_local, get_engine
-        from app.db.base import Base
-        import app.db  # Ensure all models are imported and registered with Base.metadata
-        
-        # Create Tables (ensure models are loaded via init_db import or explicit import)
-        # init_db imports models, so metadata should be populated
-        engine = get_engine()
-        # Apply in-place schema renames BEFORE create_all so renamed tables keep
-        # their data instead of being recreated empty alongside the old ones.
-        from app.db.migrate import (
-            apply_metadata_search_indexes,
-            apply_replica_identity_full,
-            run_startup_migrations,
-        )
-        run_startup_migrations(engine)
-        Base.metadata.create_all(bind=engine)
-        # Opt-in via LAKEBASE_CDF_TABLES; after create_all so first boot is covered.
-        apply_replica_identity_full(engine)
-        apply_metadata_search_indexes(engine)
-        # Context Catalog semantic search: enable pgvector and create its vectors table where the database
-        # allows it. Never fatal; without it the catalog is searched by words only.
-        from app.core.feature_flags import is_feature_enabled
-        if is_feature_enabled("context_catalog"):
-            from app.services.context_search_index import ensure_capabilities
-            ensure_capabilities(engine)
+        from app.db.session import get_session_local
+
+        schema_error = await _prepare_schema_with_retries()
+        if schema_error is not None:
+            _db_setup_error = f"{type(schema_error).__name__}: {schema_error}"
+            raise schema_error
+        schema_ready = True
+        _db_setup_error = None
 
         db = get_session_local()()
         try:
@@ -123,8 +249,8 @@ async def lifespan(app: FastAPI):
         finally:
             db.close()
     except Exception as e:
-        logger.error(f"Failed to initialize database: {e}")
-        # We don't stop startup, but we log strictly
+        # The API still starts (so /health can say why), but without a schema nothing else can work.
+        logger.error(f"Failed to initialize database: {e}", exc_info=True)
 
     # Workflow checkpoint tables: create them now rather than on the first
     # workflow run, so a first boot against a new database builds every table.
@@ -187,7 +313,13 @@ async def lifespan(app: FastAPI):
         "ENABLED" if settings.MLFLOW_TRACING_ENABLED else "disabled (set MLFLOW_TRACING_ENABLED=true)",
     )
 
-    if not os.environ.get("TESTING"):
+    if not os.environ.get("TESTING") and not schema_ready:
+        # Every background job would fail on the missing tables every few seconds and bury the cause.
+        logger.error(
+            "Background jobs NOT started: the database schema couldn't be set up (%s). Fix the cause "
+            "logged above as 'Failed to initialize database', then restart the app.", _db_setup_error,
+        )
+    elif not os.environ.get("TESTING"):
         logger.info("Starting background poller thread...")
         import threading
         def run_poller_thread():
@@ -355,6 +487,9 @@ async def health():
         if len(prefix) > 2:
             masked_url = f"{prefix[0]}:{prefix[1]}:****@{parts[1]}"
     
+    if _db_setup_error:
+        return {"status": "degraded", "service": "api", "database_type": db_type,
+                "database_error": f"Schema setup failed at startup: {_db_setup_error}"}
     return {
         "status": "healthy",
         "service": "api",

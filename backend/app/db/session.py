@@ -323,6 +323,56 @@ def get_database_url() -> str:
     return f"sqlite:///{db_path}"
 
 
+_IDENTITY_CHECK_OFF = frozenset({"off", "false", "0", "no"})
+_identity_mismatch_logged = False
+
+
+def expected_db_role() -> Optional[str]:
+    """The Postgres role this process should log in as, when it can be known; else None.
+
+    In a Databricks App that logs in to Lakebase with its own OAuth token, that's the app's
+    service principal (``DATABRICKS_CLIENT_ID``, which is also its Postgres role name). Not
+    known locally, with a native Postgres login (``DATABASE_PASSWORD``) or a ``DATABASE_URL``.
+    ``DB_IDENTITY_CHECK=off`` turns the check off.
+    """
+    if (os.environ.get("DB_IDENTITY_CHECK") or "on").strip().lower() in _IDENTITY_CHECK_OFF:
+        return None
+    if not os.environ.get("DATABRICKS_APP_NAME") or settings.DATABASE_URL or settings.DATABASE_PASSWORD:
+        return None
+    return (os.environ.get("DATABRICKS_CLIENT_ID") or "").strip() or None
+
+
+def ensure_schema(dbapi_connection, schema: str) -> None:
+    """Create the app schema if it's missing, but only when logged in as the role that should own it.
+
+    A schema created under another login (for example the deployer's, during a first boot)
+    would own every app table, and the app's own role couldn't even see them. So with a
+    mismatched login nothing is created; startup then reports why (main._check_db_identity).
+    """
+    global _identity_mismatch_logged
+    cursor = dbapi_connection.cursor()
+    try:
+        expected = expected_db_role()
+        if expected:
+            cursor.execute("SELECT current_user")
+            login = cursor.fetchone()[0]
+            if login != expected:
+                dbapi_connection.rollback()
+                if not _identity_mismatch_logged:
+                    logger.error(
+                        "Logged in to Postgres as %s, but this app's service principal is %s; not creating "
+                        "schema '%s' under the wrong owner.", login, expected, schema,
+                    )
+                    _identity_mismatch_logged = True
+                return
+        cursor.execute(f'CREATE SCHEMA IF NOT EXISTS "{schema}";')
+        dbapi_connection.commit()
+    except Exception as e:
+        logger.warning(f"Failed to ensure '{schema}' schema exists: {e}")
+    finally:
+        cursor.close()
+
+
 def get_engine():
     """Get or create database engine (lazy initialization)."""
     global _engine
@@ -387,14 +437,7 @@ def get_engine():
             def on_connect(dbapi_connection, connection_record):
                 """Ensure the app schema exists. search_path itself is set
                 via connect_args above (persistent across rollbacks)."""
-                cursor = dbapi_connection.cursor()
-                try:
-                    cursor.execute(f'CREATE SCHEMA IF NOT EXISTS "{_schema}";')
-                    dbapi_connection.commit()
-                except Exception as e:
-                    logger.warning(f"Failed to ensure '{_schema}' schema exists: {e}")
-                finally:
-                    cursor.close()
+                ensure_schema(dbapi_connection, _schema)
                     
             @event.listens_for(_engine, "do_connect")
             def receive_do_connect(dialect, conn_rec, cargs, cparams):

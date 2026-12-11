@@ -82,6 +82,11 @@ class Settings(BaseSettings):
     
     # Environment
     ENVIRONMENT: str = os.getenv("ENVIRONMENT", "production")
+    # Startup: how many times to try creating/upgrading the database schema before giving up, and the
+    # first wait between tries (doubling, at most 30 s). A new Lakebase database can take a few seconds to
+    # accept connections. When every try fails, the API starts without background jobs and /health says why.
+    DB_STARTUP_ATTEMPTS: int = int(os.getenv("DB_STARTUP_ATTEMPTS", "5"))
+    DB_STARTUP_RETRY_SECONDS: float = float(os.getenv("DB_STARTUP_RETRY_SECONDS", "2"))
     
     # Legacy admin contact address (not read anywhere).
     # The person seeded as Super Admin at first start. Blank = the Databricks App's creator
