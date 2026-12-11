@@ -38,6 +38,7 @@ from app.services.metadata.types import (
     RELATION_TYPES,
     Actor,
     DatasetSummary,
+    DomainSummary,
     Facet,
     KeyInfo,
     ObjectSummary,
@@ -728,3 +729,127 @@ def list_datasets(db: Session, browse: Optional["authz.BrowseScope"] = None) -> 
         )
         for name, keys in sorted(tables.items(), key=lambda item: item[0].lower())
     ]
+
+
+DOMAIN_TABLE_LIMIT = 100
+_DOMAIN_CHUNK = 500
+
+
+def list_domains(db: Session, browse: Optional["authz.BrowseScope"] = None) -> List[DomainSummary]:
+    """Every Discover domain and subdomain with its tables and views, sorted by tag key.
+
+    A table is in a domain when it, its schema or its catalog carries the domain's
+    key-only tag, and a table in a subdomain is in its parent domain too, as in
+    Discover. Tags are read as search reads them: desired for managed objects, the
+    snapshot's otherwise. Only relations ``browse`` sees count. Reads the app
+    database only; empty until a sync has cached the domains.
+    """
+    from app.services.metadata import domains as domains_
+
+    known = domains_.domain_tags(db)
+    if not known:
+        return []
+    by_key = {t.key: t for t in known}
+    keys = list(by_key)
+    observed_visible = []
+    if browse is not None:
+        clause = authz.browse_clause(browse, fqn=_B.c.fqn_key, name_parts=(_B.c.catalog, _B.c.schema_name,
+                                                                            _B.c.object_name))
+        observed_visible = [] if clause is None else [clause]
+    managed_visible = _managed_visible(browse)
+    dialect = db.get_bind().dialect.name
+    desired = select(_O.c.id).where(_O.c.fqn_key == _B.c.fqn_key, _O.c.status == OBJECT_ACTIVE).correlate(_B).exists()
+
+    # 1. Catalogs, schemas and relations that carry a domain tag themselves.
+    on_catalog: Dict[str, set] = {}
+    on_schema: Dict[Tuple[str, str], set] = {}
+    on_relation: Dict[str, set] = {}
+
+    def tagged(stype: str, catalog: str, schema_name: Optional[str], fqn_key: str, key: str) -> None:
+        if stype == "catalog":
+            on_catalog.setdefault(catalog.lower(), set()).add(key)
+        elif stype == "schema":
+            on_schema.setdefault((catalog.lower(), (schema_name or "").lower()), set()).add(key)
+        elif stype in RELATION_TYPES:
+            on_relation.setdefault(fqn_key, set()).add(key)
+
+    for stype, catalog, schema_name, fqn_key, key in db.execute(
+        select(_O.c.securable_type, _O.c.catalog, _O.c.schema_name, _O.c.fqn_key, _T.c.key)
+        .select_from(_T.join(_O, _O.c.id == _T.c.object_id))
+        .where(_O.c.status == OBJECT_ACTIVE, _O.c.securable_type != "column", _T.c.key.in_(keys))
+    ):
+        tagged(stype, catalog, schema_name, fqn_key, key)
+    has_domain = or_(*[_observed_tag_clause(TagFilter(key=k, op="exists"), dialect) for k in keys])
+    for stype, catalog, schema_name, fqn_key, raw in db.execute(
+        select(_B.c.securable_type, _B.c.catalog, _B.c.schema_name, _B.c.fqn_key, _B.c.tags)
+        .where(_B.c.present.is_(True), ~desired, _B.c.securable_type != "column", has_domain)
+    ):
+        for key in (_json_tags(raw) or {}):
+            if key in by_key:
+                tagged(stype, catalog, schema_name, fqn_key, key)
+
+    # 2. Relations the caller sees that are in a domain: tagged themselves or in a tagged schema or catalog.
+    parent_catalogs = sorted(set(on_catalog) | {c for c, _ in on_schema})
+    relations: Dict[str, dict] = {}
+
+    def consider(fqn_key: str, display: str, catalog: str, schema_name: Optional[str], drift: bool,
+                 dataset_values: List[Optional[str]]) -> None:
+        cat, sch = catalog.lower(), (schema_name or "").lower()
+        member = set(on_relation.get(fqn_key, ())) | on_catalog.get(cat, set()) | on_schema.get((cat, sch), set())
+        if not member:
+            return
+        relations[fqn_key] = {"display": display, "catalog": cat, "drift": drift, "domains": member,
+                              "datasets": {n for n in map(normalize_value, dataset_values) if n}}
+
+    def managed_rows(where):
+        rows: Dict[str, dict] = {}
+        for fqn_key, display, catalog, schema_name, drift_at, key, value in db.execute(
+            select(_O.c.fqn_key, _O.c.display_name, _O.c.catalog, _O.c.schema_name, _O.c.drift_detected_at,
+                   _T.c.key, _T.c.value)
+            .select_from(_O.outerjoin(_T, and_(_T.c.object_id == _O.c.id, _T.c.key.in_(DATASET_KEYS))))
+            .where(_O.c.status == OBJECT_ACTIVE, _O.c.securable_type.in_(RELATION_TYPES), where, *managed_visible)
+        ):
+            row = rows.setdefault(fqn_key, {"args": (fqn_key, display, catalog, schema_name, drift_at is not None),
+                                            "datasets": []})
+            if key is not None:
+                row["datasets"].append(value)
+        for row in rows.values():
+            consider(*row["args"], row["datasets"])
+
+    def observed_rows(where):
+        for fqn_key, display, catalog, schema_name, raw in db.execute(
+            select(_B.c.fqn_key, _B.c.display_name, _B.c.catalog, _B.c.schema_name, _B.c.tags)
+            .where(_B.c.present.is_(True), ~desired, _B.c.securable_type.in_(RELATION_TYPES), where,
+                   *observed_visible)
+        ):
+            tags = _json_tags(raw) or {}
+            consider(fqn_key, display, catalog, schema_name, False, [tags.get(k) for k in DATASET_KEYS])
+
+    for start in range(0, len(parent_catalogs), _DOMAIN_CHUNK):
+        chunk = parent_catalogs[start:start + _DOMAIN_CHUNK]
+        managed_rows(func.lower(_O.c.catalog).in_(chunk))
+        observed_rows(func.lower(_B.c.catalog).in_(chunk))
+    own = sorted(k for k in on_relation if k not in relations)
+    for start in range(0, len(own), _DOMAIN_CHUNK):
+        chunk = own[start:start + _DOMAIN_CHUNK]
+        managed_rows(_O.c.fqn_key.in_(chunk))
+        observed_rows(_B.c.fqn_key.in_(chunk))
+
+    # 3. A table in a subdomain is in its parent domain too.
+    members: Dict[str, List[dict]] = {k: [] for k in keys}
+    for rel in relations.values():
+        for key in set(rel["domains"]) | {by_key[k].parent_key for k in rel["domains"] if by_key[k].parent_key}:
+            if key in members:
+                members[key].append(rel)
+
+    out: List[DomainSummary] = []
+    for tag in known:
+        rels = members.get(tag.key, [])
+        out.append(DomainSummary(
+            key=tag.key, kind=tag.kind, name=tag.name, parent_key=tag.parent_key, table_count=len(rels),
+            catalogs=sorted({r["catalog"] for r in rels}),
+            datasets=sorted({d for r in rels for d in r["datasets"]}, key=str.lower),
+            out_of_sync_count=sum(1 for r in rels if r["drift"]),
+            tables=sorted((r["display"] for r in rels), key=str.lower)[:DOMAIN_TABLE_LIMIT],
+        ))
+    return out

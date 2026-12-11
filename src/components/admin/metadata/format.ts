@@ -297,6 +297,34 @@ export function policyApplies(policy: KeyPolicy, type: SecurableType): boolean {
   return policy.applies_to.includes(type) || (RELATION_TYPES.includes(type) && policy.applies_to.some((k) => k === 'table' || k === 'relation'));
 }
 
+const KIND_NAMES: Record<string, string> = {
+  catalog: 'catalogs',
+  schema: 'schemas',
+  table: 'tables and views',
+  relation: 'tables and views',
+  view: 'views',
+  materialized_view: 'materialized views',
+  streaming_table: 'streaming tables',
+  metric_view: 'metric views',
+  column: 'columns',
+};
+
+/** Where a key may be set, in words ("catalogs and schemas"), as the server words it. */
+export function policyWhere(policy: KeyPolicy): string {
+  const names = [...new Set(policy.applies_to.map((k) => KIND_NAMES[k] ?? k))];
+  return names.length <= 1 ? names[0] ?? 'any object' : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+/**
+ * Why this key can't go on every object of these types (its policy's applies_to reserves it for, say,
+ * catalogs), or null. No types = no check.
+ */
+export function placementProblem(config: MetadataConfig, key: string, types: SecurableType[]): string | null {
+  const policy = policyFor(config, key);
+  if (!policy || types.every((t) => policyApplies(policy, t))) return null;
+  return `${policy.key} is reserved for ${policyWhere(policy)}, so it can’t be set here.`;
+}
+
 /** A required tag can't be removed from an object of this type (the server refuses it); its value can change. */
 export function isRequiredTag(config: MetadataConfig, key: string, type: SecurableType): boolean {
   const policy = policyFor(config, key);

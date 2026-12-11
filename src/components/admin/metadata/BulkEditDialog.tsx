@@ -1,18 +1,22 @@
 import { useId, useState } from 'react';
 import { previewChange, submitChange } from '../../../services/metadataApi';
-import { RELATION_TYPES, type ApprovalRouting, type ChangeRequest, type SecurableType } from '../../../types/metadata';
+import { Plus } from 'lucide-react';
+import { RELATION_TYPES, type ApprovalRouting, type ChangeRequest, type SecurableType, type Tags } from '../../../types/metadata';
+import { Button } from '../../ui/button';
 import { Input } from '../../ui/input';
 import { Textarea } from '../../ui/textarea';
 import { Notice } from '../../rbac/ui';
-import { isPattern, parseSheet, parseTagList, patternOp, patternProblem } from './bulk';
+import { isPattern, parseSheet, patternOp, patternProblem } from './bulk';
 import { useMetadata } from './context';
 import { defaultTicks, settleTicks } from './envOrder';
-import { TYPE_LABELS, envForCatalog, isRequiredTag, plural, settableKeys, tagProblem } from './format';
+import { TYPE_LABELS, envForCatalog, isRequiredTag, plural, tagProblem } from './format';
 import { ReviewDialog } from './ReviewDialog';
+import { TagChip } from './TagChips';
+import { AddTagForm } from './TagEditor';
 import { useReviewFlow } from './useReviewFlow';
 
 type Mode = 'pattern' | 'sheet';
-type Action = 'set_tags' | 'unset_tags' | 'set_comment';
+type Action = 'set_tags' | 'unset_tags';
 
 const SHEET_EXAMPLE = `name\tdata_owner\tdomain\tclassification
 sales_dev.bronze.orders\tsales_eng\tsales\tinternal
@@ -22,7 +26,6 @@ sales_dev.silver.*\tsales_eng\tsales\t`;
 const ACTIONS: { value: Action; label: string }[] = [
   { value: 'set_tags', label: 'Add or update tags' },
   { value: 'unset_tags', label: 'Remove tags' },
-  { value: 'set_comment', label: 'Set the description' },
 ];
 
 const labelClass = 'mb-1 block text-sm font-medium text-gray-800';
@@ -33,15 +36,17 @@ const selectClass = 'h-10 w-full rounded-md border border-gray-300 bg-white px-3
  * from a spreadsheet. Both go through the normal preview, approval routing and submit.
  */
 export function BulkEditDialog({ onClose, initialPattern = '' }: { onClose: () => void; initialPattern?: string }) {
-  const { config, bumpRefresh } = useMetadata();
+  const { config, keys, bumpRefresh } = useMetadata();
   const id = useId();
   const [mode, setMode] = useState<Mode>('pattern');
   const [pattern, setPattern] = useState(initialPattern);
   const [column, setColumn] = useState('');
   const [type, setType] = useState<SecurableType | ''>('');
   const [action, setAction] = useState<Action>('set_tags');
-  const [tagText, setTagText] = useState('');
-  const [comment, setComment] = useState('');
+  // Tags to set, and keys to remove, kept apart so switching the action doesn't lose either list.
+  const [setList, setSetList] = useState<Tags>({});
+  const [removeList, setRemoveList] = useState<string[]>([]);
+  const [removeKey, setRemoveKey] = useState('');
   const [sheet, setSheet] = useState('');
   const [reason, setReason] = useState('');
   const [routing, setRouting] = useState<ApprovalRouting>('request');
@@ -66,25 +71,27 @@ export function BulkEditDialog({ onClose, initialPattern = '' }: { onClose: () =
           : type
             ? [type]
             : RELATION_TYPES;
-  const tagList = parseTagList(tagText);
+  const requiredProblem = (k: string) =>
+    targetTypes.some((t) => isRequiredTag(config, k, t)) ? `${k} is a required tag, so it can’t be removed. You can change its value instead.` : null;
+  const tagList: Tags = action === 'set_tags' ? setList : Object.fromEntries(removeList.map((k) => [k, null]));
   const tagIssue =
-    tagList.error ??
-    (action === 'set_tags'
-      ? Object.entries(tagList.tags).map(([k, v]) => tagProblem(k, v, config)).find(Boolean) ?? null
-      : action === 'unset_tags'
-        ? Object.keys(tagList.tags)
-            .map((k) => (targetTypes.some((t) => isRequiredTag(config, k, t)) ? `${k} is a required tag, so it can’t be removed. You can change its value instead.` : null))
-            .find(Boolean) ?? null
-        : null);
-  const allowedKeys = config.key_mode === 'known_only' ? settableKeys(config, targetTypes).map((p) => p.key) : null;
+    action === 'set_tags'
+      ? Object.entries(setList).map(([k, v]) => tagProblem(k, v, config)).find(Boolean) ?? null
+      : removeList.map(requiredProblem).find(Boolean) ?? null;
+  const removeChoices = keys.filter((i) => !i.exempt && !removeList.includes(i.key));
+  const addRemoveKey = () => {
+    const k = removeKey.trim();
+    if (k && !removeList.includes(k)) setRemoveList([...removeList, k]);
+    setRemoveKey('');
+  };
   const patternIssue = pattern.trim() ? patternProblem(pattern, column) : null;
   const parsed = mode === 'sheet' ? parseSheet(sheet) : null;
 
   const ops = (() => {
     if (mode === 'sheet') return parsed && !parsed.errors.length ? parsed.ops : [];
     if (!pattern.trim() || patternIssue) return [];
-    if (action === 'set_comment' ? !comment.trim() : tagIssue || !Object.keys(tagList.tags).length) return [];
-    return [patternOp({ pattern, column, types: relationLevel && type ? [type] : [], action, tags: tagList.tags, comment: comment.trim() })];
+    if (tagIssue || !Object.keys(tagList).length) return [];
+    return [patternOp({ pattern, column, types: relationLevel && type ? [type] : [], action, tags: tagList })];
   })();
 
   // {sales}.bronze.* already names every environment, so there's nothing to copy to.
@@ -224,35 +231,66 @@ export function BulkEditDialog({ onClose, initialPattern = '' }: { onClose: () =
                 ))}
               </select>
             </div>
-            {action === 'set_comment' ? (
-              <div>
-                <label htmlFor={`${id}-comment`} className={labelClass}>
-                  Description
-                </label>
-                <Textarea id={`${id}-comment`} rows={2} autoResize value={comment} onChange={(e) => setComment(e.target.value)} className="text-sm" />
+            {action === 'set_tags' ? (
+              <div className="space-y-2">
+                <div className={labelClass}>Tags to add or update</div>
+                {Object.keys(setList).length > 0 && (
+                  <div className="flex flex-wrap gap-1">
+                    {Object.entries(setList).map(([k, v]) => (
+                      <TagChip
+                        key={k}
+                        tagKey={k}
+                        value={v}
+                        tone="added"
+                        onRemove={() => setSetList(Object.fromEntries(Object.entries(setList).filter(([key]) => key !== k)))}
+                      />
+                    ))}
+                  </div>
+                )}
+                <AddTagForm compact securableTypes={targetTypes} onAdd={(k, v) => setSetList({ ...setList, [k]: v })} />
+                <p className={tagIssue ? 'text-xs text-red-700' : 'text-xs text-gray-500'}>
+                  {tagIssue ?? 'Add each tag, then preview. Other tags on these objects are left alone.'}
+                </p>
               </div>
             ) : (
-              <div>
-                <label htmlFor={`${id}-tags`} className={labelClass}>
-                  {action === 'set_tags' ? 'Tags' : 'Tag keys to remove'}
+              <div className="space-y-2">
+                <label htmlFor={`${id}-remove`} className={labelClass}>
+                  Tag keys to remove
                 </label>
-                <Input
-                  id={`${id}-tags`}
-                  value={tagText}
-                  onChange={(e) => setTagText(e.target.value)}
-                  placeholder={action === 'set_tags' ? 'data_owner=sales_eng; domain=sales; pii' : 'domain; pii'}
-                  className="font-mono"
-                  aria-invalid={!!tagIssue}
-                  aria-describedby={`${id}-tags-help`}
-                />
-                <p id={`${id}-tags-help`} className={tagIssue ? 'mt-1 text-xs text-red-700' : 'mt-1 text-xs text-gray-500'}>
-                  {tagIssue ??
-                    (action === 'set_tags'
-                      ? `Separate tags with ;. A key without = is a key-only tag. Other tags on these objects are left alone.${
-                          allowedKeys ? ` Allowed keys: ${allowedKeys.join(', ') || 'none for these objects'}.` : ''
-                        }`
-                      : 'Separate keys with ;. Required tags can’t be removed.')}
-                </p>
+                {removeList.length > 0 && (
+                  <div className="flex flex-wrap gap-1">
+                    {removeList.map((k) => (
+                      <TagChip key={k} tagKey={k} value={null} tone="removed" onRemove={() => setRemoveList(removeList.filter((key) => key !== k))} removeLabel={`Keep ${k}`} />
+                    ))}
+                  </div>
+                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  <Input
+                    id={`${id}-remove`}
+                    value={removeKey}
+                    onChange={(e) => setRemoveKey(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        addRemoveKey();
+                      }
+                    }}
+                    list={`${id}-remove-keys`}
+                    placeholder="Tag key"
+                    className="h-8 w-56 text-xs"
+                  />
+                  <datalist id={`${id}-remove-keys`}>
+                    {removeChoices.map((i) => (
+                      <option key={i.key} value={i.key}>
+                        {`${i.count} objects`}
+                      </option>
+                    ))}
+                  </datalist>
+                  <Button type="button" size="sm" variant="outline" className="h-8 gap-1 text-xs" disabled={!removeKey.trim()} onClick={addRemoveKey}>
+                    <Plus className="h-3.5 w-3.5" /> Add
+                  </Button>
+                </div>
+                <p className={tagIssue ? 'text-xs text-red-700' : 'text-xs text-gray-500'}>{tagIssue ?? 'Required tags can’t be removed.'}</p>
               </div>
             )}
           </div>
@@ -294,7 +332,7 @@ export function BulkEditDialog({ onClose, initialPattern = '' }: { onClose: () =
                 <code>table</code>) column holds <code>catalog.schema.table</code>, or a pattern such as <code>sales_dev.silver.*</code> (
                 <code>{'{sales}'}.silver.*</code> for every environment). Every other column is a tag
                 key and each non-empty cell sets that tag; empty cells are skipped. Optional columns: <code>column</code> for a column’s tags,{' '}
-                <code>description</code>, and <code>tags</code> for extra tags written as <code>key=value; key</code>.
+                <code>description</code> (named objects only, not patterns), and <code>tags</code> for extra tags written as <code>key=value; key</code>.
               </p>
               <pre className="mt-1 overflow-x-auto rounded bg-gray-100 p-2 font-mono">{SHEET_EXAMPLE.replace(/\t/g, '  ')}</pre>
             </details>

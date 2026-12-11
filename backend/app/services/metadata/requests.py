@@ -316,6 +316,39 @@ def _recorded_change_set(db: Session, request_id: str) -> Optional[str]:
     return row[0] if row else None
 
 
+def withdraw(db: Session, request) -> None:
+    """Before a waiting metadata request is deleted: mark its change withdrawn on the Metadata Manager side.
+
+    Nothing was written for a change waiting for approval except the record an
+    idempotent submit claims, so this rewrites that record's stored result: a retry
+    of the same submit is then told it was withdrawn instead of still pending. Raises
+    ``MetadataError`` when the request was already recorded, since deleting it
+    wouldn't undo the change. Doesn't commit; the caller commits with the delete.
+    """
+    from sqlalchemy import update
+
+    from app.db.metadata import MetadataChangeSetModel, MetadataEventModel
+
+    recorded = _recorded_change_set(db, request.id)
+    if recorded:
+        raise MetadataError(
+            "This metadata change was already approved and saved, so deleting the request wouldn't undo it. "
+            "To undo the change, open it in Metadata Manager → History and choose Undo."
+        )
+    claims = db.query(MetadataChangeSetModel).filter(
+        MetadataChangeSetModel.request_id == request.id,
+        ~db.query(MetadataEventModel.id).filter(MetadataEventModel.change_set_id == MetadataChangeSetModel.id).exists(),
+    ).all()
+    for claim in claims:
+        stored = dict(claim.result or {})
+        stored.update(status="rejected", request_id=None,
+                      message=f"Withdrawn: approval request {request.id} was deleted before it was approved, "
+                              "so nothing was changed.")
+        db.execute(update(MetadataChangeSetModel).where(MetadataChangeSetModel.id == claim.id).values(result=stored))
+    logger.info("Metadata: request %s withdrawn before approval; nothing was written",
+                request.id, extra={"data": {"request_id": request.id, "claims": len(claims)}})
+
+
 def record(db: Session, request_id: str) -> Dict[str, Any]:
     """Workflow record step: write the prepared items, rechecked against current versions."""
     from app.services.metadata import changes

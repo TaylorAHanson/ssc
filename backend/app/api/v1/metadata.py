@@ -30,6 +30,7 @@ from app.services.metadata import (
     domains,
     environments,
     expand,
+    history,
     observed,
     policy,
     principals,
@@ -50,6 +51,7 @@ from app.services.metadata.types import (
     ChangeSetPage,
     ChangeSource,
     DatasetSummary,
+    DomainSummary,
     DescribeRequest,
     DescribeResult,
     DomainTag,
@@ -346,6 +348,20 @@ async def list_domain_tags(
         return await asyncio.to_thread(run)
 
 
+@router.get("/domains/summary", response_model=List[DomainSummary])
+async def list_domain_summaries(
+    db: Session = Depends(get_db), user: User = Depends(deps.get_current_user_or_principal),
+) -> List[DomainSummary]:
+    """Every Discover domain and subdomain with the tables and views in it (directly or through their schema or
+    catalog), their catalogs and datasets. Read only."""
+    with _http_errors():
+        def run() -> List[DomainSummary]:
+            _, browse = _browse(db, user)
+            return search.list_domains(db, browse=browse)
+
+        return await asyncio.to_thread(run)
+
+
 @router.get("/datasets", response_model=List[DatasetSummary])
 async def list_datasets(
     db: Session = Depends(get_db), user: User = Depends(deps.get_current_user_or_principal),
@@ -495,8 +511,9 @@ async def list_changes(
                     fqn_key = ObjectKey.parse(name, column).fqn_key
                 except ValueError as exc:
                     raise MetadataError(str(exc)) from None
-            return store.list_change_sets(db, actor=actor, source=source, fqn_key=fqn_key, page=page,
-                                          page_size=page_size, browse=browse)
+            listed = store.list_change_sets(db, actor=actor, source=source, fqn_key=fqn_key, page=page,
+                                            page_size=page_size, browse=browse)
+            return history.with_status(db, listed)
 
         return await asyncio.to_thread(run)
 

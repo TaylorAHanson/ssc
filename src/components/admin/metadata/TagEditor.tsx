@@ -5,7 +5,7 @@ import { cn } from '../../../lib/utils';
 import { Button } from '../../ui/button';
 import { Input } from '../../ui/input';
 import { useDomainTag, useMetadata } from './context';
-import { domainTagTitle, policyApplies, policyFor, settableKeys, tagProblem } from './format';
+import { domainTagTitle, placementProblem, policyApplies, policyFor, settableKeys, tagProblem } from './format';
 
 const SELECT_CLASS =
   'rounded-md border border-gray-300 bg-white px-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
@@ -34,11 +34,15 @@ export function AddTagForm({ onAdd, submitLabel = 'Add', compact, securableTypes
   const domain = useDomainTag(k);
   // Discover domain keys nobody has set here yet, so they can be picked like any other key.
   const domainChoices = Object.values(domains).filter((d) => !keys.some((i) => i.key.toLowerCase() === d.key.toLowerCase()));
+  // Keys whose policy reserves them for other kinds of object (say, catalogs only) aren't suggested here.
+  const keyChoices = keys.filter((i) => !i.exempt && !placementProblem(config, i.key, securableTypes));
+  const misplaced = k ? placementProblem(config, k, securableTypes) : null;
   const valueOptions = policy?.allowed_values.length ? policy.allowed_values : info?.values.map((v) => v.value) ?? [];
   const valueRequired = !!policy?.value_required;
   const valueMissing = valueRequired && !value.trim();
   const requiredHere = !!policy?.required && (!securableTypes.length || securableTypes.some((t) => policyApplies(policy, t)));
   const notes = [
+    misplaced,
     domain && `${domainTagTitle(domain)} Domain tags are key only, so leave the value blank.`,
     policy?.description,
     policy?.sensitive && 'Changing this key needs approval unless you’re an owner allowed to set it.',
@@ -48,7 +52,7 @@ export function AddTagForm({ onAdd, submitLabel = 'Add', compact, securableTypes
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const v = value.trim() || null;
-    const problem = tagProblem(k, v, config);
+    const problem = placementProblem(config, k, securableTypes) ?? tagProblem(k, v, config);
     if (problem) {
       setError(problem);
       return;
@@ -93,7 +97,7 @@ export function AddTagForm({ onAdd, submitLabel = 'Add', compact, securableTypes
               className={compact ? 'h-8 w-40 text-xs' : 'h-9 w-44'}
             />
             <datalist id={`${id}-keys`}>
-              {keys.filter((i) => !i.exempt).map((i) => (
+              {keyChoices.map((i) => (
                 <option key={i.key} value={i.key}>
                   {i.policy?.description ?? `${i.count} objects`}
                 </option>
@@ -136,7 +140,7 @@ export function AddTagForm({ onAdd, submitLabel = 'Add', compact, securableTypes
             <option key={v} value={v} />
           ))}
         </datalist>
-        <Button type="submit" size="sm" variant="outline" disabled={valueMissing} className={compact ? 'h-8 gap-1 text-xs' : 'gap-1'}>
+        <Button type="submit" size="sm" variant="outline" disabled={valueMissing || !!misplaced} className={compact ? 'h-8 gap-1 text-xs' : 'gap-1'}>
           <Plus className="h-3.5 w-3.5" /> {submitLabel}
         </Button>
       </div>

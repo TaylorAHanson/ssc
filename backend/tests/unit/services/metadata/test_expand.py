@@ -209,6 +209,12 @@ def test_patterns_cant_carry_expected_versions(world):
         expand.expand_request(world, ask)
 
 
+def test_descriptions_cant_be_set_by_pattern(world):
+    ask = ChangeRequest(ops=[ChangeOp(op="set_comment", match="sales_dev.*.*", comment="Same words everywhere")])
+    with pytest.raises(MetadataError, match="can't be set by pattern"):
+        expand.expand_request(world, ask)
+
+
 def test_preview_and_submit_see_expanded_ops_and_carry_the_counts(world, monkeypatch):
     monkeypatch.setattr(settings, "METADATA_BROWSE_ROLES", ["Data Steward"])
     seen = {}

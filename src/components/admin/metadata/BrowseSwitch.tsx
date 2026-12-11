@@ -1,13 +1,16 @@
 import { Link, useLocation } from 'react-router-dom';
 import { cn } from '../../../lib/utils';
-import { METADATA_BASE, datasetsPath } from './paths';
+import { METADATA_BASE, datasetsPath, domainsPath } from './paths';
 
-/** Browse by catalog (catalog › schema › table) or by dataset (tables sharing a dataset tag). */
+/** Browse by catalog (catalog › schema › table), by dataset (tables sharing a dataset tag) or by Discover domain. */
 export function BrowseSwitch() {
-  const onDatasets = useLocation().pathname.startsWith(datasetsPath);
+  const path = useLocation().pathname;
+  const onDatasets = path.startsWith(datasetsPath);
+  const onDomains = path.startsWith(domainsPath);
   const options: { label: string; to: string; active: boolean }[] = [
-    { label: 'Catalogs', to: METADATA_BASE, active: !onDatasets },
+    { label: 'Catalogs', to: METADATA_BASE, active: !onDatasets && !onDomains },
     { label: 'Datasets', to: datasetsPath, active: onDatasets },
+    { label: 'Domains', to: domainsPath, active: onDomains },
   ];
   return (
     <nav aria-label="Browse by" className="inline-flex rounded-md border border-gray-200 bg-white p-0.5 text-sm">

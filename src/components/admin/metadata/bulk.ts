@@ -180,6 +180,8 @@ export function parseSheet(text: string): SheetParse | null {
       if (value) tags[key] = value;
     }
     const comment = cell(commentAt);
+    // A description is written for one object; copying it across every match of a pattern isn't allowed.
+    if (comment && pattern) return error(`${line} (${name}): a description can only be set on one named object, not on a pattern.`);
     if (!Object.keys(tags).length && !comment) return;
 
     const id = targetKey(name, column);
@@ -199,14 +201,13 @@ export function parseSheet(text: string): SheetParse | null {
   return result;
 }
 
-/** A single pattern op for the pattern form. */
+/** A single pattern op for the pattern form. Descriptions are never set by pattern. */
 export function patternOp(args: {
   pattern: string;
   column: string;
   types: SecurableType[];
-  action: 'set_tags' | 'unset_tags' | 'set_comment';
+  action: 'set_tags' | 'unset_tags';
   tags: Tags;
-  comment: string;
 }): ChangeOp {
   const base: ChangeOp = {
     op: args.action,
@@ -216,6 +217,5 @@ export function patternOp(args: {
     match_types: args.column.trim() ? [] : args.types,
   };
   if (args.action === 'set_tags') return { ...base, tags: args.tags };
-  if (args.action === 'unset_tags') return { ...base, keys: Object.keys(args.tags) };
-  return { ...base, comment: args.comment };
+  return { ...base, keys: Object.keys(args.tags) };
 }

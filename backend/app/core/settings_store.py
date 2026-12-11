@@ -804,7 +804,8 @@ EDITABLE_FIELDS: List[Dict[str, Any]] = [
      "label": "Key policies", "type": "collection", "unique": "key", "add_label": "Add key",
      "requires": ["features.metadata_v2"],
      "help": "Rules per tag key, checked on every preview and save. Applies to: comma-separated catalog, schema, "
-             "table, column (blank = all). Allowed values: comma-separated (blank = any). Pattern: a regular "
+             "table, column (blank = all); put just catalog (or just schema) to reserve a key for that level, so "
+             "it can't be set on tables, views or columns. Allowed values: comma-separated (blank = any). Pattern: a regular "
              "expression the whole value must match. Editor groups: comma-separated; when set, only those groups "
              "and admins may change the key. Sensitive: every change to the key needs approval. Required: once "
              "set on an object of the listed kinds, the tag can't be removed (its value can still be changed); "
@@ -813,7 +814,8 @@ EDITABLE_FIELDS: List[Dict[str, Any]] = [
              "that must always carry a value.",
      "columns": [
          {"key": "key", "label": "Key", "type": "string", "required": True, "placeholder": "classification"},
-         {"key": "applies_to", "label": "Applies to", "type": "string", "placeholder": "table, column"},
+         {"key": "applies_to", "label": "Applies to", "type": "string", "placeholder": "table, column",
+          "help": "catalog or schema alone reserves the key for that level"},
          {"key": "allowed_values", "label": "Allowed values", "type": "string", "placeholder": "public, internal"},
          {"key": "pattern", "label": "Pattern", "type": "string", "placeholder": "^[a-z_]+$"},
          {"key": "editor_groups", "label": "Editor groups", "type": "string", "placeholder": "data-stewards"},

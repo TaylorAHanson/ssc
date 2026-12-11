@@ -13,6 +13,26 @@ Format rules (the app parses this file, so keep to them):
   before), and what the reader will notice or should do now.
 - Anything above the first `##` heading (this preamble) is not shown in the app.
 
+## 3.15.0 — 2026-12-11
+
+### Added
+
+- **Browse Metadata Manager by Discover domain.** There was no way to see which tables belong to a Databricks Discover domain or subdomain without opening them one at a time. A new **Domains** option next to **Catalogs** and **Datasets** lists every domain with its subdomains beneath it, the catalogs and datasets its tables come from, and how many tables and views it holds. It counts tables tagged directly and tables in a tagged schema or catalog, and a subdomain's tables count in its parent too, as in Discover. Click a domain to list its tables; domains with no tables are hidden unless you ask to see them.
+- **History shows where each change has got to.** History used to list changes without saying whether they had reached Unity Catalog, so you had to open each object to find out. Each change now carries a label: **Waiting for approval**, **Withdrawn**, **Rejected**, **Applied**, **Waiting to sync**, **Report only** (saved here but not written, because of how syncing is set up) or **Couldn't update Unity Catalog**. Hover over the label to see how many objects are in each state.
+
+### Changed
+
+- **Deleting a waiting metadata request now withdraws the change.** Deleting a Metadata Manager request from **My requests** used to remove the request but leave Metadata Manager treating the change as still pending. It's now marked **Withdrawn** in History and nothing is written. A request whose change was already approved and saved can no longer be deleted, since that wouldn't undo the change; you're told to use **Undo this change** in History instead.
+
+- **Edit many tables by name now uses the normal tag picker.** You used to type every tag into one box as `key=value; key`, which was easy to get wrong and gave no suggestions. Now you add each tag with the same key and value boxes used everywhere else in Metadata Manager, with suggested keys and values, and each tag shows as a chip you can take off again before you preview. Removing tags works the same way: pick each key and it's listed for removal.
+- **Descriptions can no longer be set by name pattern.** One description copied across every table matching a pattern was almost never right, and it overwrote descriptions people had written for each table. **Edit many tables by name** now only adds or removes tags, a pasted sheet row that names a pattern can't carry a description, and the assistant refuses one too. To describe several objects, open each one, or tick them and use **Edit all**.
+- **Tag keys reserved for catalogs or schemas are kept off tables.** A key policy whose **Applies to** is just `catalog` (or just `schema`) already made Metadata Manager refuse that key on other objects, but only when you previewed. Now the **Add tag** form doesn't suggest such a key on tables, views or columns, and says which level it's reserved for if you type it. Set this per key under **Admin → Settings → Metadata Manager → Key policies**.
+
+### Fixed
+
+- **Changes waiting for approval no longer show as Approved in History.** When you sent a change for approval from Metadata Manager, History listed it straight away with an **Approved** label, before anyone had approved it, and kept an empty copy of it after approval. It now shows **Waiting for approval** until it's approved, and then only the saved change is listed, marked **Approved**.
+- **People with no role mapping are no longer made Super Admin on development deployments.** A shortcut meant to let a developer into a brand-new local copy of the app was checking for Databricks' built-in `users` group, which every Databricks user belongs to. So on a development deployment, anyone whose groups matched none of your role mappings signed in as a Super Admin. Now only the local test user gets that shortcut, and everyone else gets exactly the roles that **General → Role Mappings** gives them, on every deployment. Staging and production never had the problem. If you run a development deployment, check who has used it: anyone with no mapping who signed in there could have had full admin access.
+
 ## 3.14.2 — 2026-12-08
 
 ### Fixed

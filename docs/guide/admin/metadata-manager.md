@@ -30,8 +30,15 @@ or so, and a full check of every object runs on a schedule.
 ## Finding a table
 
 The page opens on a list of every catalog, with how many tables and views each
-holds; the **Catalogs | Datasets** switch above it lists datasets instead (see
-[Tagging many objects at once](#tagging-many-objects-at-once)). Click a catalog
+holds; the **Catalogs | Datasets | Domains** switch above it lists datasets
+instead (see [Tagging many objects at once](#tagging-many-objects-at-once)), or
+Databricks Discover domains. **Domains** lists each domain with its subdomains
+under it, the catalogs and datasets its tables belong to, and how many tables
+and views are in it. A table is in a domain when it, its schema or its catalog
+carries the domain's tag, and a table in a subdomain also counts in its parent
+domain, as in Discover. Click a domain to list its tables; each one opens its
+page. Domains with no tables here are hidden until you tick **Also show
+domains with no tables here**. Click a catalog
 to see its schemas, and a schema to see its tables. The
 path at the top (*All catalogs › sales_dev › bronze*) takes you back up. Every
 level has its own address, so you can share a link to a catalog, a schema or a
@@ -120,6 +127,10 @@ form and the tags already on an object:
   object you're editing (when you edit several objects at once, only keys
   allowed on all of them). If the dropdown is empty, no key policy applies
   there yet; ask an admin to add one.
+- **Keys reserved for catalogs or schemas.** A key whose policy applies only
+  to catalogs (or only to schemas) isn't suggested on tables, views or
+  columns. If you type it anyway, the form says which kind of object it's
+  reserved for and **Add** stays greyed out.
 - **Keys that need a value.** Some keys can't be added without a value. Once
   you pick one, the value box says *Value (required)* and shows a red
   asterisk, a message under the form says a value is required, and **Add**
@@ -211,8 +222,11 @@ once.
 - **By name.** Choose **More → Edit many tables by name**. Type a name pattern
   such as `sales_dev.bronze.*` (`*` matches any characters within one part and
   `?` matches one character), and optionally a column name or pattern such as
-  `*_email`. Then choose tags to add or remove, or set a description. Tags are
-  typed as `data_owner=sales_eng; domain=sales; pii`. To cover every
+  `*_email`. Then choose whether to add or remove tags, and add each tag with
+  the same key and value boxes as everywhere else; each one shows as a chip
+  you can take off again before you preview. Descriptions can't be set by
+  pattern, since one description rarely fits many objects: describe each
+  object on its own page, or tick objects and use **Edit all**. To cover every
   environment, put the catalog in braces: `{sales}.bronze.*` matches
   `sales_dev.bronze.*`, `sales_prd.bronze.*` and the rest.
 - **Paste from a spreadsheet**, in the same dialog. Copy the cells from Google
@@ -220,7 +234,7 @@ once.
   `name` (or `table`) for `catalog.schema.table`; every other column is a tag
   key, and each non-empty cell sets that tag. Optional `column` and
   `description` columns cover columns and descriptions. A row's name can be a
-  pattern too.
+  pattern too, but a pattern row can't carry a description.
 
 **Preview** shows how many objects each pattern matched and exactly what
 changes. The usual approval rules apply to every object. One change covers up
@@ -240,8 +254,30 @@ the change came from. Open a change to see each tag it touched; **Undo this
 change** saves the opposite change. Undoing the change that started managing an
 object stops managing it instead: Unity Catalog keeps the tags and description
 it has, and the preview marks the object *Stops being managed* and warns about
-anything changed on it since. Changes still waiting for approval are under
-**My Requests & Approvals** → **My requests**.
+anything changed on it since.
+
+Each change shows where it has got to:
+
+- **Waiting for approval**: sent for approval; nothing is saved until it's
+  approved. Its request is under **My Requests & Approvals** → **My requests**.
+  Once approved, it's replaced by the saved change, marked **Approved**.
+- **Withdrawn** or **Rejected**: the request was deleted or rejected before
+  approval, so nothing changed. **Not saved**: the request ended without saving
+  the change; open the request to see why.
+- **Applied**: Unity Catalog has the change. **Waiting to sync**: saved here,
+  and the sync writes it to Unity Catalog shortly. **Report only**: saved here
+  only, because syncing is off, set to report only, or doesn't write to that
+  schema. **Couldn't update Unity Catalog**: writing it failed for some
+  objects. Hover over the label to see how many objects are in each state.
+
+A change sent for approval by the assistant or a pipeline may only appear here
+once it's approved; until then it's always under **My requests**.
+
+Deleting a metadata request from **My requests** while it's waiting for
+approval withdraws the change: nothing is written, and History shows it as
+**Withdrawn**. A request whose change was already approved and saved can't be
+deleted, because that wouldn't undo the change; undo it here with **Undo this
+change** instead.
 
 ## Sync & admin
 
@@ -512,7 +548,10 @@ Metadata Manager**:
   already on an object can still be removed. Changing this doesn't touch
   existing tags; turn it on once your key policies list every key people need.
 - **Key policies**: per key, where it may be used, which values it allows, which
-  groups may change it and whether it's sensitive. Two switches protect
+  groups may change it and whether it's sensitive. **Applies to** reserves a
+  key for some kinds of object: `catalog` for a key that belongs only on
+  catalogs, `schema` for schemas only, or a list such as `catalog, schema`.
+  Setting it anywhere else is refused, and the key isn't suggested there. Two switches protect
   important tags, and they're independent, so turn on both for a tag that must
   always be present with a value:
   - **Required**: once an object carries the tag it can't be removed, by hand,

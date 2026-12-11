@@ -221,7 +221,8 @@ def expand_request(db: Session, request: ChangeRequest, *, browse: Optional[auth
 
     Patterns match only objects ``browse`` sees (None = every object). Raises
     ``MetadataError`` for a malformed pattern, an op that combines a pattern
-    with expected versions, or a change whose patterns match nothing at all.
+    with expected versions, a description set by pattern, or a change whose
+    patterns match nothing at all.
     """
     if not has_patterns(request):
         return Expansion(request=request)
@@ -235,6 +236,8 @@ def expand_request(db: Session, request: ChangeRequest, *, browse: Optional[auth
             continue
         if op.expected_versions or op.expected_comment_version is not None:
             raise MetadataError("A pattern can't carry expected versions; name each object to use them.")
+        if op.op == "set_comment":
+            raise MetadataError("A description can't be set by pattern; name each object to describe it.")
         label = _label(op)
         found = match_objects(db, op.match, column=op.column, types=op.match_types, browse=browse)
         outside = managed.outside(managed.catalog_of(m.fqn_key) for m in found)

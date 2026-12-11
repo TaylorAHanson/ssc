@@ -352,6 +352,9 @@ export function Requests() {
     try {
       await deleteRequest(id);
       if (seesAllRequests) setOwnRequests((prev) => prev?.filter((r) => r.id !== id) ?? prev);
+    } catch (err) {
+      // e.g. a metadata change that was already saved: deleting its request wouldn't undo it.
+      window.alert(err instanceof Error ? err.message : 'Couldn’t delete this request.');
     } finally {
       setIsDeleting(null);
     }

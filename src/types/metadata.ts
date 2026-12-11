@@ -306,7 +306,21 @@ export interface ChangeSet {
   summary: Record<string, unknown>;
   created_at?: string | null;
   events: ChangeEvent[];
+  /** History lists only: where the change has got to. */
+  status?: ChangeSetStatus | null;
+  /** History lists only: objects per state ({applied, syncing, report_only, failed}). */
+  sync?: Partial<Record<'applied' | 'syncing' | 'report_only' | 'failed', number>>;
 }
+
+export type ChangeSetStatus =
+  | 'waiting_approval'
+  | 'withdrawn'
+  | 'rejected'
+  | 'approval_failed'
+  | 'applied'
+  | 'syncing'
+  | 'report_only'
+  | 'failed';
 
 export interface ChangeSetPage {
   items: ChangeSet[];
@@ -479,6 +493,20 @@ export interface DatasetSummary {
   table_count: number;
   catalogs: string[];
   out_of_sync_count: number;
+}
+
+/** A Discover domain or subdomain with the tables and views in it, directly or through their schema or catalog. */
+export interface DomainSummary {
+  key: string;
+  kind: 'domain' | 'subdomain';
+  name: string;
+  parent_key?: string | null;
+  table_count: number;
+  catalogs: string[];
+  datasets: string[];
+  out_of_sync_count: number;
+  /** The first 100 table names; table_count says how many there are. */
+  tables: string[];
 }
 
 export interface SearchResult {

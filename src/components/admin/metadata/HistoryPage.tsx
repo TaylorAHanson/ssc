@@ -6,7 +6,7 @@ import type { ChangeSource } from '../../../types/metadata';
 import { Input } from '../../ui/input';
 import { Badge, EmptyState, ErrorBanner, Pager, Skeleton } from '../../rbac/ui';
 import { cn } from '../../../lib/utils';
-import { ActorTypeBadge, SourceBadge } from './badges';
+import { ActorTypeBadge, ChangeStatusBadge, SourceBadge } from './badges';
 import { useMetadata } from './context';
 import { SOURCE_LABELS, changeSetCounts, formatTime, plural, relativeTime } from './format';
 import { errorMessage } from '../../../lib/errors';
@@ -14,6 +14,9 @@ import { Popover } from './Popover';
 import { useAsync, useDebounced } from './useAsync';
 
 const PAGE_SIZE = 25;
+
+// Filed for approval but nothing written (yet, or ever): not "Approved".
+const NOT_WRITTEN = new Set(['waiting_approval', 'withdrawn', 'rejected', 'approval_failed']);
 
 type Scope = 'mine' | 'everyone';
 
@@ -129,9 +132,10 @@ export function HistoryPage() {
                       </>
                     )}
                     <SourceBadge source={cs.source} />
+                    <ChangeStatusBadge cs={cs} />
                     {cs.reverted_by && <Badge tone="amber">Undone</Badge>}
                     {cs.reverts_change_set_id && <Badge tone="gray">Undoes an earlier change</Badge>}
-                    {cs.request_id && <Badge tone="indigo">Approved</Badge>}
+                    {cs.request_id && !NOT_WRITTEN.has(cs.status ?? '') && <Badge tone="indigo">Approved</Badge>}
                     <span className="ml-auto text-xs text-gray-500" title={formatTime(cs.created_at)}>
                       {relativeTime(cs.created_at)}
                     </span>
@@ -139,7 +143,7 @@ export function HistoryPage() {
                   {cs.reason && <p className="mt-1 line-clamp-2 text-sm text-gray-700">{cs.reason}</p>}
                   <p className="mt-1 text-xs text-gray-500">{changeSetCounts(cs).join(' · ')}</p>
                 </button>
-                {cs.request_id && (
+                {cs.request_id && cs.status !== 'withdrawn' && (
                   <div className="px-4 pb-2 text-xs">
                     <Link to={`/requests/${cs.request_id}`} className="text-primary hover:underline">
                       Open the approval request

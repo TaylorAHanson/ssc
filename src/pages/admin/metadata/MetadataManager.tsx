@@ -11,12 +11,13 @@ import { BrowsePage } from '../../../components/admin/metadata/BrowsePage';
 import { ChangeSetDrawer } from '../../../components/admin/metadata/ChangeSetDrawer';
 import { DatasetPage } from '../../../components/admin/metadata/DatasetPage';
 import { DatasetsPage } from '../../../components/admin/metadata/DatasetsPage';
+import { DomainsPage } from '../../../components/admin/metadata/DomainsPage';
 import { MetadataContext, type MetadataContextValue } from '../../../components/admin/metadata/context';
 import { errorMessage } from '../../../lib/errors';
 import { HistoryPage } from '../../../components/admin/metadata/HistoryPage';
 import { CircuitBreakerBanner } from '../../../components/admin/metadata/ModeBanner';
 import { ObjectPage } from '../../../components/admin/metadata/ObjectPage';
-import { METADATA_BASE, adminPath, datasetsPath, historyPath, objectPath } from '../../../components/admin/metadata/paths';
+import { METADATA_BASE, adminPath, datasetsPath, domainsPath, historyPath, objectPath } from '../../../components/admin/metadata/paths';
 import { RevertDialog } from '../../../components/admin/metadata/RevertDialog';
 import { RunDrawer } from '../../../components/admin/metadata/RunDrawer';
 import { UnsavedBar } from '../../../components/admin/metadata/UnsavedBar';
@@ -127,6 +128,7 @@ export function MetadataManager() {
           <Route path="browse/:catalog/:schema/:table" element={<ObjectPage />} />
           <Route path="datasets" element={<DatasetsPage />} />
           <Route path="datasets/:dataset" element={<DatasetPage key={location.pathname} />} />
+          <Route path="domains" element={<DomainsPage />} />
           <Route path="history" element={<HistoryPage />} />
           <Route
             path="admin"
@@ -181,7 +183,7 @@ export function MetadataManager() {
 function NavItem({ to, children, end = true, matchBrowse }: { to: string; children: ReactNode; end?: boolean; matchBrowse?: boolean }) {
   const location = useLocation();
   const browseActive =
-    matchBrowse && (location.pathname === METADATA_BASE || location.pathname.startsWith(`${METADATA_BASE}/browse`) || location.pathname.startsWith(datasetsPath));
+    matchBrowse && (location.pathname === METADATA_BASE || location.pathname.startsWith(`${METADATA_BASE}/browse`) || location.pathname.startsWith(datasetsPath) || location.pathname.startsWith(domainsPath));
   return (
     <NavLink
       to={to}

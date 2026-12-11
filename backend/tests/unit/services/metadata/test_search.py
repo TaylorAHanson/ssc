@@ -685,3 +685,52 @@ def test_no_scope_refuses_search(world, fakes):
 
     with pytest.raises(Forbidden, match="data owners"):
         search(world, SearchQuery(), ALICE)
+
+
+# --- Domains ---------------------------------------------------------------------------
+
+
+def _domains(db_session, monkeypatch):
+    from app.services.metadata import domains as domains_
+    from app.services.metadata.types import DomainTag
+
+    monkeypatch.setattr(domains_, "domain_tags", lambda db: [
+        DomainTag(key="Sales", kind="domain", name="Sales"),
+        DomainTag(key="Sales/CRM", kind="subdomain", name="CRM", parent_key="Sales"),
+        DomainTag(key="Finance", kind="domain", name="Finance"),
+    ])
+    db = db_session
+    # Tagged itself (managed), with a dataset.
+    _obj(db, "sales_dev.crm.customers", tags={"Sales/CRM": None, "dataset": "crm"}, drift=datetime(2026, 3, 3))
+    # Through its schema (unmanaged schema tag, unmanaged table).
+    _snap(db, "sales_prd.crm", tags={"Sales/CRM": None})
+    _snap(db, "sales_prd.crm.orders", tags={"data_set": "orders"})
+    _snap(db, "sales_prd.other.misc")
+    # Through its catalog (managed catalog tag, managed table).
+    _obj(db, "fin_dev", tags={"Finance": None})
+    _obj(db, "fin_dev.gl.entries")
+    _obj(db, "fin_dev.gl.entries", "amount", tags={"Sales": None})
+    _obj(db, "fin_dev.gl.gone", status="deleted")
+    db.flush()
+    return db
+
+
+def test_domains_count_tables_tagged_directly_or_through_their_schema_or_catalog(db_session, fakes, monkeypatch):
+    db = _domains(db_session, monkeypatch)
+
+    found = {d.key: d for d in search_mod.list_domains(db)}
+
+    crm = found["Sales/CRM"]
+    assert (crm.table_count, crm.catalogs, crm.datasets) == (2, ["sales_dev", "sales_prd"], ["crm", "orders"])
+    assert crm.out_of_sync_count == 1
+    assert crm.tables == ["sales_dev.crm.customers", "sales_prd.crm.orders"]
+    # A subdomain's tables are in its parent domain too; a column's tag doesn't count.
+    assert found["Sales"].table_count == 2
+    assert (found["Finance"].table_count, found["Finance"].tables) == (1, ["fin_dev.gl.entries"])
+
+
+def test_domains_are_empty_until_a_sync_has_cached_them(db_session, fakes, monkeypatch):
+    from app.services.metadata import domains as domains_
+
+    monkeypatch.setattr(domains_, "domain_tags", lambda db: [])
+    assert search_mod.list_domains(db_session) == []

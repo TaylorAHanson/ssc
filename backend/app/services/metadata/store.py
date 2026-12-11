@@ -29,7 +29,7 @@ from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional, Seque
 from pydantic import BaseModel
 from sqlalchemy import delete, func, insert, or_, select, update
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from app.db.metadata import (
     EVENT_COMMENT_CLEAR,
@@ -867,6 +867,17 @@ def list_change_sets(
     page = max(int(page or 1), 1)
     page_size = min(max(int(page_size or 50), 1), 500)
     query = db.query(MetadataChangeSetModel).populate_existing()
+    # A change that waited for approval leaves an empty idempotency record linked to its request; once the
+    # approved change is recorded (its own change set), that record only repeats it, so it's left out.
+    recorded = aliased(MetadataChangeSetModel)
+    has_events = select(MetadataEventModel.id).where(MetadataEventModel.change_set_id == MetadataChangeSetModel.id)
+    recorded_elsewhere = (
+        select(recorded.id)
+        .where(recorded.request_id == MetadataChangeSetModel.request_id, recorded.id != MetadataChangeSetModel.id,
+               select(MetadataEventModel.id).where(MetadataEventModel.change_set_id == recorded.id).exists())
+    )
+    query = query.filter(or_(MetadataChangeSetModel.request_id.is_(None), has_events.exists(),
+                             ~recorded_elsewhere.exists()))
     visible = authz.browse_clause(browse, fqn=_OBJECTS.c.fqn_key, name_parts=(
         _OBJECTS.c.catalog, _OBJECTS.c.schema_name, _OBJECTS.c.object_name)) if browse is not None else None
     if visible is not None:

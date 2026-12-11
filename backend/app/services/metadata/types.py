@@ -483,6 +483,12 @@ class ChangeEvent(BaseModel):
     created_at: Optional[datetime] = None
 
 
+# waiting_approval / withdrawn / rejected / approval_failed: filed for approval, nothing written yet (or ever).
+# applied / syncing / report_only / failed: written here; how far its objects have got into Unity Catalog.
+ChangeSetStatus = Literal["waiting_approval", "withdrawn", "rejected", "approval_failed",
+                          "applied", "syncing", "report_only", "failed"]
+
+
 class ChangeSet(BaseModel):
     id: str
     actor: str
@@ -496,6 +502,10 @@ class ChangeSet(BaseModel):
     summary: Dict[str, Any] = Field(default_factory=dict)
     created_at: Optional[datetime] = None
     events: List[ChangeEvent] = Field(default_factory=list)
+    # Set on History lists only (see history.py): where the change has got to, and per-object counts
+    # behind it ({"applied": n, "syncing": n, "report_only": n, "failed": n}).
+    status: Optional[ChangeSetStatus] = None
+    sync: Dict[str, int] = Field(default_factory=dict)
 
 
 class ChangeSetPage(BaseModel):
@@ -734,6 +744,22 @@ class DatasetSummary(BaseModel):
     catalogs: List[str] = Field(default_factory=list)
     # Of table_count: managed objects whose Unity Catalog state differs from the desired one.
     out_of_sync_count: int = 0
+
+
+class DomainSummary(BaseModel):
+    """A Discover domain or subdomain with the tables and views in it, directly or through their schema or catalog."""
+    key: str
+    kind: Literal["domain", "subdomain"]
+    name: str
+    parent_key: Optional[str] = None
+    table_count: int = 0
+    catalogs: List[str] = Field(default_factory=list)
+    # Dataset tag values of its tables, sorted.
+    datasets: List[str] = Field(default_factory=list)
+    # Of table_count: managed objects whose Unity Catalog state differs from the desired one.
+    out_of_sync_count: int = 0
+    # The first DOMAIN_TABLE_LIMIT table names, sorted; table_count says how many there are.
+    tables: List[str] = Field(default_factory=list)
 
 
 class SearchResult(BaseModel):

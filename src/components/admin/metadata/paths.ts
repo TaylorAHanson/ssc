@@ -19,5 +19,7 @@ export function objectPath(name: string, column?: string | null): string {
 export const datasetsPath = `${METADATA_BASE}/datasets`;
 export const datasetPath = (name: string): string => `${datasetsPath}/${enc(name)}`;
 
+export const domainsPath = `${METADATA_BASE}/domains`;
+
 export const historyPath = `${METADATA_BASE}/history`;
 export const adminPath = `${METADATA_BASE}/admin`;

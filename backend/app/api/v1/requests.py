@@ -781,6 +781,18 @@ def delete_request(
     if not current_user.can("requests.view_all") and request.requester_email != current_user.email:
         raise HTTPException(status_code=403, detail="Not authorized to delete this request")
 
+    from app.services.metadata import requests as metadata_requests
+
+    if request.type == metadata_requests.WORKFLOW_ID:
+        # Withdraw the waiting change on the Metadata Manager side; an already-saved change can't be
+        # undone by deleting its request, so that delete is refused.
+        from app.services.metadata.errors import MetadataError
+
+        try:
+            metadata_requests.withdraw(db, request)
+        except MetadataError as exc:
+            raise HTTPException(status_code=409, detail=exc.message) from None
+
     # Explicitly clear the run's joined findings. The DB-level FK cascades on
     # Postgres, but SQLite (local dev) doesn't enforce it by default, so do it
     # here to avoid orphaned rows regardless of dialect.

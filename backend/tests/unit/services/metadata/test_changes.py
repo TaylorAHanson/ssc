@@ -4,6 +4,7 @@ Other workstreams' modules are replaced with small fakes (``Fakes``) so these te
 only exercise the change service and the store underneath it.
 """
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import create_engine
@@ -837,6 +838,30 @@ def test_a_submit_that_loses_the_idempotency_race_files_nothing_and_replays(db, 
 
     assert (again.replayed, again.request_id) == (True, first.request_id)
     assert len(fakes.filed) == 1 and change_set_count(db) == 1
+
+
+def test_withdrawing_a_waiting_request_tells_a_retry_it_was_withdrawn(db, fakes):
+    fakes.sensitive = {"pii"}
+    first = submit(db, op("set_tags", tags={"pii": None}), idempotency_key="k5")
+
+    requests.withdraw(db, SimpleNamespace(id=first.request_id))
+    db.commit()
+    again = submit(db, op("set_tags", tags={"pii": None}), idempotency_key="k5")
+
+    assert (again.replayed, again.status, again.request_id) == (True, "rejected", None)
+    assert "Withdrawn" in again.message
+    assert len(fakes.filed) == 1 and desired(db) is None
+
+
+def test_a_recorded_request_cant_be_withdrawn(db, fakes):
+    fakes.sensitive = {"pii"}
+    filed = submit(db, op("set_tags", tags={"pii": None}), idempotency_key="k6")
+    prepared = {"items": [d.model_dump(mode="json") for d in filed.preview.items]}
+    changes.record_prepared(db, request_id=filed.request_id, prepared=prepared, requester=JANE, approver=None)
+
+    with pytest.raises(errors.MetadataError, match="already approved and saved"):
+        requests.withdraw(db, SimpleNamespace(id=filed.request_id))
+    assert desired(db).tags == {"pii": None}
 
 
 def test_a_failed_filing_releases_the_idempotency_key(db, fakes, monkeypatch):

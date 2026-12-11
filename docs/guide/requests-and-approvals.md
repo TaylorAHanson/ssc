@@ -46,7 +46,10 @@ the title, the request ID (click it to copy), the workflow, the status, and
 how long ago it was submitted and last updated. When a request is waiting on
 someone, the status column says who, for example "Waiting on Data Owner".
 Click a row, or its eye icon, to open the details. The bin icon deletes the
-request.
+request. Deleting a Metadata Manager change that's still waiting for approval
+withdraws it, so nothing is changed. One that was already approved and saved
+can't be deleted; undo it from Metadata Manager's History instead (see
+[Metadata Manager](admin/metadata-manager.md#history)).
 
 ### Find a request
 

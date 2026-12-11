@@ -1,8 +1,8 @@
 import { Bot, Cog, User } from 'lucide-react';
 import { Badge, type Tone } from '../../rbac/ui';
-import type { ActorType, ApplyStatus, ObjectState, ObjectSummary, PlanStatus, RunStatus } from '../../../types/metadata';
+import type { ActorType, ApplyStatus, ChangeSet, ChangeSetStatus, ObjectState, ObjectSummary, PlanStatus, RunStatus } from '../../../types/metadata';
 import { useMetadata } from './context';
-import { ACTOR_TYPE_LABELS, reportOnlyNote, sourceLabel, syncsObject, type Outcome } from './format';
+import { ACTOR_TYPE_LABELS, plural, reportOnlyNote, sourceLabel, syncsObject, type Outcome } from './format';
 
 const ACTOR_ICONS = { user: User, service_principal: Bot, system: Cog };
 
@@ -129,4 +129,36 @@ const OUTCOME: Record<Outcome, { tone: Tone; label: string }> = {
 
 export function OutcomeBadge({ outcome }: { outcome: Outcome }) {
   return <Badge tone={OUTCOME[outcome].tone}>{OUTCOME[outcome].label}</Badge>;
+}
+
+const CHANGE_STATUS: Record<ChangeSetStatus, { tone: Tone; label: string; title: string }> = {
+  waiting_approval: { tone: 'amber', label: 'Waiting for approval', title: 'Nothing is saved until the request is approved.' },
+  withdrawn: { tone: 'gray', label: 'Withdrawn', title: 'The approval request was deleted before it was approved, so nothing was changed.' },
+  rejected: { tone: 'red', label: 'Rejected', title: 'The approval request was rejected, so nothing was changed.' },
+  approval_failed: { tone: 'red', label: 'Not saved', title: 'The request ended without the change being saved. Open the request to see why.' },
+  applied: { tone: 'green', label: 'Applied', title: 'Unity Catalog has this change.' },
+  syncing: { tone: 'blue', label: 'Waiting to sync', title: 'Saved here; Unity Catalog is updated in the background.' },
+  report_only: { tone: 'blue', label: 'Report only', title: 'Saved here only.' },
+  failed: { tone: 'red', label: 'Couldn’t update Unity Catalog', title: 'Writing this change to Unity Catalog failed for some objects. Open it to see which.' },
+};
+
+const SYNC_WORDS: [keyof NonNullable<ChangeSet['sync']>, string][] = [
+  ['applied', 'in Unity Catalog'],
+  ['syncing', 'waiting to sync'],
+  ['report_only', 'saved here only'],
+  ['failed', 'couldn’t be updated'],
+];
+
+/** Where a change on the History list has got to: waiting for approval, withdrawn, applied, report only… */
+export function ChangeStatusBadge({ cs }: { cs: Pick<ChangeSet, 'status' | 'sync'> }) {
+  const { config } = useMetadata();
+  if (!cs.status) return null;
+  const info = CHANGE_STATUS[cs.status];
+  const counts = SYNC_WORDS.filter(([k]) => cs.sync?.[k]).map(([k, words]) => `${plural(cs.sync?.[k] ?? 0, 'object')} ${words}`);
+  const note = cs.status === 'report_only' ? `${info.title} ${reportOnlyNote(config)}` : info.title;
+  return (
+    <Badge tone={info.tone} title={counts.length > 1 ? `${note} ${counts.join(', ')}.` : note}>
+      {info.label}
+    </Badge>
+  );
 }

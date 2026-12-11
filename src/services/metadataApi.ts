@@ -9,6 +9,7 @@ import type {
   ChangeSetPage,
   ChangeSource,
   DatasetSummary,
+  DomainSummary,
   DescribeRequest,
   DescribeResult,
   DomainTag,
@@ -166,6 +167,11 @@ export async function listDomainTags(): Promise<DomainTag[]> {
   return call('/domains');
 }
 
+/** GET /domains/summary */
+export async function listDomainSummaries(): Promise<DomainSummary[]> {
+  return call('/domains/summary');
+}
+
 /** GET /datasets */
 export async function listDatasets(): Promise<DatasetSummary[]> {
   return call('/datasets');
@@ -311,6 +317,7 @@ export const metadataApi = {
   getObject,
   listKeys,
   listDomainTags,
+  listDomainSummaries,
   describeObject,
   previewChange,
   submitChange,
