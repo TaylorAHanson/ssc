@@ -4108,6 +4108,9 @@ export interface ImportReport {
   updated: string[];
   skipped: string[];
   pruned?: string[];
+  /** Workflows whose on/off switch the import changed to match the bundle. */
+  turned_off?: string[];
+  turned_on?: string[];
   errors: { key: string | null; error: string }[];
 }
 

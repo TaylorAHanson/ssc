@@ -86,7 +86,8 @@ export function ImportWorkflowsModal({ onImported, onClose, locked }: Props) {
             Workflows are matched by key.{' '}
             {locked
               ? 'This environment is locked, so import is the promotion path — bundles import as published.'
-              : 'Imported as drafts by default — review and dry-run them here before publishing.'}
+              : 'Imported as drafts by default — review and dry-run them here before publishing.'}{' '}
+            Each workflow's on/off switch is copied too, so one turned off in the source is turned off here.
           </p>
 
           <div className="flex items-center gap-2">
@@ -176,6 +177,17 @@ export function ImportWorkflowsModal({ onImported, onClose, locked }: Props) {
               {report.pruned && report.pruned.length > 0 && (
                 <div className="px-3 py-1.5 text-red-700">
                   Deleted: {report.pruned.join(', ')}
+                </div>
+              )}
+              {report.turned_off && report.turned_off.length > 0 && (
+                <div className="px-3 py-1.5 text-amber-700">
+                  Turned off, as in the bundle: {report.turned_off.join(', ')}
+                </div>
+              )}
+              {report.turned_on && report.turned_on.length > 0 && (
+                <div className="px-3 py-1.5 text-amber-700">
+                  Turned back on, as in the bundle: {report.turned_on.join(', ')}. Turn any off again here if they
+                  were switched off in this environment on purpose.
                 </div>
               )}
               {report.errors.length > 0 && (

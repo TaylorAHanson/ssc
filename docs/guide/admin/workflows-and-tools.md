@@ -70,6 +70,13 @@ authoring: Workflow Studio shows a banner, and the only way to change
 workflows there is to import ones you've built and tested elsewhere. You can
 still turn individual workflows on or off.
 
+An import copies each workflow's on/off switch too, so a workflow turned off in
+the source environment is turned off where you import it, and one turned on is
+turned on. The import result lists every workflow whose switch it changed. If
+you turned one off here on purpose, for example to stop it in production, check
+that list and turn it off again. A file exported before this change has no
+switches and leaves them as they are.
+
 The [Workflow administration](../../PLATFORM_ADMINISTRATION.md) reference covers
 the authoring loop, versioning and environment promotion in more depth.
 

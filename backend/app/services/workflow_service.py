@@ -543,6 +543,8 @@ class WorkflowService:
 
         Bundles are keyed by ``key`` (no ids/status/version), so they import
         cleanly into another environment for the dev -> staging -> prod flow.
+        Each entry carries its on/off switch (``disabled``) too, so a workflow
+        turned off in the source is turned off where it's imported.
         """
         from datetime import datetime as _dt
 
@@ -556,7 +558,7 @@ class WorkflowService:
             "format": BUNDLE_FORMAT,
             "exported_at": _dt.utcnow().isoformat(),
             "workflows": [
-                {"key": s.key, **{f: getattr(s, f) for f in _BODY_FIELDS}}
+                {"key": s.key, **{f: getattr(s, f) for f in _BODY_FIELDS}, "disabled": bool(s.disabled)}
                 for s in workflows
             ],
         }
@@ -584,6 +586,11 @@ class WorkflowService:
         export contains all surviving workflows (seeds included), so only the ones
         actually deleted in the source env are removed here.
         Destructive, so it is opt-in and surfaced with a confirmation in the UI.
+
+        An entry's ``disabled`` switch is applied too, so the target matches the
+        source; every workflow whose switch this changes is listed under
+        ``turned_off`` / ``turned_on``. Bundles exported before the switch was
+        included have no ``disabled`` and leave the target's switch as it is.
         """
         from app.workflows.spec_loader import SpecError, validate_spec_dict
 
@@ -595,7 +602,8 @@ class WorkflowService:
         if as_status not in ("draft", "published"):
             raise ValueError("as_status must be 'draft' or 'published'")
 
-        report: Dict[str, Any] = {"created": [], "updated": [], "skipped": [], "errors": [], "pruned": []}
+        report: Dict[str, Any] = {"created": [], "updated": [], "skipped": [], "errors": [], "pruned": [],
+                                  "turned_off": [], "turned_on": []}
         bundle_keys: set = set()
         for entry in entries:
             key = (entry or {}).get("key")
@@ -612,6 +620,10 @@ class WorkflowService:
                 continue
 
             body = {f: entry.get(f) for f in _BODY_FIELDS}
+            raw_disabled = entry.get("disabled")
+            if raw_disabled is not None and not isinstance(raw_disabled, bool):
+                report["errors"].append({"key": key, "error": "'disabled' must be true or false"})
+                continue
             # An imported key is deliberately present — revive it by clearing any
             # tombstone so it's treated normally (and re-seeds if it's a catalog key).
             WorkflowService._clear_tombstone(db, key)
@@ -623,6 +635,9 @@ class WorkflowService:
                 for col in _BODY_FIELDS:
                     setattr(existing, col, body.get(col))
                 existing.status = as_status
+                if raw_disabled is not None and bool(existing.disabled) != raw_disabled:
+                    existing.disabled = raw_disabled
+                    report["turned_off" if raw_disabled else "turned_on"].append(key)
                 # Never let an import persist a graph with blank instructions.
                 existing.instructions_markdown = WorkflowService._synced_instructions(
                     existing.instructions_markdown, existing.graph_spec,
@@ -647,10 +662,13 @@ class WorkflowService:
                     graph_spec=body.get("graph_spec"),
                     request_type=body.get("request_type"),
                     status=as_status,
+                    disabled=bool(raw_disabled),
                     source="import",
                     created_by=created_by,
                 ))
                 report["created"].append(key)
+                if raw_disabled:
+                    report["turned_off"].append(key)
 
         if prune and bundle_keys:
             # Delete every workflow the bundle no longer contains so a source-env

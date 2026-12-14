@@ -419,3 +419,58 @@ def test_effective_spec_prefers_published_db_graph(db_session):
     assert spec == override
     # ...and the training derivation now follows the published override.
     assert WorkflowService.spec_requires_training(db_session, "workspace_access") is True
+
+
+def _switch_bundle(entries):
+    from app.services.workflow_service import BUNDLE_FORMAT
+
+    return {"format": BUNDLE_FORMAT, "workflows": entries}
+
+
+def test_export_carries_the_on_off_switch(db_session):
+    on = WorkflowService.create(db_session, key="wf_on", name="On", status="published")
+    off = WorkflowService.create(db_session, key="wf_off", name="Off", status="published")
+    off.disabled = True
+    db_session.commit()
+
+    exported = {e["key"]: e for e in WorkflowService.export_bundle(db_session, ids=[on.id, off.id])["workflows"]}
+
+    assert (exported["wf_on"]["disabled"], exported["wf_off"]["disabled"]) == (False, True)
+
+
+def test_import_applies_the_switch_and_reports_each_change(db_session):
+    a = WorkflowService.create(db_session, key="wf_a", name="A", status="published")
+    b = WorkflowService.create(db_session, key="wf_b", name="B", status="published")
+    b.disabled = True
+    db_session.commit()
+
+    report = WorkflowService.import_bundle(db_session, _switch_bundle([
+        {"key": "wf_a", "name": "A", "disabled": True},
+        {"key": "wf_b", "name": "B", "disabled": False},
+        {"key": "wf_new", "name": "New", "disabled": True},
+    ]), as_status="published")
+
+    assert WorkflowService.get_by_key(db_session, "wf_a").disabled is True
+    assert WorkflowService.get_by_key(db_session, "wf_b").disabled is False
+    assert WorkflowService.get_by_key(db_session, "wf_new").disabled is True
+    assert sorted(report["turned_off"]) == ["wf_a", "wf_new"] and report["turned_on"] == ["wf_b"]
+    assert a.id  # unchanged rows keep their ids
+
+
+def test_an_older_bundle_without_the_switch_leaves_it_alone(db_session):
+    wf = WorkflowService.create(db_session, key="wf_old", name="Old", status="published")
+    wf.disabled = True
+    db_session.commit()
+
+    report = WorkflowService.import_bundle(db_session, _switch_bundle([{"key": "wf_old", "name": "Old"}]),
+                                           as_status="published")
+
+    assert WorkflowService.get_by_key(db_session, "wf_old").disabled is True
+    assert report["turned_off"] == [] and report["turned_on"] == []
+
+
+def test_a_switch_that_isnt_true_or_false_is_refused_for_that_workflow(db_session):
+    report = WorkflowService.import_bundle(db_session, _switch_bundle([{"key": "wf_bad", "name": "Bad",
+                                                                         "disabled": "yes"}]))
+    assert report["errors"] == [{"key": "wf_bad", "error": "'disabled' must be true or false"}]
+    assert WorkflowService.get_by_key(db_session, "wf_bad") is None
