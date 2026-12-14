@@ -562,7 +562,8 @@ EDITABLE_FIELDS: List[Dict[str, Any]] = [
              "principal. Applies to the next scan."},
     {"group": "OmniGuard", "section": "Alerts & digest", "key": "GOVERNANCE_EMAIL_GROUP",
      "label": "Governance admin recipients", "type": "string",
-     "help": "Who receives OmniGuard alerts + the daily digest. Comma-separate multiple addresses. Also the "
+     "help": "Who receives OmniGuard alerts + the daily digest. Separate multiple addresses with commas or "
+             "semicolons. Also the "
              "default recipient for workflow notification steps that don't name one."},
     {"group": "OmniGuard", "section": "Alerts & digest", "key": "GOVERNANCE_CONTACT",
      "label": "Governance contact (for enforcement emails)", "type": "string",
@@ -582,6 +583,13 @@ EDITABLE_FIELDS: List[Dict[str, Any]] = [
     {"group": "OmniGuard", "section": "Schedule", "key": "ENFORCEMENT_SENTINEL_STALE_MINUTES",
      "label": "Stale-run threshold (min)", "type": "int", "min": 1, "requires": ["features.sentinel"],
      "help": "A stuck OmniGuard run older than this no longer blocks the schedule."},
+    {"group": "OmniGuard", "section": "Retention", "key": "ENFORCEMENT_SENTINEL_RETENTION_DAYS",
+     "label": "Keep scan results (days)", "type": "int", "min": 0, "requires": ["features.sentinel"],
+     "help": "Scan runs older than this are deleted, with their findings, enforcement audit rows and "
+             "workflow checkpoints. Checked hourly; a large backlog is cleared over a few hours. 0 (the "
+             "default) keeps every run. The newest completed run and any run still in progress are always "
+             "kept. Deleted rows free space for new scans; the database files only shrink after a "
+             "VACUUM FULL."},
     {"group": "OmniGuard", "section": "Scanning", "key": "SENTINEL_SCAN_CONCURRENCY",
      "label": "Scan concurrency", "type": "int", "min": 1, "requires": ["features.sentinel"],
      "help": "Max concurrent units of work WITHIN one workspace scan (resource "

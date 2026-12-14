@@ -129,30 +129,19 @@ async def send_digest_now(
 
 
 def _delete_sentinel_runs(db: Session, ids: list[str]) -> int:
-    """Delete a set of runs + all their dependent rows in one transaction.
+    """Delete a set of runs + all their dependent rows in one transaction, then their checkpoints.
 
-    Bulk-deletes ``sentinel_findings`` and ``enforcement_audit`` explicitly
-    rather than relying on a DB-level ``ON DELETE CASCADE``: this schema
-    evolves via ``db/migrate.py`` (no Alembic), so the cascade declared on
-    the model may not exist on the live FK constraint for tables created
-    before it was added — leaving the parent delete to fail with a foreign
-    key violation. ``approvals``/``events``/``failures`` still cascade via
-    their ORM relationships. Raises on failure so the caller can retry.
+    Every dependent table is deleted explicitly rather than relying on a
+    DB-level ``ON DELETE CASCADE``: this schema evolves via ``db/migrate.py``
+    (no Alembic), so a cascade declared on a model may not exist on the live
+    FK constraint for tables created before it was added. The workflow
+    checkpoints (keyed by run id) go too, best effort, so a deleted run leaves
+    nothing behind. Raises on failure so the caller can retry.
     """
-    from app.db.enforcement_audit import EnforcementAuditModel
-    from app.db.sentinel_finding import SentinelFindingModel
+    from app.services import sentinel_retention
 
-    for model in (SentinelFindingModel, EnforcementAuditModel):
-        db.query(model).filter(model.request_id.in_(ids)).delete(
-            synchronize_session=False
-        )
-    n = 0
-    for rid in ids:
-        obj = db.get(RequestModel, rid)
-        if obj is not None:
-            db.delete(obj)
-            n += 1
-    db.commit()
+    n = sentinel_retention.delete_runs(db, ids).get("runs", 0)
+    sentinel_retention.delete_checkpoints_now(ids)
     return n
 
 

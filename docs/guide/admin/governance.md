@@ -31,6 +31,15 @@ under **Data Certification → Data certification workspace**.
   bin icon on a row deletes that run, which also stops a scan that's still in
   progress. **Clear old runs** removes older history in bulk. Both are for
   Super, Application and Ops Admins.
+- **Keep scan results (days)**, under **Admin → Settings → OmniGuard →
+  Retention**, deletes old scans automatically. Scans run every 30 minutes by
+  default and each keeps every finding, so the history can grow large. Set it to
+  the number of days to keep, for example 30. Every hour, scans older than that
+  are deleted with their findings, enforcement audit rows and saved workflow
+  state. The newest completed scan and any scan still running are always kept.
+  0, the default, keeps everything. The first cleanup of a large history runs
+  over a few hours. The space is reused for new scans, but the database only
+  gets smaller on disk after a database admin runs `VACUUM FULL`.
 
 Ops Admins see the runs and their reports, but not **Run Scan**, **Email
 Digest**, **Advanced options** or the enforcement actions, which need the

@@ -30,6 +30,7 @@ from app.workers.tasks.sync_calendar import sync_calendar_task
 from app.workers.tasks.sync_data_assets import sync_data_assets_task
 from app.workers.tasks.sync_contracts import sync_contracts_task
 from app.workers.tasks.user_context_maintenance import user_context_maintenance_task
+from app.workers.tasks.sentinel_retention import sentinel_retention_task
 import traceback
 
 logger = logging.getLogger(__name__)
@@ -457,6 +458,8 @@ async def start_poller():
             # for the same reason as _detached_tasks below: asyncio keeps only a
             # weak one, and a GC'd task dies silently mid-run.
             _spawn_background(user_context_maintenance_task(), "user_context_maintenance")
+            # OmniGuard scan retention: hourly, bounded, off unless a retention period is set.
+            _spawn_background(sentinel_retention_task(), "sentinel_retention")
 
             await process_open_requests()
             await process_scheduled_reports()

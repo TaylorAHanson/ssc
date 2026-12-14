@@ -700,6 +700,9 @@ class Settings(BaseSettings):
     # expired AND that hasn't been updated within this many minutes is treated as
     # stale and no longer blocks new scheduled runs.
     ENFORCEMENT_SENTINEL_STALE_MINUTES: int = int(os.getenv("ENFORCEMENT_SENTINEL_STALE_MINUTES", "45"))
+    # Delete OmniGuard scan runs (with their findings, audit rows and checkpoints) older than this many
+    # days; 0 keeps every run. See app.services.sentinel_retention.
+    ENFORCEMENT_SENTINEL_RETENTION_DAYS: int = int(os.getenv("ENFORCEMENT_SENTINEL_RETENTION_DAYS", "0"))
     # Governance digest: HIGH-severity violations email governance admins
     # immediately (on transition); everything else is rolled into a once-per-day
     # digest. The digest is "anchored" — it goes out on the first sentinel run at or
