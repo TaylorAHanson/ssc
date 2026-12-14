@@ -179,6 +179,8 @@ export interface RbacSheetInfo {
   export_path: string;
   editable: boolean;
   options?: Partial<RbacSheetOptions>;
+  /** Active rules of this sheet's environment stored under an old sheet name (the sheet suffix changed). */
+  stranded?: { sheet: string; rows: number }[];
 }
 
 export interface RbacImportSheetSummary {

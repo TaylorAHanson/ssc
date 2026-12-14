@@ -311,7 +311,13 @@ refused and asks you to preview again.
 uses:
 
 - **Environments**: each environment's key, the names it goes by, its sheet
-  suffix (`Dev`, `Prd`, …), its export path, and its policy: whether
+  suffix (`Dev`, `Prd`, …), its export path, and its policy. The sheet suffix
+  is part of each sheet's name, and the rules stay under the name they were
+  imported with. So don't change it after the import, not even its case: the
+  environment's sheets would look empty and their CSV file names would change.
+  If it does change, the Rules tab says where the rules are, and the export
+  refuses to write those sheets empty until you set the suffix back. The policy
+  covers whether
   self-service requests are allowed, whether write privileges and service
   principals are, and whether direct edits need a second approver
   (**Two-person rule**). **Workspaces** and **Catalogs** (comma-separated)

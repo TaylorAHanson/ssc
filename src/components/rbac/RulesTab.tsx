@@ -130,7 +130,17 @@ export function RulesTab({ permissions, sheetName, onSheetChange, staged, setSta
       </EmptyState>
     );
   }
-  if (sheets.every((s) => s.row_count === 0) && rules && rules.length === 0 && staged.length === 0) {
+  const strandedNote = (stranded: { sheet: string; rows: number }[]) => (
+    <>
+      {stranded.map((x) => `${x.rows.toLocaleString()} under ${x.sheet}`).join(', ')}. An environment's sheet suffix in{' '}
+      <Link to={SETTINGS_PATH} className="text-accent hover:underline">Admin → Settings → Access Rules → Environments</Link>{' '}
+      no longer matches the name these rules were imported with. Set it back and they reappear here. Don't re-import the
+      workbook: that would replace every change made here since the import. Until then the export refuses to write this
+      sheet empty.
+    </>
+  );
+  const anyStranded = sheets.some((s) => (s.stranded ?? []).length > 0);
+  if (sheets.every((s) => s.row_count === 0) && rules && rules.length === 0 && staged.length === 0 && !anyStranded) {
     return (
       <EmptyState title="No rules yet">
         <p>The rules arrive with the one-time import of the RBAC workbook.</p>
@@ -160,6 +170,17 @@ export function RulesTab({ permissions, sheetName, onSheetChange, staged, setSta
           </span>
           {rulesState.loading && rules && <Spinner label="Refreshing…" className="text-xs" />}
         </div>
+      )}
+      {sheet && (sheet.stranded ?? []).length > 0 && (
+        <Notice kind="warn">
+          This sheet&apos;s rules are stored under another sheet name: {strandedNote(sheet.stranded ?? [])}
+        </Notice>
+      )}
+      {sheet && !(sheet.stranded ?? []).length && anyStranded && (
+        <Notice kind="warn">
+          Some sheets&apos; rules are stored under old sheet names, so those sheets look empty. Pick a sheet marked empty
+          to see where its rules are.
+        </Notice>
       )}
       {sheet && !sheet.editable && (
         <Notice kind="info">

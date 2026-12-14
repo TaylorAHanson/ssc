@@ -342,6 +342,12 @@ class SheetOptions(BaseModel):
     catalogs: List[str] = Field(default_factory=list)
 
 
+class StrandedSheet(BaseModel):
+    """Active rules of this sheet's plane and environment stored under a sheet name that isn't configured now."""
+    sheet: str
+    rows: int
+
+
 class SheetInfo(BaseModel):
     name: str
     plane: Plane
@@ -352,6 +358,8 @@ class SheetInfo(BaseModel):
     export_path: str = ""
     editable: bool = False
     options: SheetOptions = Field(default_factory=SheetOptions)
+    # Non-empty means the environment's sheet suffix changed after these rules were stored (see ledger.stranded_rules).
+    stranded: List[StrandedSheet] = Field(default_factory=list)
 
 
 # --- Import -------------------------------------------------------------------

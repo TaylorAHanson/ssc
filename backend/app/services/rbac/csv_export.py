@@ -69,6 +69,18 @@ TRIGGERS = ("schedule", "manual", "on_change")
 EXPORTED_FACT = "rbac_exported"
 BOM = b"\xef\xbb\xbf"
 NO_PATH = "No export path set"
+
+
+def _stranded_message(sheet: str, stranded: Dict[str, int], *, written: bool) -> str:
+    total = sum(stranded.values())
+    where = _join([f"{name} ({n:,})" for name, n in sorted(stranded.items())])
+    head = (f"{total:,} active rule(s) for this environment are stored under {where}, not {sheet}: the "
+            "environment's sheet suffix under Admin → Settings → Access Rules → Environments no longer matches "
+            "the name they were imported with.")
+    if written:
+        return f"{head} They were left out of this file. Restore the old suffix to export them."
+    return (f"{head} Not written, so the previous file isn't replaced by an empty one. Restore the old suffix "
+            "and export again.")
 LOCAL_PATH_REFUSED = "Local folders are only allowed in local development; use a /Volumes/ or /Workspace/ path."
 COMPARE_ROWS_CAP = 50
 
@@ -436,9 +448,12 @@ def _file_row(export_id: str, sheet: str, path: Optional[str], status: str, crea
 
 
 def _write_targets(db: Session, export_id: str, now: datetime) -> Tuple[List[RbacExportFileModel], List[str]]:
+    from app.services.rbac import ledger
+
     files: List[RbacExportFileModel] = []
     warnings: List[str] = []
     storage = _Storage()
+    stranded = ledger.stranded_rules(db)
     for key, label, path, sheets in layout.export_targets():
         if not sheets:
             continue
@@ -459,6 +474,14 @@ def _write_targets(db: Session, export_id: str, now: datetime) -> Tuple[List[Rba
             row = _file_row(export_id, sheet, f"{folder}/{sheet}.csv", "failed", now)
             try:
                 data, count = _render(db, sheet)
+                if count == 0 and stranded.get(sheet):
+                    # Empty only because the rules sit under an old sheet name: writing it would tell the
+                    # pipeline to drop every grant in this environment.
+                    row.error = _stranded_message(sheet, stranded[sheet], written=False)
+                    files.append(row)
+                    continue
+                if stranded.get(sheet):
+                    warnings.append(f"{sheet}: {_stranded_message(sheet, stranded[sheet], written=True)}")
                 row.sha256 = hashlib.sha256(data).hexdigest()
                 row.row_count = count
                 row.size_bytes = len(data)

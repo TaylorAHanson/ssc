@@ -894,3 +894,52 @@ def test_path_check_names_the_export_service_principal(monkeypatch, fake_sdk):
     monkeypatch.setattr(FakeFiles, "upload", lambda self, p, c, overwrite=False: None)
     ok = csv_export.test_path("metastore")
     assert ok.ok and ok.message.startswith('Service principal "rbac-writer" can write to')
+
+
+# --- Rules under an old sheet name (sheet suffix changed) -------------------------------
+
+
+def _lowercase_dev_suffix(monkeypatch):
+    envs = copy.deepcopy(settings.RBAC_ENVIRONMENTS)
+    for row in envs:
+        if row["key"] == "dev":
+            row["sheet_suffix"] = "dev"
+    monkeypatch.setattr(settings, "RBAC_ENVIRONMENTS", envs)
+
+
+def test_an_empty_sheet_whose_rules_sit_under_an_old_name_isnt_written(db_session, imported, tmp_path,
+                                                                        monkeypatch, dev_allowed):
+    from app.services.rbac import ledger
+
+    set_paths(monkeypatch, dev=str(tmp_path / "dev"))
+    _lowercase_dev_suffix(monkeypatch)
+
+    assert ledger.stranded_rules(db_session) == {
+        "UC_Securables_RBAC_dev": {uc_sheet("Dev"): 4},
+        "WS_Securables_RBAC_dev": {ws_sheet("Dev"): len(without_duplicates(imported[ws_sheet("Dev")]).rows) - 1},
+    }
+    run = csv_export.run_export(db_session, trigger="manual", actor="admin@example.com", force=True)
+
+    by_sheet = {f.sheet: f for f in run.files}
+    uc = by_sheet["UC_Securables_RBAC_dev"]
+    assert uc.status == "failed" and "Not written" in uc.error and uc_sheet("Dev") in uc.error
+    assert run.status == "failed"
+    assert not (tmp_path / "dev").exists() or not list((tmp_path / "dev").iterdir())
+
+
+def test_the_access_rules_page_says_where_the_rules_are(db_session, imported, monkeypatch):
+    from app.services.rbac import ledger
+
+    _lowercase_dev_suffix(monkeypatch)
+    infos = {s.name: s for s in ledger.sheet_infos(db_session, set())}
+
+    uc = infos["UC_Securables_RBAC_dev"]
+    assert uc.row_count == 0
+    assert [(x.sheet, x.rows) for x in uc.stranded] == [(uc_sheet("Dev"), 4)]
+    assert infos[uc_sheet("Tst")].stranded == []
+
+
+def test_with_matching_suffixes_nothing_is_stranded(db_session, imported):
+    from app.services.rbac import ledger
+
+    assert ledger.stranded_rules(db_session) == {}

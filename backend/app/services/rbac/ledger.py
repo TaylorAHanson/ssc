@@ -66,6 +66,7 @@ from app.models.rbac import (
     SecurableSuggestion,
     SheetColumn,
     SheetInfo,
+    StrandedSheet,
 )
 from app.services.rbac import audit, cells, inflight, layout, policy
 
@@ -320,6 +321,32 @@ def sheet_columns(db: Session, sheet: str) -> List[SheetColumn]:
     return _columns(spec, stored)
 
 
+def stranded_rules(db: Session) -> Dict[str, Dict[str, int]]:
+    """Active rules stored under a sheet name that isn't configured any more, by the sheet they belong to now.
+
+    ``{current sheet: {stored sheet: active rows}}``. A rule keeps the sheet name it
+    was imported or created under, so changing an environment's sheet suffix (say
+    ``Dev`` to ``dev``) leaves its rules under the old name: the Access Rules page
+    shows the renamed sheet empty and the export would write it empty. Matched to
+    the current sheet by plane and environment, which every rule also stores.
+    """
+    current = {spec.name for spec in layout.managed_sheets()}
+    rows = (
+        db.query(RbacRuleModel.sheet, RbacRuleModel.plane, RbacRuleModel.environment, func.count(RbacRuleModel.id))
+        .filter(RbacRuleModel.status == RULE_ACTIVE, RbacRuleModel.sheet.notin_(current))
+        .group_by(RbacRuleModel.sheet, RbacRuleModel.plane, RbacRuleModel.environment)
+        .all()
+    )
+    out: Dict[str, Dict[str, int]] = {}
+    for stored, plane, environment, count in rows:
+        spec = layout.sheet_for(plane, environment)
+        if spec is None:
+            continue
+        bucket = out.setdefault(spec.name, {})
+        bucket[stored] = bucket.get(stored, 0) + int(count)
+    return out
+
+
 def sheet_infos(db: Session, editable_planes: Set[str]) -> List[SheetInfo]:
     """Every managed sheet with its layout, active row count and export path."""
     counts = dict(
@@ -329,6 +356,7 @@ def sheet_infos(db: Session, editable_planes: Set[str]) -> List[SheetInfo]:
         .all()
     )
     stored = {s.name: s for s in db.query(RbacSheetModel).all()}
+    stranded = stranded_rules(db)
     editable = set(editable_planes or ())
     return [
         SheetInfo(
@@ -341,6 +369,7 @@ def sheet_infos(db: Session, editable_planes: Set[str]) -> List[SheetInfo]:
             export_path=spec.export_path,
             editable=spec.plane in editable,
             options=policy.sheet_options(spec),
+            stranded=[StrandedSheet(sheet=name, rows=n) for name, n in sorted(stranded.get(spec.name, {}).items())],
         )
         for spec in layout.managed_sheets()
     ]
