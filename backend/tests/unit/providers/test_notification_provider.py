@@ -99,3 +99,31 @@ def test_html_body_generation(provider):
     assert "req-123" in html
     assert "completed" in html
     assert "<!DOCTYPE html>" in html
+
+
+def test_split_recipients_takes_commas_semicolons_names_and_drops_repeats():
+    from app.providers.notifications.email import split_recipients
+
+    assert split_recipients("a@x.com, b@x.com; Team <c@x.com>,, A@x.com\n") == ["a@x.com", "b@x.com", "c@x.com"]
+    assert split_recipients("") == [] and split_recipients(None) == []
+    assert split_recipients("Doe, Jane <j@x.com>") == ["j@x.com"]
+
+
+@pytest.mark.asyncio
+async def test_ses_sends_a_comma_separated_list_as_separate_destinations():
+    mock_boto3 = MagicMock()
+    mock_ses_client = mock_boto3.Session.return_value.client.return_value
+    mock_ses_client.send_raw_email.return_value = {"MessageId": "msg-1"}
+
+    with patch("app.core.config.settings.NOTIFICATION_EMAIL_PROVIDER", "ses"), \
+         patch("app.core.config.settings.NOTIFICATION_EMAIL_SES_REGION", "us-east-1"), \
+         patch("app.core.config.settings.NOTIFICATION_EMAIL_SES_SOURCE", "source@databricks.com"), \
+         patch("app.core.config.Settings.get_ses_aws_credentials", return_value={}), \
+         patch.dict("sys.modules", {"boto3": mock_boto3}):
+        result = await NotificationProvider().send_email(
+            to="gov1@example.com, gov2@example.com; gov3@example.com", subject="S", body="B")
+
+    assert result is True
+    _, kwargs = mock_ses_client.send_raw_email.call_args
+    assert kwargs["Destinations"] == ["gov1@example.com", "gov2@example.com", "gov3@example.com"]
+    assert "To: gov1@example.com, gov2@example.com, gov3@example.com" in kwargs["RawMessage"]["Data"]

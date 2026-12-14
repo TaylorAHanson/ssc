@@ -1,10 +1,29 @@
 from abc import ABC, abstractmethod
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, List
 import logging
+import re
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
+from email.utils import parseaddr
 
 logger = logging.getLogger(__name__)
+
+
+def split_recipients(to: Optional[str]) -> List[str]:
+    """``"a@x.com, b@x.com; Team <c@x.com>"`` -> ``["a@x.com", "b@x.com", "c@x.com"]``.
+
+    Recipient settings are documented as comma-separated; semicolons (Outlook's
+    separator) work too. Blanks and repeats (case-insensitive) are dropped.
+    """
+    out: List[str] = []
+    seen = set()
+    for part in re.split(r"[,;\n]", to or ""):
+        addr = parseaddr(part.strip())[1].strip() if part.strip() else ""
+        # "Doe, Jane <j@x.com>" splits into "Doe" (no address, dropped) and "Jane <j@x.com>".
+        if "@" in addr and addr.lower() not in seen:
+            seen.add(addr.lower())
+            out.append(addr)
+    return out
 
 class BaseEmailProvider(ABC):
     """Base interface for email providers."""
@@ -45,9 +64,12 @@ class SMTPEmailProvider(BaseEmailProvider):
     async def send_email(self, to: str, subject: str, body: str, html_body: str, from_email: Optional[str] = None) -> bool:
         import smtplib
         
+        recipients = split_recipients(to)
+        if not recipients:
+            raise ValueError(f"No valid recipient address in {to!r}")
         msg = MIMEMultipart("alternative")
         msg['From'] = from_email or self.user or "noreply@databricks.com"
-        msg['To'] = to
+        msg['To'] = ", ".join(recipients)
         msg['Subject'] = subject
         
         part1 = MIMEText(body, 'plain')
@@ -64,7 +86,7 @@ class SMTPEmailProvider(BaseEmailProvider):
             if self.user and self.password:
                 server.login(self.user, self.password)
             
-            server.send_message(msg)
+            server.send_message(msg, to_addrs=recipients)
             
         return True
 
@@ -88,9 +110,12 @@ class SESEmailProvider(BaseEmailProvider):
         import boto3
         from app.core.config import settings
 
+        recipients = split_recipients(to)
+        if not recipients:
+            raise ValueError(f"No valid recipient address in {to!r}")
         msg = MIMEMultipart("alternative")
         msg["From"] = from_email
-        msg["To"] = to
+        msg["To"] = ", ".join(recipients)
         msg["Subject"] = subject
         msg.attach(MIMEText(body, "plain"))
         msg.attach(MIMEText(html_body, "html"))
@@ -113,7 +138,8 @@ class SESEmailProvider(BaseEmailProvider):
 
         response = client.send_raw_email(
             Source=from_email,
-            Destinations=[to],
+            # One entry per address: SES refuses a comma-separated string as a single destination.
+            Destinations=recipients,
             RawMessage={"Data": msg.as_string()},
         )
         return response.get("MessageId", "")
