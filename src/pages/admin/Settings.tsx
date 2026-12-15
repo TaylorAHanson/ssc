@@ -40,6 +40,7 @@ import { ServicePrincipalUsage } from '../../components/admin/ServicePrincipalUs
 import { WorkspaceAssignments } from '../../components/admin/WorkspaceAssignments';
 import { StringListField, CommunityLinksEditor, EmbeddedAppsEditor } from './catalogEditors';
 import { NavigationEditor } from './NavigationEditor';
+import { HtmlTemplateField } from '../../components/admin/HtmlTemplateField';
 import {
   LEGACY_DASHBOARDS_GROUP,
   SERVICE_PRINCIPALS_GROUP,
@@ -997,6 +998,13 @@ function FieldRow({
             </option>
           ))}
         </select>
+      ) : field.type === 'html' ? (
+        <HtmlTemplateField
+          value={String(value ?? '')}
+          onChange={onChange}
+          defaultValue={typeof field.default === 'string' ? field.default : undefined}
+          previewValues={field.preview_values}
+        />
       ) : field.type === 'textarea' ? (
         <textarea
           value={String(value ?? '')}

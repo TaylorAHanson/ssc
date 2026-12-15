@@ -42,6 +42,7 @@ File shape::
         needs_identity: false                   # true: needs the caller's own Databricks identity
         requires_workflows: [some_workflow]     # skipped (not failed) unless these are published
         requires_tools: [find_access]           # skipped (not failed) unless the role is given these tools
+        fixtures: [omniguard_notices]           # rows seeded while the case runs (eval/fixtures.py)
         enabled: true
 """
 from __future__ import annotations
@@ -111,6 +112,9 @@ class EvalCase:
     # not given them the case is skipped: an assistant that cannot call a tool has not
     # failed to use it.
     requires_tools: List[str] = field(default_factory=list)
+    # Rows seeded in the app's database while the case runs (``eval/fixtures.py``),
+    # for cases about records a fresh copy won't have, such as an OmniGuard notice.
+    fixtures: List[str] = field(default_factory=list)
     enabled: bool = True
     notes: str = ""
 
@@ -197,6 +201,18 @@ def _parse_tool_args(
     return parsed
 
 
+def _parse_fixtures(raw: Any, *, where: str) -> List[str]:
+    from app.agents.eval.fixtures import FIXTURES
+
+    names = [str(n) for n in _as_list(raw, where=where)]
+    unknown = [n for n in names if n not in FIXTURES]
+    if unknown:
+        raise LibraryError(
+            f"{where}: unknown fixture(s) {', '.join(unknown)}; known: {', '.join(sorted(FIXTURES))}"
+        )
+    return names
+
+
 def parse_suite(
     raw: Dict[str, Any],
     *,
@@ -266,6 +282,7 @@ def parse_suite(
                 needs_identity=bool(item.get("needs_identity", False)),
                 requires_workflows=[str(w) for w in _as_list(item.get("requires_workflows"), where=where)],
                 requires_tools=[str(t) for t in _as_list(item.get("requires_tools"), where=where)],
+                fixtures=_parse_fixtures(item.get("fixtures"), where=where),
                 enabled=bool(item.get("enabled", True)),
                 notes=str(item.get("notes") or ""),
             )

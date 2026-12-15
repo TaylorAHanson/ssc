@@ -171,6 +171,8 @@ def cmd_list(args: argparse.Namespace) -> int:
                 flags.append("needs workflow: " + ", ".join(case.requires_workflows))
             if case.requires_tools:
                 flags.append("needs tool: " + ", ".join(case.requires_tools))
+            if case.fixtures:
+                flags.append("seeds: " + ", ".join(case.fixtures))
             if not case.enabled:
                 flags.append("disabled")
             tags = f" [{', '.join(case.tags)}]" if case.tags else ""
@@ -183,6 +185,14 @@ def cmd_list(args: argparse.Namespace) -> int:
 def cmd_run(args: argparse.Namespace) -> int:
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
     _apply_runtime_settings()
+    # For this run only (after the saved settings), e.g. to compare models; the
+    # report records which model and effort it used.
+    from app.core.config import settings
+
+    if args.model:
+        settings.AI_GATEWAY_ENDPOINT = args.model
+    if args.reasoning_effort is not None:
+        settings.AGENT_LLM_REASONING_EFFORT = args.reasoning_effort
 
     suites = library.load_suites(overrides=_parse_vars(args.var))
     cases = library.select_cases(
@@ -297,6 +307,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="Run every case N times; the model varies between runs, so compare repeated runs with repeated runs",
     )
     p_run.add_argument("--timeout", type=int, default=runner.DEFAULT_TIMEOUT_SECONDS, help="Seconds per case")
+    p_run.add_argument("--model", help="AI Gateway model for this run (agent and judge), e.g. system.ai.claude-sonnet-5-5; default: the saved setting")
+    p_run.add_argument("--reasoning-effort", choices=["", "none", "low", "medium", "high"], default=None,
+                       help="Reasoning effort for this run; default: the saved setting")
     p_run.add_argument("--obo-profile", help="Databricks CLI profile; runs identity-dependent cases as that user")
     p_run.add_argument("--email", help="Email for the identity (default: looked up from the profile)")
     p_run.set_defaults(func=cmd_run)

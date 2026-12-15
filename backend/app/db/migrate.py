@@ -583,6 +583,8 @@ def run_startup_migrations(engine: Engine) -> None:
             "enforcement_audit",
             ["workspace"],
         )
+        # OmniGuard owner notices: who an automated action's notice went to.
+        _add_column(engine, "enforcement_audit", "notified_to", "VARCHAR")
         # Tool Registry: unified catalog rename to the three usage contexts.
         _rename_column(engine, "tool_registry", "enabled_for_edh", "enabled_for_main_agent")
         _rename_column(engine, "tool_registry", "enabled_for_workflow", "enabled_for_workflow_agent")

@@ -563,7 +563,7 @@ export interface SettingField {
   group: string;
   key: string;
   label: string;
-  type: 'bool' | 'int' | 'string' | 'password' | 'color' | 'select' | 'textarea' | 'collection' | 'string_list' | 'catalog' | 'cron' | 'image' | 'date';
+  type: 'bool' | 'int' | 'string' | 'password' | 'color' | 'select' | 'textarea' | 'html' | 'collection' | 'string_list' | 'catalog' | 'cron' | 'image' | 'date';
   help?: string;
   min?: number;
   max?: number;
@@ -582,8 +582,10 @@ export interface SettingField {
   editor?: 'workspaces';
   // Present when type === 'catalog': which visual editor to render.
   kind?: 'community_links' | 'embedded_apps' | 'navigation';
-  /** The built-in value, for "Reset to default" (sent for kind === 'navigation'). */
+  /** The built-in value, for "Reset to default" (sent for kind === 'navigation' and type === 'html'). */
   default?: SettingWriteValue;
+  /** type === 'html': each {{token}} the template may use, with an example value for the preview. */
+  preview_values?: Record<string, string>;
   /** Optional sub-heading within the group's page. */
   section?: string;
   /** Feature/tab keys (e.g. "features.sentinel") that must be on for this field to matter. */

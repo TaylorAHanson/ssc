@@ -242,57 +242,54 @@ def warn_prefix(severity: str, action: str) -> str:
     return f"[{normalize_severity(severity)}/{action}]"
 
 
-def _enforcement_next_steps_html(app_url: str = "", contact: str = "") -> str:
-    """Shared "Next steps" + sign-off block for automated enforcement emails to
-    app owners.
+async def _notify_owner_of_action(
+    kind: str,
+    *,
+    violation: Dict[str, Any],
+    creator: Any,
+    handler: Any,
+    notice_id: str,
+    executed_action: str,
+) -> Dict[str, Any]:
+    """Tell a resource's owner that OmniGuard acted on it (see ``omniguard_notice``).
 
-    Presents the two remediation paths (migrate to a Command Center widget, or
-    request an exception) and an optional contact line. ``app_url`` links the
-    exception request to the Governance portal; when blank the portal is named
-    without a link. ``contact`` is admin-configured (``GOVERNANCE_CONTACT``); when
-    blank the "Questions?" line is omitted so no placeholder ships to real inboxes.
+    The owner is resolved in tiers: the creator when it's an email address, else
+    the resource's technical-contact tag (read from what discovery saw, or live
+    for apps, whose tags aren't on the object). Returns ``notified_to`` (who the
+    notice was addressed to; it also decides who may open it in chat) and a
+    one-line ``summary`` for the audit reason. Never raises.
     """
-    portal = f'<a href="{app_url}">Governance portal</a>' if app_url else "Governance portal"
-    contact_line = f"<p>Questions? Contact {html.escape(contact)}.</p>" if contact else ""
-    return (
-        "<p><strong>Next steps</strong></p>"
-        "<p><strong>Option 1 (recommended): Migrate to a Command Center widget.</strong> "
-        "For governance and cost reasons, we encourage moving this app into Command Center "
-        "as a widget. We're building an automated way to handle the migration and will share "
-        "details as soon as it's available.</p>"
-        "<p><strong>Option 2: Request an exception.</strong> If this app can't be migrated to a "
-        f"widget, you'll need to submit an exception request through the {portal}.</p>"
-        f"{contact_line}"
-        "<p>Thank you,</p>"
-        "<p>OmniGuard</p>"
-    )
+    from app.services import omniguard_notice as notice
 
+    resource_id = violation.get("resource_id") or ""
+    resource_type = violation.get("resource_type") or ""
+    resource = ((violation.get("input_context") or {}).get("resource") or {})
+    owner = creator or violation.get("owner") or resource.get("owner")
+    fetch = notice.entity_tag_fetcher(getattr(handler, "workspace_client", None), resource_type, resource_id)
+    try:
+        # The live tag read is a blocking SDK call.
+        contacts = await _to_sentinel_thread(
+            notice.resolve_owner_contacts, owner, resource.get("tags"), fetch
+        )
+    except Exception as e:  # noqa: BLE001 - never let a lookup fail enforcement
+        logger.warning("Sentinel: owner lookup for %s failed: %s", resource_id, e)
+        contacts = notice.OwnerContacts([], "none", f"the owner lookup failed ({e}).")
 
-def _new_app_stop_email(
-    resource_id: str, ws_display: str, reason: str, app_url: str = "", contact: str = ""
-) -> tuple:
-    """Subject + HTML body for the owner of a new app stopped because it isn't on
-    the approval list. The app's access is untouched, so the owner can restart it
-    once an exception is approved."""
-    portal = f'<a href="{html.escape(app_url)}">Governance portal</a>' if app_url else "Governance portal"
-    contact_line = f"<p>Questions? Contact {html.escape(contact)}.</p>" if contact else ""
-    subject = f"[Governance Alert] Databricks App '{resource_id}' stopped: not on the approval list"
-    body = (
-        "<p>Hello,</p>"
-        f"<p>Your Databricks App <strong>{html.escape(resource_id)}</strong> in workspace "
-        f"<strong>{html.escape(ws_display)}</strong> has been automatically stopped by OmniGuard enforcement "
-        "because it is a new app that isn't on the approval list.</p>"
-        f"<p><strong>Reason:</strong> {html.escape(reason or 'New apps must be on the approval list before they run.')}</p>"
-        "<p>Only the app's compute was stopped. Its code, settings and permissions are unchanged.</p>"
-        "<p><strong>Next steps</strong></p>"
-        f"<p>Request an exception for this app through the {portal}. Once it's approved, you can start the app "
-        "again and OmniGuard will leave it running. If you start it before then, it will be stopped again on the "
-        "next scan.</p>"
-        f"{contact_line}"
-        "<p>Thank you,</p>"
-        "<p>OmniGuard</p>"
+    result = await notice.send_owner_notice(
+        kind,
+        contacts=contacts,
+        resource_id=resource_id,
+        resource_type=resource_type,
+        workspace=(violation.get("workspace") or {}).get("name") or "",
+        policy=violation.get("policy") or "",
+        reason=violation.get("reason") or "",
+        notice_id=notice_id,
+        executed_action=executed_action,
     )
-    return subject, body
+    summary = contacts.describe()
+    if contacts.recipients and not result.get("sent"):
+        summary = f"Owner notice to {contacts.to} could not be sent."
+    return {"notified_to": contacts.to or None, "summary": summary, "sent": bool(result.get("sent"))}
 
 
 # ---------------------------------------------------------------------------
@@ -2040,6 +2037,11 @@ async def run_enforcement(db, request) -> Dict[str, Any]:
         intended = determine_intended_step(severity, action, resource_type)
         executed_action = step
         audit_reason = violation.get("reason", "")
+        # The audit row's id is also the owner notice's id (the chat link names it).
+        audit_id = str(uuid.uuid4())
+        notice_kind: Optional[str] = None
+        notice_creator: Any = None
+        notified_to: Optional[str] = None
 
         try:
             if step == "skip":
@@ -2126,26 +2128,8 @@ async def run_enforcement(db, request) -> Dict[str, Any]:
                                     f"Creator: {creator}. Original reason: {violation.get('reason', '')}. "
                                     f"Previous ACL snapshot: {json.dumps(prev_acl)}"
                                 )
-                                if creator and "@" in str(creator):
-                                    try:
-                                        from app.providers.notifications.client import NotificationProvider
-                                        notifier = NotificationProvider()
-                                        app_url = getattr(settings, "APP_BASE_URL", "")
-                                        contact = getattr(settings, "GOVERNANCE_CONTACT", "")
-                                        subject = f"[Governance Alert] Databricks App '{resource_id}' stopped due to policy non-compliance"
-                                        ws_display = ws.get("name") or "Databricks"
-                                        notify_body = (
-                                            "<p>Hello,</p>"
-                                            f"<p>Your Databricks App <strong>{resource_id}</strong> in workspace <strong>{ws_display}</strong> "
-                                            "has been automatically stopped and its permissions restricted by OmniGuard enforcement.</p>"
-                                            f"<p><strong>Reason:</strong> {violation.get('reason', 'Enterprise policy non-compliance')}</p>"
-                                            "<p>Only workspace administrators currently have access to this app.</p>"
-                                            + _enforcement_next_steps_html(app_url, contact)
-                                        )
-                                        await notifier.send_email(to=creator, subject=subject, body=notify_body, is_html=True)
-                                        logger.info("Sent automated enforcement notification to creator %s for app %s", creator, resource_id)
-                                    except Exception as notify_err:  # noqa: BLE001
-                                        logger.warning("Could not send notification email to creator %s: %s", creator, notify_err)
+                                notice_kind = "stop_and_revoke"
+                                notice_creator = stop_res.get("creator")
                             elif stop_res.get("status") == "skipped_protected":
                                 executed_action = "skipped_protected"
                                 audit_reason = stop_res.get("message", "App is protected.")
@@ -2234,34 +2218,8 @@ async def run_enforcement(db, request) -> Dict[str, Any]:
                                     f"Automatically stopped ({stop_kind}) by policy enforcement; access left intact. "
                                     f"Creator: {creator}. Original reason: {violation.get('reason', '')}."
                                 )
-                                if creator and "@" in str(creator):
-                                    try:
-                                        from app.providers.notifications.client import NotificationProvider
-                                        notifier = NotificationProvider()
-                                        app_url = getattr(settings, "APP_BASE_URL", "")
-                                        contact = getattr(settings, "GOVERNANCE_CONTACT", "")
-                                        ws_display = ws.get("name") or "Databricks"
-                                        if is_new_app_stop:
-                                            subject, notify_body = _new_app_stop_email(
-                                                resource_id, ws_display, violation.get("reason", ""), app_url, contact
-                                            )
-                                        else:
-                                            subject = f"[Governance Alert] Databricks App '{resource_id}' stopped due to inactivity"
-                                            notify_body = (
-                                                "<p>Hello,</p>"
-                                                f"<p>Your Databricks App <strong>{resource_id}</strong> in workspace <strong>{ws_display}</strong> "
-                                                "has been automatically stopped by OmniGuard enforcement because it has been idle.</p>"
-                                                f"<p><strong>Reason:</strong> {violation.get('reason', 'App idle beyond the allowed threshold')}</p>"
-                                                "<p>Your access to the app is unchanged — you can restart it at any time.</p>"
-                                                + _enforcement_next_steps_html(app_url, contact)
-                                            )
-                                        await notifier.send_email(to=creator, subject=subject, body=notify_body, is_html=True)
-                                        logger.info(
-                                            "Sent automated %s-stop notification to creator %s for app %s",
-                                            "new-app" if is_new_app_stop else "idle", creator, resource_id,
-                                        )
-                                    except Exception as notify_err:  # noqa: BLE001
-                                        logger.warning("Could not send notification email to creator %s: %s", creator, notify_err)
+                                notice_kind = "new_app_stop" if is_new_app_stop else "idle_stop"
+                                notice_creator = stop_res.get("creator")
                             elif stop_res.get("status") == "skipped_protected":
                                 executed_action = "skipped_protected"
                                 audit_reason = stop_res.get("message", "App is protected.")
@@ -2300,6 +2258,20 @@ async def run_enforcement(db, request) -> Dict[str, Any]:
             logger.error("Enforcement action %s failed for %s: %s", step, resource_id, e)
             executed_action = "error_execution"
 
+        # Owners hear from OmniGuard when it actually did something to their
+        # resource ("we did a thing"); a warning alone is left to the digest.
+        if executed_action.startswith("automated_"):
+            notice = await _notify_owner_of_action(
+                notice_kind or "action",
+                violation=violation,
+                creator=notice_creator,
+                handler=handler,
+                notice_id=audit_id,
+                executed_action=executed_action,
+            )
+            notified_to = notice.get("notified_to")
+            audit_reason = f"{audit_reason} {notice['summary']}".strip()
+
         if intended != executed_action and not (
             (intended in ("kill", "stop_and_revoke") and executed_action == "automated_stop_and_revoke")
             or (intended == "stop" and executed_action == "automated_stop")
@@ -2312,7 +2284,7 @@ async def run_enforcement(db, request) -> Dict[str, Any]:
         try:
             db.add(
                 EnforcementAuditModel(
-                    id=str(uuid.uuid4()),
+                    id=audit_id,
                     request_id=request.id,
                     resource_id=resource_id or "unknown",
                     resource_type=resource_type,
@@ -2322,6 +2294,7 @@ async def run_enforcement(db, request) -> Dict[str, Any]:
                     intended_action=intended,
                     executed_action=executed_action,
                     reason=audit_reason,
+                    notified_to=notified_to,
                 )
             )
             pending += 1
@@ -2887,7 +2860,10 @@ async def run_notify(db, request) -> Dict[str, Any]:
         logger.warning("Sentinel notify: GOVERNANCE_EMAIL_GROUP is unset; skipping governance emails.")
         return {"notified": False, "reason": "no_recipient"}
 
+    from app.services.omniguard_notice import omniguard_sender
+
     notifier = NotificationProvider()
+    sender = omniguard_sender()
     brand_color = (getattr(settings, "BRAND_COLOR_PRIMARY", "") or "#2563eb").strip() or "#2563eb"
     app_url = (getattr(settings, "APP_BASE_URL", "") or "").strip()
     cta = _cta_html(app_url, brand_color)
@@ -2916,7 +2892,7 @@ async def run_notify(db, request) -> Dict[str, Any]:
             + cta
         )
         try:
-            await notifier.send_email(to=recipient, subject=subject, body=body, is_html=True)
+            await notifier.send_email(to=recipient, subject=subject, body=body, is_html=True, from_email=sender)
             sent_immediate = len(new_high)
         except Exception as e:  # noqa: BLE001 - notification failure shouldn't fail the run
             logger.error("Sentinel notify: immediate HIGH email failed: %s", e)
@@ -2926,7 +2902,8 @@ async def run_notify(db, request) -> Dict[str, Any]:
         body = render_digest_html(rows, brand_color, app_url)
         try:
             await notifier.send_email(
-                to=recipient, subject="[Enforcement] Daily governance digest", body=body, is_html=True
+                to=recipient, subject="[Enforcement] Daily governance digest", body=body, is_html=True,
+                from_email=sender,
             )
             request.digest_emitted_at = datetime.utcnow()
             db.commit()

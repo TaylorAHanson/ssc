@@ -66,19 +66,31 @@ class NotificationProvider(BaseProvider):
             return MockEmailProvider()
     
     @retry_on_retryable(max_attempts=3)
-    async def send_email(self, to: str, subject: str, body: str, metadata: Optional[Dict[str, Any]] = None, is_html: bool = False) -> bool:
-        """Send email notification."""
+    async def send_email(
+        self,
+        to: str,
+        subject: str,
+        body: str,
+        metadata: Optional[Dict[str, Any]] = None,
+        is_html: bool = False,
+        from_email: Optional[str] = None,
+    ) -> bool:
+        """Send email notification.
+
+        ``from_email`` overrides the platform sender (e.g. OmniGuard's own
+        address); blank uses the provider's configured sender.
+        """
         try:
             from app.core.config import settings
-            
+
             # Always wrap in template, but hint if the body itself is already HTML
             html_body = self._get_html_body(body, metadata, is_html=is_html)
-            
+
             provider_type = getattr(settings, "NOTIFICATION_EMAIL_PROVIDER", "smtp").lower()
-            from_email = None
-            if provider_type == "ses":
+            from_email = (from_email or "").strip() or None
+            if not from_email and provider_type == "ses":
                 from_email = getattr(settings, "NOTIFICATION_EMAIL_SES_SOURCE", None)
-            else:
+            elif not from_email:
                 from_email = settings.NOTIFICATION_EMAIL_SMTP_USER or None
             
             return await self._email_provider.send_email(

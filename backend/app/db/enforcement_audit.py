@@ -20,4 +20,8 @@ class EnforcementAuditModel(Base):
     intended_action = Column(String, nullable=False)
     executed_action = Column(String, nullable=False)
     reason = Column(String, nullable=True)
+    # Who the owner notice for an automated action went to (comma-separated),
+    # resolved creator -> technical-contact tag. Blank when no notice was sent.
+    # Also decides who may open the notice in chat (explain_policy_violation).
+    notified_to = Column(String, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)

@@ -3,9 +3,10 @@
  *
  * A single "brain" agent (no modes) rendered through the shared
  * `<ChatView>` streaming surface. Tools are gated by the user's role on
- * the backend, so this page just renders one chat. The `autoQuery`
- * deep-link behavior lives here; everything else (streaming, tool pills,
- * pending-poll lifecycle, form-route CTA) is owned by `ChatView`.
+ * the backend, so this page just renders one chat. The `autoQuery` and
+ * OmniGuard-notice (`?omniguard_notice=`) deep-link behavior lives here;
+ * everything else (streaming, tool pills, pending-poll lifecycle, form-route
+ * CTA) is owned by `ChatView`.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -23,6 +24,7 @@ import { prefetchCatalog } from '../lib/catalogCache';
 import { buildDiscoverLink } from '../lib/discoverLinks';
 import { getRecentUserTopics } from '../lib/chatPersistence';
 import { FULL_CHAT_STORAGE_KEY } from '../stores/chatSessionStore';
+import { OMNIGUARD_NOTICE_PARAM, omniguardNoticeQuestion } from '../lib/omniguardNotice';
 
 const STORAGE_KEY = FULL_CHAT_STORAGE_KEY;
 
@@ -149,6 +151,18 @@ export function Home() {
             cancelled = true;
         };
     }, [isInitialized, onboardingEnabled, cachedSuggestions, suggestionsCacheKey]);
+
+    // An OmniGuard owner notice links here as `/?omniguard_notice=<uuid>`. The link
+    // carries only the notice reference, never free text, so a crafted link can't
+    // put words in the user's mouth: the question is built here and the assistant
+    // looks the notice up (and checks the reader may see it). Hand it to the
+    // autoQuery path below, which also clears it from the URL.
+    useEffect(() => {
+        const notice = new URLSearchParams(location.search).get(OMNIGUARD_NOTICE_PARAM);
+        if (notice === null) return;
+        const question = omniguardNoticeQuestion(notice);
+        navigate(location.pathname, { replace: true, state: question ? { autoQuery: question } : {} });
+    }, [location.search, location.pathname, navigate]);
 
     // External deep-links can navigate to `/` (or `/request`) with
     // `state.autoQuery` to kick off a turn immediately. Forward that

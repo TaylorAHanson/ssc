@@ -67,10 +67,49 @@ OmniGuard → Auto-enforcement** there are two separate switches:
   aren't approved are reported and their owners warned, but the apps keep
   running.
 
-When an app is stopped, OmniGuard emails its owner the reason and how to
-request an exception. Protected apps are never stopped. **Max auto-stopped apps
-per run** limits how many apps one scan can stop, and each app is checked again
-just before it's stopped.
+Protected apps are never stopped. **Max auto-stopped apps per run** limits how
+many apps one scan can stop, and each app is checked again just before it's
+stopped.
+
+### Owner notices
+
+Whenever OmniGuard acts on a resource, for example by stopping an app, it emails
+the resource's owner what it did, why, and what to do next. Violations that
+OmniGuard only reports, without changing anything, don't send an owner email:
+they appear in the governance alerts and the daily digest.
+
+The notice goes to the resource's creator when the creator is an email address.
+When the creator is a service principal (shown as an ID), it goes to the address
+in the resource's **technical contact** tag instead. Set which tag that is under
+**Admin → Settings → OmniGuard → Owner notices → Technical contact tag**
+(`technical_contact` by default). A tag can hold several addresses, separated
+by commas. If there's no usable creator or tag, nobody is emailed, and the
+enforcement audit for that action says why.
+
+Each notice links to a chat with the assistant about that notice. The assistant
+explains the policy and what it found, using your Context Catalog guidance on
+the policy and on exceptions, and can file an exception request once the owner
+agrees. Only the resource's creator, the addresses the notice went to, and
+people who can view OmniGuard see a notice's details in chat. The link uses
+the app's own address, which Databricks Apps supplies. Where there is none (a
+local copy, say), the chat paragraph is left out of the email.
+
+Under **Owner notices** you can also reword the email:
+
+- **Owner notice subject** and **Owner notice body (HTML)** form one template
+  that's used for every kind of action. `{{what_happened}}` and
+  `{{next_steps}}` hold the wording for the action that was taken, and
+  `{{chat_link}}` is the chat link. Click a token above the editor to insert
+  it, and use **Preview** to see the email with example values. **Reset to
+  default** brings back the built-in template.
+- Wrap optional text as `{{#chat_link}}...{{/chat_link}}` or
+  `{{#contact}}...{{/contact}}`, and it's left out when that value is empty.
+  `{{contact}}` is **Governance contact**, under **Alerts & digest**.
+
+**Send OmniGuard email from**, under **Alerts & digest**, sets the From address
+on every OmniGuard email: owner notices, alerts and the digest. Leave it blank
+to use the sender under **Notifications → Email delivery**. With Amazon SES the
+address must be verified in SES, or the emails won't send.
 
 ## Allowlist
 

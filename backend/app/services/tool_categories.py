@@ -57,6 +57,7 @@ _BY_CATEGORY: Dict[str, Tuple[str, ...]] = {
         "prepare_metadata_change", "record_metadata_change", "prepare_data_claim", "record_data_claim",
         "set_subdomain_owner", "draft_odcs_contract", "draft_odps_document", "evaluate_policy",
         "check_allowlist_status", "update_allowlist", "sentinel_discover", "sentinel_enforce", "sentinel_notify",
+        "explain_policy_violation", "get_governance_policy",
     ),
     PREVIEWS: (
         "find_preview_features", "assess_preview_feature", "set_preview_setting", "set_preview_target_status",

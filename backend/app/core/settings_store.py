@@ -32,6 +32,8 @@ from sqlalchemy.orm import Session
 
 from app.core import navigation
 from app.core.config import settings, _yaml_config
+from app.core.default_config import DEFAULT_CONFIG
+from app.services.omniguard_notice import TEMPLATE_TOKENS as OMNIGUARD_NOTICE_TOKENS
 from app.services.rbac.layout import SECURABLE_TYPES as RBAC_SECURABLE_TYPES
 
 logger = logging.getLogger(__name__)
@@ -131,7 +133,13 @@ EDITABLE_FIELDS: List[Dict[str, Any]] = [
      "help": "Supports {{request_title}}, {{request_id}}, {{request_type}}, {{reason}}, "
              "{{rejected_by}}, {{brand_name}}, and {{app_url}}."},
     {"group": "Notifications", "section": "Rejection emails", "key": "REJECTION_NOTIFY_BODY",
-     "label": "Rejection email body (HTML)", "type": "textarea",
+     "label": "Rejection email body (HTML)", "type": "html",
+     "default": DEFAULT_CONFIG["notifications"]["rejection_notify_body"],
+     "preview_values": {
+         "request_title": "Read access to sales.gold.orders", "request_id": "3f6c2a9e-0000-4000-8000-000000000000",
+         "request_type": "rbac_access_change", "reason": "Please request this for your team's group instead.",
+         "rejected_by": "approver@example.com", "brand_name": "the platform", "app_url": "https://example.invalid",
+     },
      "help": "Sent as HTML, with the same {{...}} tokens as the subject. {{reason}} is the note the "
              "approver typed; it reads 'No reason was recorded.' when they left it blank."},
 
@@ -576,6 +584,36 @@ EDITABLE_FIELDS: List[Dict[str, Any]] = [
     {"group": "OmniGuard", "section": "Alerts & digest", "key": "ENFORCEMENT_DIGEST_TIMEZONE",
      "label": "Digest timezone", "type": "string", "requires": ["features.sentinel"],
      "help": "IANA timezone the digest hour is evaluated in, e.g. America/Los_Angeles."},
+    {"group": "OmniGuard", "section": "Alerts & digest", "key": "SENTINEL_NOTIFY_FROM",
+     "label": "Send OmniGuard email from", "type": "string", "requires": ["features.sentinel"],
+     "placeholder": "Blank: the notification sender",
+     "help": "The From address on every OmniGuard email: owner notices, HIGH-severity alerts and the daily "
+             "digest. Leave BLANK to use the sender under Notifications → Email delivery. With SES this "
+             "address must be a verified identity in the SES region, or the emails won't send. Applies to the "
+             "next email."},
+    # --- Owner notices: the email an owner gets after OmniGuard acts ------
+    {"group": "OmniGuard", "section": "Owner notices", "key": "SENTINEL_TECHNICAL_CONTACT_TAG",
+     "label": "Technical contact tag", "type": "string", "requires": ["features.sentinel"],
+     "help": "Who is told when OmniGuard acts on a resource: its creator, when the creator is an email "
+             "address. When it isn't (a service principal, shown as an ID), the notice goes to the address in "
+             "this tag on the resource instead, e.g. technical_contact = data-team@example.com. Several "
+             "addresses can be separated with commas. With no usable creator or tag nobody is emailed, and the "
+             "enforcement audit says so. Applies to the next scan."},
+    {"group": "OmniGuard", "section": "Owner notices", "key": "SENTINEL_OWNER_NOTICE_SUBJECT",
+     "label": "Owner notice subject", "type": "string", "requires": ["features.sentinel"],
+     "help": "Plain text, with the same {{...}} tokens as the body, e.g. {{resource_type}} "
+             "'{{resource_name}}' {{action_title}}. Blank uses the built-in subject."},
+    {"group": "OmniGuard", "section": "Owner notices", "key": "SENTINEL_OWNER_NOTICE_BODY",
+     "label": "Owner notice body (HTML)", "type": "html", "requires": ["features.sentinel"],
+     "default": DEFAULT_CONFIG["notifications"]["omniguard_notice_body"],
+     # Example token values: the editor lists these tokens and previews with them.
+     "preview_values": OMNIGUARD_NOTICE_TOKENS,
+     "help": "The email a resource's owner gets after OmniGuard stops an app or otherwise acts on a "
+             "resource; warnings alone don't send it. {{what_happened}} and {{next_steps}} hold the wording "
+             "for the action taken, and {{chat_link}} opens a chat with the assistant about this notice. Wrap "
+             "optional text as {{#chat_link}}...{{/chat_link}} or {{#contact}}...{{/contact}} and it's left "
+             "out when that value is empty (no app URL, or no governance contact). Values are HTML-escaped. "
+             "Blank uses the built-in template."},
     {"group": "OmniGuard", "section": "Schedule", "key": "ENFORCEMENT_SENTINEL_CRON", "label": "OmniGuard scan cron",
      "type": "cron", "requires": ["features.sentinel"],
      "help": "How often OmniGuard scans every target workspace (5-field cron, UTC). "
@@ -2251,7 +2289,7 @@ def _coerce(field: Dict[str, Any], value: Any, batch: Optional[Dict[str, Any]] =
         return sval
     if ftype == "image":
         return _coerce_image(field, value)
-    # string / color / textarea
+    # string / color / textarea / html
     return "" if value is None else str(value)
 
 

@@ -32,6 +32,7 @@ from datetime import datetime, timezone
 from typing import AbstractSet, Any, Awaitable, Callable, Dict, List, Optional, Sequence, Union
 
 from app.agents.eval.checks import evaluate_checks, failed_checks
+from app.agents.eval.fixtures import case_fixtures
 from app.agents.eval.library import EvalCase
 
 logger = logging.getLogger(__name__)
@@ -475,17 +476,18 @@ async def run_case(
     while True:
         attempt += 1
         try:
-            outcome = await asyncio.wait_for(
-                (agent or run_agent)(
-                    case,
-                    tools=tools,
-                    email=email,
-                    obo_token=obo_token,
-                    user_context_block=user_context_block,
-                    entitlements=entitlements,
-                ),
-                timeout=timeout,
-            )
+            async with case_fixtures(case.fixtures, email=email):
+                outcome = await asyncio.wait_for(
+                    (agent or run_agent)(
+                        case,
+                        tools=tools,
+                        email=email,
+                        obo_token=obo_token,
+                        user_context_block=user_context_block,
+                        entitlements=entitlements,
+                    ),
+                    timeout=timeout,
+                )
         except asyncio.TimeoutError:
             result.update(
                 status="error", attempts=attempt, error=f"The assistant did not finish within {timeout}s."

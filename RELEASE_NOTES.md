@@ -13,6 +13,19 @@ Format rules (the app parses this file, so keep to them):
   before), and what the reader will notice or should do now.
 - Anything above the first `##` heading (this preamble) is not shown in the app.
 
+## 3.16.0 — 2026-12-15
+
+### Added
+
+- **OmniGuard tells owners when it acts on their resources, and can ask the assistant why.** When OmniGuard stops an app, its owner gets an email saying what happened and why. That email used to be fixed text with nowhere to take questions. It now links to a chat that opens with the notice already looked up. The assistant explains which rule the resource broke and what that rule requires, uses your organization's guidance on the policy where there is some, and can request an exception once the owner says yes. Only the resource's owner, the people the notice went to, and governance admins see a notice's details. Anyone else who opens a forwarded link is told who can look it up, without any of its details.
+- **Notices for apps created by a service principal reach a person.** An app created by a service principal has an ID instead of an email address as its creator, so nobody was told when OmniGuard stopped it. OmniGuard now emails the address in the app's `technical_contact` tag instead. Choose a different tag key under **Admin → Settings → OmniGuard → Owner notices → Technical contact tag**. If there's no usable creator or tag, the enforcement audit says why nobody was emailed.
+- **Reword the owner email, and choose who it comes from.** The owner email's wording was built into the app. **Admin → Settings → OmniGuard → Owner notices** now has an editable subject and HTML body, one template for every kind of action, with tokens you click to insert, a preview with example values, and **Reset to default**. **Send OmniGuard email from**, under **Alerts & digest**, sets the From address for every OmniGuard email: owner notices, alerts and the daily digest. Leave it blank to keep using the sender under **Notifications**. With Amazon SES the address must be verified, or the emails won't send.
+- **Ask the assistant what a governance policy requires.** Questions like "What does the apps policy check?" used to get a general answer, because the assistant couldn't read the policies OmniGuard enforces. It now reads them, so it lists the rules that are actually switched on and the message each one gives, alongside your organization's guidance.
+
+### Changed
+
+- **The rejection email body has the same editor.** **Admin → Settings → Notifications → Rejection email body (HTML)** was a small plain text box. It now has the token buttons, preview and **Reset to default** that the OmniGuard owner email has. Saved wording is kept as it is.
+
 ## 3.15.0 — 2026-12-11
 
 ### Added

@@ -778,6 +778,19 @@ class Settings(BaseSettings):
     # apps' compute automatically, separately from SENTINEL_AUTO_ENFORCE_APPS.
     SENTINEL_NEW_APPS_SINCE: str = os.getenv("SENTINEL_NEW_APPS_SINCE", "")
     SENTINEL_AUTO_ENFORCE_NEW_APPS: bool = os.getenv("SENTINEL_AUTO_ENFORCE_NEW_APPS", "false").lower() == "true"
+    # Owner notices (app/services/omniguard_notice.py). The From address for every
+    # OmniGuard email (owner notices, HIGH alerts, digest); blank = the platform's
+    # notification sender. With SES it must be a verified identity.
+    SENTINEL_NOTIFY_FROM: str = os.getenv("SENTINEL_NOTIFY_FROM", "")
+    # When a resource's creator isn't an email address (a service principal's
+    # application id), its owner notice goes to the address in this tag instead.
+    SENTINEL_TECHNICAL_CONTACT_TAG: str = os.getenv("SENTINEL_TECHNICAL_CONTACT_TAG", "technical_contact")
+    SENTINEL_OWNER_NOTICE_SUBJECT: str = _notifications.get(
+        "omniguard_notice_subject", os.getenv("SENTINEL_OWNER_NOTICE_SUBJECT", "")
+    )
+    SENTINEL_OWNER_NOTICE_BODY: str = _notifications.get(
+        "omniguard_notice_body", os.getenv("SENTINEL_OWNER_NOTICE_BODY", "")
+    )
 
     # Retry Settings
     DEFAULT_MAX_RETRIES: int = 3

@@ -1271,6 +1271,7 @@ def list_enforcement_actions(
             "action": r.intended_action,
             "executed_action": r.executed_action,
             "reason": r.reason,
+            "notified_to": getattr(r, "notified_to", None),
             "at": r.created_at.isoformat() if r.created_at else None,
         }
         for r in records

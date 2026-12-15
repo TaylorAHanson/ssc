@@ -255,6 +255,11 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "does_service_principal_exist": True,
         "get_workflow_instructions": True,
         "evaluate_policy": True,
+        # OmniGuard: explain a violation notice to its owner, and look up what a
+        # governance policy requires (read-only; the policy text comes from the
+        # shipped .rego files).
+        "explain_policy_violation": True,
+        "get_governance_policy": True,
         "execute_workflow": True,
         "browse_unity_catalog": True,
         "search_data_assets": True,
@@ -343,6 +348,26 @@ DEFAULT_CONFIG: Dict[str, Any] = {
             "<p><strong>Reviewed by:</strong> {{rejected_by}}</p>"
             "<p style=\"color:#64748b;font-size:12px;\">Request {{request_id}} "
             "&middot; {{brand_name}}</p>"
+        ),
+        # The notice OmniGuard emails a resource's owner after it acts on the
+        # resource (stops an app, revokes its access). One template for every
+        # kind of action: {{what_happened}} and {{next_steps}} carry the
+        # per-action wording. {{#token}}...{{/token}} drops out when the token is
+        # empty. app/services/omniguard_notice.py owns the token list.
+        "omniguard_notice_subject": "[Governance Alert] {{resource_type}} '{{resource_name}}' {{action_title}}",
+        "omniguard_notice_body": (
+            "<p>Hello,</p>\n"
+            "<p>{{what_happened}}</p>\n"
+            "<p><strong>Reason:</strong> {{reason}}</p>\n"
+            "{{next_steps}}\n"
+            "{{#chat_link}}<p><strong>Not sure why this happened?</strong> "
+            "<a href=\"{{chat_link}}\">Ask the {{brand_name}} assistant about this notice</a>. "
+            "It will explain the policy behind it, what it found on your {{resource_kind}}, "
+            "and your options, including how to request an exception.</p>{{/chat_link}}\n"
+            "{{#contact}}<p>Prefer to talk to someone? Contact {{contact}}.</p>{{/contact}}\n"
+            "<p>Thank you,</p>\n"
+            "<p>OmniGuard</p>\n"
+            "<p style=\"color:#64748b;font-size:12px;\">{{why_you}} Notice {{notice_id}}.</p>"
         ),
     },
 

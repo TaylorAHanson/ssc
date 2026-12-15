@@ -229,6 +229,27 @@ Once you confirm, the request is created and tracked under **My Requests & Appro
 Requests that need sign-off go to the right approvers first. See
 [Requests and approvals](requests-and-approvals.md).
 
+## Ask about a governance notice
+
+When OmniGuard, the platform's governance scanner, stops one of your apps or
+otherwise acts on something you own, it emails you what it did and why. Select
+**Ask the {{brand_name}} assistant about this notice** in that email and a chat
+opens with the question already asked. The assistant looks the notice up and
+explains, in plain words, what happened, which rule the resource broke and what
+that rule requires, and what you can do now. It uses your organization's own
+guidance on the policy where there is some.
+
+If you think the resource should be allowed, the assistant can request an
+exception for you. It asks for your reason in your own words and only submits
+once you say yes. If an exception is already pending or approved, it tells you
+instead of filing another one.
+
+You can also just ask, for example "Why was my app sales-forecast stopped?" or
+"What does the governance policy for apps require?". The assistant shows a
+notice's details only to the resource's creator, the people its technical
+contact tag names, and governance admins. If a colleague forwards you their
+notice, the assistant won't share its details, and tells you who can look it up.
+
 ## Start over, go back, or keep a copy
 
 - The **New chat** pencil icon on the **{{brand_short_name}} Agent** row in

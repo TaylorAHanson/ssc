@@ -37,6 +37,12 @@ first** — it is the source of truth for how the pieces fit together.
   `agent_polls.poll_genie`, shows Genie's `final_answer` as-is, replays the
   conversation id into history), so keep `genie_tool_message` in step with
   `buildHistory` in `ChatView.tsx` (a unit test checks the wording).
+  A case can name `fixtures` (`app/agents/eval/fixtures.py`) to have rows seeded in the
+  app's database while it runs, for records a fresh copy won't hold (the
+  `policy-violations` suite seeds OmniGuard notices). `--model` and `--reasoning-effort`
+  override the saved model settings for one run, e.g. to compare models. Run the CLI with
+  `LOCAL_POSTGRES=1` (as `./dev.sh` does) so it uses the bundled local Postgres rather than
+  falling back to `backend/app_hub.db`.
   Reports land in `backend/eval_reports/` (gitignored). The judge is the same model as
   the agent, so treat a single run's verdicts as evidence, not proof.
 - Scratch/debug scripts must run inside the venv too. Prefer attaching the

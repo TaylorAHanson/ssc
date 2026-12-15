@@ -1097,6 +1097,9 @@ You have access to the following tools:
     # Metadata Manager guidance (only when the metadata tools are present)
     metadata_section = _get_metadata_section(effective_tools)
 
+    # OmniGuard / governance policy guidance (only when the violation tools are present)
+    policy_violation_section = _get_policy_violation_section(effective_tools)
+
     return f"""{SYSTEM_PROMPT}
 
 {CORE_INSTRUCTIONS}
@@ -1107,6 +1110,7 @@ You have access to the following tools:
 {skills_section}
 {access_rules_section}
 {metadata_section}
+{policy_violation_section}
 {capabilities_section}
 {context_domains_section}
 {web_search_section}
@@ -1259,6 +1263,46 @@ def _get_metadata_section(tools: Optional[List[Any]]) -> str:
     if "preview_metadata_change" not in names and "search_metadata" not in names:
         return ""
     return METADATA_INSTRUCTIONS
+
+
+POLICY_VIOLATION_INSTRUCTIONS = """
+## Governance policies and OmniGuard notices
+OmniGuard scans workspaces against governance policies and acts on some violations
+(stopping an app, restricting its access). Owners get an email notice with a link that
+opens this chat with the notice's reference.
+
+- "Why was my app stopped / flagged?", or any message quoting an OmniGuard notice
+  reference: call `explain_policy_violation` first, with `notice_id` when a reference is
+  quoted, else `resource_id` (and `workspace` if known). Answer from what it returns, never
+  from memory or a guess.
+- General policy questions ("what does the apps policy require?", "what does OmniGuard
+  check?"): call `get_governance_policy`.
+- Both return `organization_guidance` from the Context Catalog: the organization's own
+  words on the policy and on exceptions. Ground the explanation in it, in your own words.
+  If it has no passages and the user asks about process the rules don't cover (who
+  approves, how long it takes), call `search_context_catalog` once; if that finds nothing
+  either, say the organization hasn't documented it here. Never invent internal process.
+- Explain like a colleague: what happened, which rule it broke and what that rule
+  requires, then what they can do (fix the resource, or request an exception). Use rule
+  summaries, not rule ids.
+- If the result is `restricted`, the user isn't the resource's owner or technical
+  contact: say the owner, the technical contact or an OmniGuard administrator can look up
+  the details. Don't reveal or guess the resource, its type, the policy or why it was
+  flagged, don't list possible causes, and don't give example resources or actions (such
+  as stopping an app) that would hint at them.
+- An exception is the `allowlist_exception` workflow. If one is already pending or
+  approved, say so instead of offering another. Otherwise offer it, ask for the
+  justification in the user's own words, and file it only after their yes. Never promise
+  it will be approved.
+"""
+
+
+def _get_policy_violation_section(tools: Optional[List[Any]]) -> str:
+    """Policy/OmniGuard guidance, included only when the violation tools are available."""
+    names = {getattr(t, "name", "") for t in (tools or [])}
+    if "explain_policy_violation" not in names and "get_governance_policy" not in names:
+        return ""
+    return POLICY_VIOLATION_INSTRUCTIONS
 
 
 def _get_authoring_section(tools: Optional[List[Any]]) -> str:
