@@ -15,12 +15,26 @@ import sys
 _BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__))))
 
 
-def test_all_v2_graphs_green():
+def _hermetic_env(tmp_path):
+    """The harness on a throwaway database, never a developer's local one.
+
+    Left to itself the subprocess connects wherever the shell points (the bundled
+    Postgres under ./dev.sh, an old SQLite file otherwise), so the result depended
+    on the state of that database. DATABASE_URL takes precedence over every other
+    source; the Lakebase and bundled-Postgres switches are cleared to be sure.
+    """
+    env = {k: v for k, v in os.environ.items() if k not in ("LOCAL_POSTGRES", "PGHOST", "DATABASE_URL")}
+    env["DATABASE_URL"] = f"sqlite:///{tmp_path / 'harness.db'}"
+    return env
+
+
+def test_all_v2_graphs_green(tmp_path):
     proc = subprocess.run(
         [sys.executable, "-m", "app.workflows.harness"],
         cwd=_BACKEND_DIR,
         capture_output=True,
         text=True,
+        env=_hermetic_env(tmp_path),
     )
     output = proc.stdout + proc.stderr
     assert proc.returncode == 0, f"V2 harness failed:\n{output}"

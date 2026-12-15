@@ -258,8 +258,27 @@ def _diff_transcripts(golden: Dict[str, dict], current: Dict[str, dict]) -> List
     return drift
 
 
+def _ensure_schema() -> None:
+    """Bring the database's tables up to date, as app startup does.
+
+    The harness reads and writes requests through the real session, so a database
+    the web server hasn't opened since a column was added (an old local copy, a
+    fresh throwaway one) would fail on the first query. Same idempotent steps as
+    ``app.main._prepare_schema``: in-place migrations, then ``create_all``.
+    """
+    import app.db  # noqa: F401  (registers every model on Base.metadata)
+    from app.db.base import Base
+    from app.db.migrate import run_startup_migrations
+    from app.db.session import get_engine
+
+    engine = get_engine()
+    run_startup_migrations(engine)
+    Base.metadata.create_all(bind=engine)
+
+
 async def main(*, capture: bool = False, sandbox: bool = False) -> int:
     logging.disable(logging.CRITICAL)  # quiet the run; we print a table
+    _ensure_schema()
 
     if sandbox:
         logging.disable(logging.NOTSET)
