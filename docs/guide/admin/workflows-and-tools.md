@@ -56,8 +56,10 @@ workflow changes.
 
 - **Publish** makes the workflow live. You see a summary of its approvals and
   the changes it can make before you confirm. **Unpublish** takes it offline.
-- **Turn off** hides a workflow from the assistant without changing it, and
-  **Turn on** brings it back.
+- **Turn off** takes a workflow away from the assistant without changing it,
+  and **Turn on** brings it back. While it's off, the assistant doesn't list it,
+  can't read its instructions even if someone names it, and can't submit a
+  request with it. If you turn off every workflow, the assistant offers none.
 - **History** lists earlier published versions. Restoring one creates a new
   draft, so nothing changes until you publish again.
 - **Delete** removes the workflow.

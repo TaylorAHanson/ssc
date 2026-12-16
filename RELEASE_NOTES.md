@@ -13,6 +13,12 @@ Format rules (the app parses this file, so keep to them):
   before), and what the reader will notice or should do now.
 - Anything above the first `##` heading (this preamble) is not shown in the app.
 
+## 3.16.1 — 2026-12-16
+
+### Fixed
+
+- **A workflow you turn off is fully off for the assistant.** Turning off a workflow removed it from the assistant's list, but if someone asked for it by name, the assistant could still read an older built-in copy of its instructions and describe it as if it were available. Submitting a request with it was always blocked. The assistant now treats a turned-off workflow as unavailable: it won't describe or offer it, and only suggests workflows that are switched on. Turning off every workflow used to make the assistant offer all of the built-in ones; it now offers none.
+
 ## 3.16.0 — 2026-12-15
 
 ### Added

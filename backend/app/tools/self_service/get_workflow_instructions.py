@@ -3,7 +3,6 @@ Tool to retrieve specific instructions for a workflow.
 """
 from typing import Dict, Any
 from pydantic import BaseModel, Field
-import os
 import re
 from app.tools.mcp import tool
 from app.core.config import settings
@@ -21,101 +20,88 @@ class GetWorkflowInstructionsInput(BaseModel):
 )
 def get_workflow_instructions(workflow_name: str) -> Dict[str, Any]:
     """
-    Fetch the markdown instructions for a specific workflow.
+    Fetch the instructions for a published, enabled Workflow ("workflows as data").
 
-    Reads the published Workflow from the DB first ("workflows as data"); falls back
-    to the legacy filesystem instruction markdown if the DB has no matching
-    published workflow or is unavailable.
+    The database is the only source. The bundled ``agents/instructions/*.md``
+    files are seed data (``WorkflowService.seed_from_filesystem``) and are never
+    read here: falling back to them would hand the agent the playbook of a
+    workflow an admin has turned off. A disabled, unpublished or unknown key
+    returns ``found: False``, and suggestions only name enabled workflows.
     """
     clean_name = re.sub(r'[^a-zA-Z0-9_]', '', workflow_name.replace('.md', ''))
 
-    # DB-backed Workflows take precedence.
-    try:
-        from app.db.session import get_session_local
-        from app.services.workflow_service import WorkflowService
+    from app.db.session import get_session_local
+    from app.services.workflow_service import WorkflowService
 
+    try:
         db = get_session_local()()
-        try:
-            workflow = WorkflowService.get_by_key(db, clean_name, published_only=True)
-            if workflow and (workflow.instructions_markdown or workflow.graph_spec):
-                from app.workflows.instructions import (
-                    execution_contract,
-                    render_instructions_markdown,
-                    with_canonical_execution,
-                )
-
-                if workflow.instructions_markdown and workflow.instructions_markdown.strip():
-                    base = workflow.instructions_markdown
-                    source = "workflow"
-                else:
-                    # No-code workflow authored from the visual editor: it has a
-                    # graph_spec but no hand-written instructions. Derive a
-                    # baseline from the spec so the agent isn't handed a blank.
-                    base = render_instructions_markdown(
-                        workflow.graph_spec or {},
-                        request_type=workflow.request_type,
-                        goal=workflow.goal,
-                    )
-                    source = "workflow_generated"
-
-                # The ``execute_workflow`` call is ALWAYS (re)derived from the graph
-                # so it can't drift from the spec — even if the human prose included
-                # a stale/incorrect example, we replace its Execution block with the
-                # canonical one. The prose (goal, what to gather) is preserved.
-                if workflow.graph_spec:
-                    instructions = with_canonical_execution(
-                        base, workflow.graph_spec, request_type=workflow.request_type
-                    )
-                    execution = execution_contract(
-                        workflow.graph_spec, request_type=workflow.request_type
-                    )
-                else:
-                    instructions = base
-                    execution = None
-
-                return {
-                    "workflow": workflow.key,
-                    "instructions": settings.apply_brand_tokens(instructions),
-                    "execution": execution,
-                    "found": True,
-                    "source": source,
-                }
-        finally:
-            db.close()
-    except Exception:
-        # DB unavailable -> fall through to filesystem.
-        pass
-
+    except Exception as e:  # noqa: BLE001
+        raise RetryableError(f"Failed to fetch workflow instructions: {e}")
     try:
-        filename = f"{clean_name}.md"
-        
-        # Path to instructions directory relative to this file
-        instructions_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "agents", "instructions")
-        filepath = os.path.join(instructions_dir, filename)
-        
-        if not os.path.exists(filepath):
-            # Try to find a partial match
-            available_files = [f.replace('.md', '') for f in os.listdir(instructions_dir) if f.endswith('.md')]
-            matches = [f for f in available_files if clean_name.lower() in f.lower()]
-            
+        workflow = WorkflowService.get_by_key(db, clean_name, published_only=True)
+        if not workflow or not (workflow.instructions_markdown or workflow.graph_spec):
+            available = [w.key for w in WorkflowService.list_published(db)]
+            matches = [k for k in available if clean_name.lower() in k.lower()]
             if matches:
-                return {
-                    "error": f"Workflow '{workflow_name}' not found. Did you mean one of these: {', '.join(matches)}?",
-                    "found": False
-                }
+                hint = f"Did you mean one of these: {', '.join(matches)}?"
+            elif available:
+                hint = f"Available workflows: {', '.join(available)}."
+            else:
+                hint = "No workflows are available."
             return {
-                "error": f"Workflow '{workflow_name}' not found. Available workflows: {', '.join(available_files)}",
-                "found": False
+                "error": (
+                    f"Workflow '{workflow_name}' is not available: it doesn't exist, "
+                    f"isn't published, or has been turned off. Don't describe it or "
+                    f"offer it to the user. {hint}"
+                ),
+                "found": False,
             }
-            
-        with open(filepath, "r") as f:
-            content = f.read()
-            
+
+        from app.workflows.instructions import (
+            execution_contract,
+            render_instructions_markdown,
+            with_canonical_execution,
+        )
+
+        if workflow.instructions_markdown and workflow.instructions_markdown.strip():
+            base = workflow.instructions_markdown
+            source = "workflow"
+        else:
+            # No-code workflow authored from the visual editor: it has a
+            # graph_spec but no hand-written instructions. Derive a
+            # baseline from the spec so the agent isn't handed a blank.
+            base = render_instructions_markdown(
+                workflow.graph_spec or {},
+                request_type=workflow.request_type,
+                goal=workflow.goal,
+            )
+            source = "workflow_generated"
+
+        # The ``execute_workflow`` call is ALWAYS (re)derived from the graph
+        # so it can't drift from the spec — even if the human prose included
+        # a stale/incorrect example, we replace its Execution block with the
+        # canonical one. The prose (goal, what to gather) is preserved.
+        if workflow.graph_spec:
+            instructions = with_canonical_execution(
+                base, workflow.graph_spec, request_type=workflow.request_type
+            )
+            execution = execution_contract(
+                workflow.graph_spec, request_type=workflow.request_type
+            )
+        else:
+            instructions = base
+            execution = None
+
         return {
-            "workflow": clean_name,
-            "instructions": settings.apply_brand_tokens(content),
-            "found": True
+            "workflow": workflow.key,
+            "instructions": settings.apply_brand_tokens(instructions),
+            "execution": execution,
+            "found": True,
+            "source": source,
         }
-        
-    except Exception as e:
-        raise RetryableError(f"Failed to fetch workflow instructions: {str(e)}")
+    except RetryableError:
+        raise
+    except Exception as e:  # noqa: BLE001
+        raise RetryableError(f"Failed to fetch workflow instructions: {e}")
+    finally:
+        db.close()

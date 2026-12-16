@@ -626,10 +626,12 @@ def _get_pages_section() -> str:
 
 
 def _capabilities_from_db() -> Optional[List[str]]:
-    """Capabilities list from published Workflows (the "workflows as data" source).
+    """Capabilities list from published, enabled Workflows — the only source.
 
-    Returns ``None`` (not ``[]``) when the DB is unavailable so the caller can
-    fall back to the filesystem; an empty published set returns ``[]``.
+    The bundled ``agents/instructions/*.md`` files are seed data (see
+    ``WorkflowService.seed_from_filesystem``), never read at runtime: falling
+    back to them would offer workflows an admin has turned off. Returns ``None``
+    when the DB is unavailable; an empty published set returns ``[]``.
     """
     try:
         from app.db.session import get_session_local
@@ -659,41 +661,17 @@ def _capabilities_from_db() -> Optional[List[str]]:
         return None
 
 
-def _capabilities_from_filesystem() -> List[str]:
-    capabilities_list: List[str] = []
-    try:
-        import os
-        import re
-        instructions_dir = os.path.join(os.path.dirname(__file__), "instructions")
-        if os.path.exists(instructions_dir):
-            for filename in os.listdir(instructions_dir):
-                if not filename.endswith(".md"):
-                    continue
-                with open(os.path.join(instructions_dir, filename), "r") as f:
-                    content = f.read()
-                goal_match = re.search(r'\*\*Goal\*\*: (.*?)(?:\n|$)', content)
-                if goal_match:
-                    capabilities_list.append(
-                        f"- {filename.replace('.md', '')}: {goal_match.group(1).strip()}"
-                    )
-    except Exception as e:
-        import logging
-        logging.getLogger(__name__).warning(f"Failed to load workflow instructions: {e}")
-    return capabilities_list
-
-
 def _get_cached_capabilities_section() -> str:
-    """Build the capabilities section live from published Workflows (DB), falling
-    back to the legacy filesystem instructions if the DB has none/unavailable.
+    """Build the capabilities section live from published Workflows (DB).
+
+    No published workflows (or every one turned off) means no section, so the
+    agent isn't told it can run anything.
 
     Read live (not cached) so admin edits in the Workflow authoring UI take effect
     on the next turn without a restart -- mirrors the Context Catalog section.
     """
     capabilities_list = _capabilities_from_db()
-    if not capabilities_list:  # None (DB down) or [] (no published workflows)
-        capabilities_list = _capabilities_from_filesystem()
-
-    if not capabilities_list:
+    if not capabilities_list:  # None (DB down) or [] (nothing published/enabled)
         return ""
     return (
         "\n## Capabilities & Workflows\nYou can perform the following workflows. "
